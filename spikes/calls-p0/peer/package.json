@@ -1,0 +1,9 @@
+{
+  "name": "calls-p0-peer",
+  "private": true,
+  "description": "The other participant for the calls-p0 spike: the official webapp in headless Chromium with fake media.",
+  "type": "module",
+  "dependencies": {
+    "playwright": "1.63.0"
+  }
+}

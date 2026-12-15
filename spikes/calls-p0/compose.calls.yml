@@ -1,0 +1,26 @@
+# Calls on the dev server, for the calls-p0 spike only. Layered over
+# docker/compose.yml by ./dev-server-calls; see README.md.
+#
+# The SFU built into the Calls plugin listens on one UDP and one TCP port and
+# advertises MATTY_CALLS_HOST:MATTY_CALLS_PORT as its only ICE candidate, so the
+# published port must equal the port it listens on.
+
+services:
+  mattermost:
+    ports:
+      - "${MATTY_CALLS_PORT:-18443}:${MATTY_CALLS_PORT:-18443}/udp"
+      - "${MATTY_CALLS_PORT:-18443}:${MATTY_CALLS_PORT:-18443}/tcp"
+    environment:
+      # Plugin settings from the environment: MM_CALLS_ plus the setting's
+      # name in upper snake case (server/environment.go in the plugin).
+      MM_CALLS_UDP_SERVER_PORT: ${MATTY_CALLS_PORT:-18443}
+      MM_CALLS_TCP_SERVER_PORT: ${MATTY_CALLS_PORT:-18443}
+      MM_CALLS_ICE_HOST_OVERRIDE: ${MATTY_CALLS_HOST:?run through ./dev-server-calls}
+      # No third-party STUN server: the default points at Mattermost's.
+      MM_CALLS_ICE_SERVERS_CONFIGS: "[]"
+      # Calls for everyone, not only admins ("test mode").
+      MM_CALLS_DEFAULT_ENABLED: "true"
+      MM_CALLS_ENABLE_RINGING: "true"
+      # Read straight from the environment by the license check: group calls
+      # without a license. Dev only.
+      MM_CALLS_GROUP_CALLS_ALLOWED: "true"
