@@ -7,7 +7,7 @@ completes WebRTC, sends and receives Opus audio, shows as speaking, mutes,
 unmutes and leaves, against the official webapp in headless Chromium.
 
 It runs on **LiveKit's `libwebrtc` crate** (Google's libwebrtc, prebuilt, with
-LiveKit's safe bindings), as the maintainer chose: a raw `PeerConnection`
+LiveKit's safe bindings), the chosen stack: a raw `PeerConnection`
 with Matty's own Calls v1 signalling, so Calls v2 can later use the `livekit`
 crate on the same libwebrtc. A pure-Rust variant (str0m + opus) was built
 first and also works end to end; it lives on the branch
@@ -16,23 +16,29 @@ first and also works end to end; it lives on the branch
 Throwaway code, not wired into the app. Only ever run it against the local
 dev server: it refuses any other host.
 
-## Result (2026-12-15, Mattermost 10.5, Calls 1.9.2, Linux x86-64)
+## Result (2026-12-15, Mattermost 10.5 with Calls 1.9.2 and 1.11.7, Linux x86-64)
 
-**Works end to end, with one open defect on the libwebrtc side.**
+**Works end to end on both stacks.** The libwebrtc spike had one serious bug,
+an ICE role flip after the server renegotiates; it is understood and worked
+around in the spike (below).
 
 | | LiveKit `libwebrtc` (this branch) | str0m + opus (`spike/calls-p0-str0m`) |
 | --- | --- | --- |
 | Sign in, open the DM, join over a call-only WebSocket | yes | yes |
 | Offer (zlib JSON in a msgpack binary frame), answer, trickled ICE | yes | yes |
 | `calls-dc` DataChannel, Ping/Pong | yes | yes |
-| Server-driven renegotiation (the other participant's track) | yes | yes |
-| Receive the browser's audio, decoded to WAV | yes: 440 Hz, RMS -18.1 dBFS | yes: 440 Hz, RMS -17.2 dBFS, ~1-10% frames undecodable |
-| Send Opus with the RFC 6464 level; server marks us speaking | yes: `user_voice_on` 0.3 s after unmute | yes: `user_voice_on` 1.0 s after unmute |
+| Server-driven renegotiation (the other participant's track) | yes, with the ICE role workaround | yes |
+| Join to peer connected (ICE + DTLS) | 53 to 76 ms | 107 to 140 ms |
+| Receive the browser's audio | 2154 frames of 10 ms in 21.5 s; 440 Hz, RMS -18.1 dBFS; jitter buffer, PLC, mixing by libwebrtc | 1157 frames of 20 ms; 440 Hz, RMS -17.2 dBFS; ~1 to 10% of frames don't decode (padding packets); no jitter buffer or PLC |
+| Send Opus with the RFC 6464 level; server marks us speaking | yes, libwebrtc fills the level: `user_voice_on` 0.3 s after unmute | yes, the client computes it: `user_voice_on` 1.0 s after unmute |
+| Browser hears us | 860 of 860 unmuted packets, strongest bin 662 Hz (we send 660 Hz) | 799 of 800 packets, 662 Hz |
 | Mute / unmute / leave | yes | yes |
-| Media keeps flowing for the whole call | **no: ICE goes unwritable ~5 s after connecting** (see below) | yes |
-| Real devices | `--devices` (libwebrtc's audio device module with AEC/NS/AGC), not run here | `--devices` (cpal), not run here |
+| Real devices (`--devices`, not run here) | libwebrtc's audio device module, with its echo cancellation, noise suppression and gain control | cpal, no audio processing |
+| Release binary | 29.9 MB (22.6 MB stripped) | not measured |
+| Build | clang 21, downloads an 85 MB prebuilt; 2 min 39 s cold | pure Rust plus cmake for libopus |
+| Licensing | prebuilt bundles FFmpeg (LGPL-2.1), see below | all permissive |
 
-### LiveKit run (`MATTY_CALLS_HOST` = the container's bridge address, see below)
+### A libwebrtc run (Calls 1.9.2, LAN address, workaround on)
 
 ```
 [   0.175] peer connection factory up in 46 ms
@@ -49,51 +55,79 @@ dev server: it refuses any other host.
 [   0.259] first audio from <track>: 48000 Hz, 1 channel(s), 480 samples per frame
 [   1.278] -> unmute {}
 [   1.579] <- user_voice_on spike
-[   5.183] inbound audio mid 0: 248 packets, 0 lost, level 0.243
-[   5.183] outbound audio mid 0: 247 packets, 12415 bytes, target 32000 bit/s
-[   5.326] ICE state Disconnected
-[   8.268] ICE state Connected
+[   3.6  ] ICE state Completed
 [  12.3  ] <- user_voice_off spike        (muted)
 [  15.6  ] <- user_voice_on spike         (unmuted)
 [  20.2  ] -> leave {}  /  <- user_left spike
 ```
 
-| Measure (LiveKit) | Value |
+| Measure (libwebrtc) | Value |
 | --- | --- |
 | join sent to join accepted | 41 to 43 ms |
 | join to ICE connected / peer connected (DTLS) | 51 to 65 ms / 53 to 76 ms |
 | join to first remote audio frame | 72 to 105 ms |
 | Peer connection factory start | 35 to 59 ms |
-| Sent | 1023 RTP packets in 20 s (Opus, 32 kbit/s target), browser received 721 of them (0 lost on its side; the gap is the 3 s ICE outage) and its analyser's strongest bin was 662 Hz (we send 660 Hz) |
-| Received | 2152 frames of 10 ms (21.5 s), RMS -18.1 dBFS, peak 0.26, active 57%, dominant 440 Hz (the browser's fake mic) |
+| Sent | ~1010 RTP packets in 20 s (Opus, 32 kbit/s target); the browser received all 860 sent while unmuted |
+| Received | 2154 frames of 10 ms (21.5 s), RMS -18.1 dBFS, peak 0.27, active 56%, dominant 440 Hz (the browser's fake mic) |
 | Speaking indicator | `user_voice_on` 0.3 s after unmute, `user_voice_off` at mute |
 | First build (cold, includes the 85 MB `libwebrtc.a` download, 726 MB unpacked) | 2 min 39 s, peak RSS 378 MB (one process), CARGO_BUILD_JOBS=3 |
-| Release build (workspace profile: opt-level s, thin LTO) | 2 min 51 s, peak RSS 553 MB; binary 29.9 MB, 22.6 MB stripped (the debug binary is 84 MB). For scale, the whole spike minus libwebrtc is reqwest, tokio and serde; the str0m variant's release size was not measured |
+| Release build (workspace profile: opt-level s, thin LTO) | 2 min 51 s, peak RSS 553 MB; binary 29.9 MB, 22.6 MB stripped (the debug binary is 84 MB) |
 
-### The open defect: ICE goes unwritable after ~5 s
+### Root cause of "ICE goes unwritable ~5 s in": an ICE role flip
 
-After connecting, libwebrtc gets a STUN binding response from the Calls SFU
-(pion ice v4.0.3) **for its first connectivity check only**: 1 response to 228
-requests in one run, 2 to 61 in another. Its selected pair turns "unwritable
-after 5 ping failures" at ~5.3 s, ICE goes Disconnected, and libwebrtc stops
-sending. Receiving continues (the SFU keeps sending). With the SFU on the
-container's own bridge address libwebrtc picks another pair ~3 s later and
-recovers; through Docker's hairpin NAT (`MATTY_CALLS_HOST` = the LAN address)
-it sometimes never recovers and goes Failed at ~18 s.
+Found with STUN captures on the server side (tcpdump in the Mattermost
+container's network namespace, decoded per session by USERNAME), comparing the
+spike with Chromium.
 
-- It only happens once the other participant is in the call (the server's
-  renegotiation). Alone in the call, the spike stays connected.
-- Chromium (same libwebrtc lineage) and str0m stay connected against the same
-  SFU, on the same machine.
-- Not the network: it also happens with the spike in the server container's
-  own network namespace (one interface, no NAT).
-- Not the candidates: stripping the server's re-sent candidates, sending only
-  one local candidate (`SPIKE_TRICKLE=<addr>`), and gathering once all made no
-  difference.
+1. The client offers first, so it is ICE **controlling** and the SFU (pion) is
+   **controlled**. Both start that way.
+2. When the other participant's track has to reach the client, the SFU sends
+   an offer and the client answers. **libwebrtc m150 then turns itself
+   controlled**: `JsepTransportController::SetLocalDescription_n` sets the role
+   from the type of every local description it applies while it is still
+   controlling (`if (ice_role_ == ICEROLE_CONTROLLING) role = type == kOffer ?
+   CONTROLLING : CONTROLLED`). RFC 8445 §6.1.1 keeps the role fixed for the ICE
+   session; upstream WebRTC has since fixed this (`ice_role_initialized_`,
+   role only re-determined on an ICE restart), but LiveKit's `m150_release`
+   and the Chromium 153 Playwright ships still have it. The capture shows the
+   spike sending one check as CONTROLLING, then all later ones as CONTROLLED
+   50 ms later, right after its answer; Chromium does the same when the SFU
+   renegotiates its session.
+3. Two controlled agents is an RFC 8445 §7.3.1.1 role conflict. **pion ice
+   v4.0.3** (Calls 1.9.2) neither answers 487 nor switches: it silently drops
+   the request (`agent.go`: "isControlled && a.isControlling == false",
+   `return`). libwebrtc's checks go unanswered and the pair turns "Unwritable
+   after 5 ping failures" at ~5.3 s (1 response to 228 requests in one run).
+4. Recovery is a coin toss on the 64-bit tie-breakers. pion's own checks
+   (every 2 s, CONTROLLED) reach libwebrtc, now controlled too: if
+   libwebrtc's tie-breaker is larger it switches back to controlling ("Got
+   role conflict; switching to controlling role", ~8 s, recovered); if smaller
+   it answers 487, which pion ignores, forever. That is why some runs
+   recovered and some never did, and why the network setup seemed to matter.
+5. **Calls 1.11.6 and later carry a pion fork with a role-conflict fix**
+   (`replace github.com/pion/ice/v4 => github.com/bgardner8008/ice/v4
+   v4.2.0-role-conflict-fix-v4` in the plugin's `go.mod`). On Calls 1.11.7
+   (installed on the dev server for the test), the SFU switches to
+   controlling when the client flips, and the call heals within a check
+   (4 runs without the workaround, no disconnect). Mattermost evidently hit
+   the same flip with Chrome.
+6. Chromium itself loses its connection the same way on Calls 1.9.2 about
+   half the time (`"pair": null` in its stats, then the webapp closes the
+   peer connection) once the spike joins. The webapp on a 1.9.2 server is
+   affected too, not only Matty.
 
-Next step (P1, first task): capture the STUN traffic on the bridge (Chromium
-against libwebrtc-native), turn on rtcd's debug logging, and try Calls 1.11/1.12
-(newer pion) and the user's 11.7 server's plugin version.
+**The workaround in the spike** (`keep_ice_role` in `src/main.rs`, on by
+default, off with `SPIKE_NO_ICE_ROLE_FIX=1`): mark every server offer
+`a=ice-lite` before applying it. libwebrtc's ICE-lite rule
+(`DetermineIceRole`: a full-ICE answerer facing an ICE-lite offerer takes the
+controlling role) then restores controlling as the answer is applied, so the
+role never changes on the wire. pion is untouched and stays controlled. With
+it: 3 of 3 runs on Calls 1.9.2 and 1 run on 1.11.7 stayed connected the
+whole call (ICE Completed at ~3.6 s, no Disconnected), the browser received
+every packet sent while unmuted, and the spike's checks were all answered.
+Before it: 4 of 6 runs on 1.9.2 disconnected at ~5.3 s. A cleaner fix for
+P1 is a libwebrtc with the upstream fix (a newer LiveKit pin, or the one-line
+change in a custom build).
 
 ### Other findings about the LiveKit crates
 
@@ -106,27 +140,73 @@ against libwebrtc-native), turn on rtcd's debug logging, and try Calls 1.11/1.12
   was thrown in -fno-exceptions mode`) when the transceiver has no current
   direction yet. Avoid it, or fix it upstream.
 - `RtcConfiguration` exposes only ICE servers, the gathering policy and the
-  transport type: no network filter, no port range, no candidate-pair
-  controls. On a machine with many interfaces (here 34: Docker bridges, Wi-Fi,
-  Ethernet, a VPN) every one becomes a candidate. P1 may need those knobs from
-  webrtc-sys.
+  transport type: no network filter, no port range. On a machine with many
+  interfaces (here 34: Docker bridges, Wi-Fi, Ethernet, a VPN) every one
+  becomes a candidate (33 in our answer, 4.9 kB of SDP, 1.5 kB compressed).
 - libwebrtc logs come through the `log` crate (target `libwebrtc`); the spike
-  prints them with `SPIKE_WEBRTC_LOG=debug`.
+  prints them with `SPIKE_WEBRTC_LOG=debug` (including ICE checks and role
+  changes).
 - The SFU sends RTCP-component (component 2) candidates in its offers;
   libwebrtc warns "unknown component" and ignores them.
-- **Licensing:** every crate passes `deny.toml`'s list (libwebrtc, webrtc-sys
-  and webrtc-sys-build are Apache-2.0; 191 crates in the spike's tree, none
-  outside the allowed licenses). But the prebuilt `libwebrtc.a` that
-  webrtc-sys downloads is not covered by cargo-deny, and it bundles **FFmpeg's
-  libavcodec** (H.264 decoding; its `LICENSE.md` carries the GPL-2.0 and
-  LGPL-2.1 texts), which is statically linked into the binary (564 `avcodec_`/
-  `ff_h264` symbols in the spike). Statically linking LGPL code into Matty
-  needs a decision (relinking obligations) or a custom libwebrtc build without
-  FFmpeg/H.264 through `LK_CUSTOM_WEBRTC`.
 - The build downloads the libwebrtc archive from GitHub (webrtc-sys-build,
   with its own reqwest 0.12 and zip), into `target/<profile>/build/scratch`.
   Offline builds (Flathub, Nix) need `LK_CUSTOM_WEBRTC`.
 
+### Licensing: FFmpeg inside the prebuilt libwebrtc
+
+Every crate passes `deny.toml` (libwebrtc, webrtc-sys and webrtc-sys-build
+are Apache-2.0; 191 crates in the spike's tree, all under allowed licenses).
+cargo-deny cannot see inside the prebuilt `libwebrtc.a` that webrtc-sys
+downloads (`webrtc-a6e4448`, LiveKit's build of `webrtc-sdk/webrtc`
+`m150_release`). Its `args.gn` has `ffmpeg_branding = "Chrome"`,
+`rtc_use_h264 = true`, `rtc_use_h265 = true`, and its `LICENSE.md` lists 27
+components: everything permissive (BSD, MIT, Apache, ISC, zlib, libc++'s
+Apache-2.0 WITH LLVM-exception) **except FFmpeg**.
+
+- **What is linked:** FFmpeg's libavcodec and libavutil (H.264 decoding, plus
+  the DSP and parser objects Chromium's FFmpeg build includes) are objects
+  inside `libwebrtc.a` (`autorename_libavcodec_*.o`, `autorename_libavutil_*.o`,
+  `h264*.o`). libwebrtc's H.264 decoder references them, so they end up in
+  every binary that links libwebrtc even if it only does audio: 1052
+  `av*`/`ff_*` symbols in the spike's release binary. Chromium configures its
+  FFmpeg as **LGPL-2.1-or-later** (no GPL components); the `LICENSE.md` carries
+  both the GPL-2.0 and LGPL-2.1 texts because FFmpeg's license file does.
+  `ffmpeg_branding = "Chrome"` also means the proprietary-codec build (H.264
+  decoding), which can carry patent-licensing questions separate from
+  copyright.
+- **LGPL-2.1 obligations for static linking (§6)**, for every Matty binary
+  that ships with it:
+  1. Let users relink with a modified FFmpeg: ship the application as object
+     files/a static archive, or the complete source of the work, so it can be
+     rebuilt against a changed library (§6a). Matty is MIT and public, and
+     `cargo build` with `LK_CUSTOM_WEBRTC` is the relinking path, which
+     arguably satisfies this if the release notes say so and the exact
+     libwebrtc/FFmpeg sources are reachable.
+  2. Provide the FFmpeg source used (the `webrtc-sdk/webrtc` `m150_release`
+     tree's `third_party/ffmpeg` at the pinned revision): alongside the
+     download, or by a written offer valid for 3 years (§6c), not just a link
+     to upstream FFmpeg.
+  3. Prominent notice that FFmpeg is used and is under the LGPL, with the
+     license text and copyright notices: ship the artifact's `LICENSE.md`
+     (or the relevant sections) with every package and show it in the app's
+     licenses page.
+  4. Nothing in Matty's terms may forbid modification or reverse engineering
+     for debugging such changes (MIT doesn't).
+  Dynamic linking (FFmpeg as a separate shared library) is the other way to
+  satisfy §6 but isn't possible with the prebuilt, which is one static
+  archive.
+- **The alternative: a custom libwebrtc without H.264** (`rtc_use_h264=false`,
+  `rtc_use_h265=false`, `ffmpeg_branding="Chromium"` or FFmpeg off), pointed
+  at with `LK_CUSTOM_WEBRTC`. Calls doesn't need H.264: voice is Opus and
+  screen sharing is VP8 (AV1 optional). Cost: LiveKit's
+  `webrtc-sys/libwebrtc/build_linux.sh` (and the macOS/Windows scripts) with
+  changed `gn` args; a full WebRTC checkout (`gclient sync`, tens of GB) and
+  roughly an hour of build per platform on a fast machine; CI would build or
+  cache one artifact per OS and architecture (Linux x64/arm64, macOS arm64,
+  Windows x64) and redo it at every LiveKit pin bump. That same artifact is
+  what Flathub and Nix need anyway, since they can't download at build time.
+  This is the maintainer's call; the user leans towards accepting the LGPL
+  code with the obligations above.
 
 ## Running it
 
@@ -147,12 +227,11 @@ spikes/calls-p0/dev-server-calls up
 - `MM_CALLS_ICE_HOST_OVERRIDE` is the machine's primary address (the source
   of its default route; `MATTY_CALLS_HOST` to change it). Chromium never
   pairs with a `127.0.0.1` candidate. Traffic to the LAN address reaches the
-  published port through Docker's hairpin NAT, which str0m and Chromium
-  handle; for the libwebrtc runs, set `MATTY_CALLS_HOST` to the Mattermost
-  container's own address on its bridge (`docker inspect -f
+  published port through Docker's hairpin NAT, which all three clients
+  handle. The Mattermost container's own bridge address also works and
+  avoids the NAT (`docker inspect -f
   '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}'
-  matty-dev-mattermost-1`, then `up` again), which the host reaches without
-  NAT.
+  matty-dev-mattermost-1`, then `MATTY_CALLS_HOST=<it> … up` again).
 - `MM_CALLS_ICE_SERVERS_CONFIGS=[]`: no third-party STUN (the default is
   Mattermost's public one). `MM_CALLS_DEFAULT_ENABLED=true` (not "test
   mode"), `MM_CALLS_ENABLE_RINGING=true`, `MM_CALLS_GROUP_CALLS_ALLOWED=true`.
@@ -161,6 +240,20 @@ spikes/calls-p0/dev-server-calls up
   license check directly.
 
 `docker/compose.yml` is unchanged.
+
+Another Calls version, for example 1.11.7 (what 11.x servers bundle):
+
+```sh
+MATTY_CALLS_PLUGIN_UPLOADS=true spikes/calls-p0/dev-server-calls up
+# mattermost-plugin-calls-v1.11.7-linux-amd64.tar.gz from the plugin's GitHub releases
+docker cp mattermost-plugin-calls-v1.11.7-linux-amd64.tar.gz matty-dev-mattermost-1:/tmp/calls.tar.gz
+spikes/calls-p0/dev-server-calls mmctl plugin add /tmp/calls.tar.gz --force
+spikes/calls-p0/dev-server-calls mmctl plugin enable com.mattermost.calls
+```
+
+Back to 1.9.2: `plugin add
+/mattermost/prepackaged_plugins/mattermost-plugin-calls-v1.9.2-linux-amd64.tar.gz
+--force` the same way.
 
 ### 2. Users
 
@@ -197,6 +290,12 @@ target directory on the first build.
 CC=clang CXX=clang++ cargo build -p spike-calls-p0
 spikes/calls-p0/run-pair.sh        # browser starts the call, the spike joins
 ```
+
+To see the ICE role bug, run with `SPIKE_NO_ICE_ROLE_FIX=1` against Calls 1.9.2
+(about half the runs lose ICE ~5 s in). To capture STUN on the server side,
+run tcpdump in a throwaway container sharing the server's network namespace
+(`docker run --network container:matty-dev-mattermost-1 …`, `tcpdump -i any
+port 18443`).
 
 `run-pair.sh` starts the browser peer (under `systemd-run … MemoryMax=4G` and
 a timeout), waits until it is in the call, runs `spike-calls-p0 call`, and
@@ -264,6 +363,9 @@ Matty's crates:
   `create_device_audio_track`. Untested here by design.
 - Mute is `track.set_enabled(false)` plus the `mute` message; the SFU drops
   the session's voice while muted anyway.
-- Keep the str0m variant as the fallback if the ICE defect or the FFmpeg
-  licensing can't be settled: it needs Matty to own jitter buffering, PLC,
-  mixing and echo cancellation (sonora), but has neither problem.
+- Keep the ICE role workaround (or a libwebrtc with the upstream fix): every
+  Calls server before 1.11.6, which includes the 10.5 ESR's bundled 1.9.2,
+  drops checks after the flip.
+- Keep the str0m variant as the fallback if the FFmpeg licensing can't be
+  settled: it needs Matty to own jitter buffering, PLC, mixing and echo
+  cancellation (sonora), but has neither problem.
