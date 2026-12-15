@@ -80,7 +80,8 @@ debugging (environment):
   SPIKE_WEBRTC_LOG=warn|info|debug|trace   libwebrtc's own log
   SPIKE_DUMP_SDP=1                         print every session description (has IPs and ICE secrets)
   SPIKE_TRICKLE=all|none|ADDR              which local candidates to signal
-  SPIKE_KEEP_LOOPBACK=1                    use the SFU's 127.0.0.1 candidate too";
+  SPIKE_KEEP_LOOPBACK=1                    use the SFU's 127.0.0.1 candidate too
+  SPIKE_NO_ICE_ROLE_FIX=1                  don't mark server offers ICE-lite (shows the ICE role bug)";
 
 struct Options {
     server: String,
@@ -790,6 +791,13 @@ impl Call {
                 // offers after the first exchange, so there is no glare to
                 // roll back.
                 dump_sdp("remote offer", sdp);
+                let marked;
+                let sdp = if std::env::var_os("SPIKE_NO_ICE_ROLE_FIX").is_none() {
+                    marked = keep_ice_role(sdp);
+                    marked.as_str()
+                } else {
+                    sdp
+                };
                 let offer = SessionDescription::parse(sdp, SdpType::Offer)?;
                 pc.set_remote_description(offer).await?;
                 let answer = pc.create_answer(AnswerOptions::default()).await?;
@@ -1008,6 +1016,35 @@ impl Call {
     }
 }
 
+/// Marks a server offer `a=ice-lite` so libwebrtc keeps the ICE role it has.
+///
+/// libwebrtc m150 (LiveKit's build, and Chromium of the same age) sets its
+/// ICE role from the type of every local description it applies while it is
+/// still controlling: answering the SFU's renegotiation offer turns it
+/// controlled, although RFC 8445 §6.1.1 fixes the role for the whole ICE
+/// session (fixed upstream since). The SFU (pion) is controlled too, and pion
+/// silently drops binding requests from a peer in the same role instead of
+/// answering 487, so libwebrtc's checks go unanswered and the pair turns
+/// unwritable about 5 s later. With the remote side marked ICE-lite,
+/// libwebrtc's role rules make the full-ICE answerer controlling again as the
+/// answer is applied (`DetermineIceRole`). Pion stays controlled, as it always
+/// is with a client that offered first, so nothing else changes.
+fn keep_ice_role(sdp: &str) -> String {
+    if sdp.contains("a=ice-lite") {
+        return sdp.to_owned();
+    }
+    let mut out = String::with_capacity(sdp.len() + 14);
+    let mut inserted = false;
+    for line in sdp.split_inclusive('\n') {
+        out.push_str(line);
+        if !inserted && line.starts_with("t=") {
+            out.push_str("a=ice-lite\r\n");
+            inserted = true;
+        }
+    }
+    out
+}
+
 /// The whole description on stderr when `SPIKE_DUMP_SDP` is set. It holds
 /// addresses and ICE credentials, so never by default.
 fn dump_sdp(what: &str, sdp: &str) {
@@ -1064,6 +1101,17 @@ mod tests {
         let args = |s: &str| vec!["--server".to_owned(), s.to_owned()];
         assert!(Options::parse(&args("http://localhost:8065")).is_ok());
         assert!(Options::parse(&args("https://chat.example.com")).is_err());
+    }
+
+    #[test]
+    fn server_offers_are_marked_ice_lite_once() {
+        let sdp = "v=0\r\no=- 1 2 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n";
+        let marked = keep_ice_role(sdp);
+        assert_eq!(
+            marked,
+            "v=0\r\no=- 1 2 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\na=ice-lite\r\na=group:BUNDLE 0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n"
+        );
+        assert_eq!(keep_ice_role(&marked), marked);
     }
 
     #[test]

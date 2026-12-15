@@ -24,3 +24,6 @@ services:
       # Read straight from the environment by the license check: group calls
       # without a license. Dev only.
       MM_CALLS_GROUP_CALLS_ALLOWED: "true"
+      # MATTY_CALLS_PLUGIN_UPLOADS=true lets `mmctl --local plugin add`
+      # install another Calls version (for example 1.11.x) for a test.
+      MM_PLUGINSETTINGS_ENABLEUPLOADS: ${MATTY_CALLS_PLUGIN_UPLOADS:-false}
