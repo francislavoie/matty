@@ -59,8 +59,12 @@ page.on('console', (m) => {
 });
 
 await page.goto('/login');
-await page.waitForTimeout(1500);
-if (await page.getByText('View in Browser').count()) await page.getByText('View in Browser').click();
+// The landing page ("View in Desktop App / View in Browser") may come first.
+for (let i = 0; i < 60 && !(await page.locator('#input_loginId').isVisible()); i++) {
+  const viewInBrowser = page.getByText('View in Browser');
+  if (await viewInBrowser.isVisible()) await viewInBrowser.click();
+  await page.waitForTimeout(500);
+}
 await page.fill('#input_loginId', login);
 await page.fill('#input_password-input', 'Password1!');
 await page.keyboard.press('Enter');
