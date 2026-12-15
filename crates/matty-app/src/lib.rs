@@ -96,6 +96,7 @@ pub mod scheduled;
 pub mod search_between;
 pub mod secrets;
 pub mod security;
+mod selection_scope;
 pub mod self_note;
 pub mod send_online;
 pub mod server_links;

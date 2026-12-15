@@ -8573,7 +8573,10 @@ impl MainWindow {
             .content(
                 DrawerContent::new("main.right-drawer.panel", "Right pane")
                     .w(px(width))
-                    .child(self.right_pane.clone()),
+                    .child(crate::selection_scope::pane(
+                        self.right_pane.entity_id(),
+                        self.right_pane.clone().into_any_element(),
+                    )),
             )
     }
 
@@ -12692,7 +12695,8 @@ impl Render for MainWindow {
                     .as_ref()
                     .map(|(dialog, _)| dialog.clone()),
             )
-            .child(self.toasts.clone());
+            .child(self.toasts.clone())
+            .child(crate::selection_scope::outside_panes());
         crate::chrome::window_frame(root)
     }
 }
@@ -12704,11 +12708,15 @@ impl Render for MainWindow {
 /// frame. Theme and zoom changes refresh the window (`apply_theme`). The
 /// split's second pane, Threads and Drafts are drawn this way too, so a
 /// keystroke or scroll in one pane does not rebuild the others (#672). The
-/// channel pane goes through [`channel_pane`].
+/// channel pane goes through [`channel_pane`]. Each pane keeps a text
+/// selection to itself ([`crate::selection_scope`]).
 pub(crate) fn cached_pane<V: Render>(view: &Entity<V>) -> gpui_kit::AnyElement {
-    view.clone()
-        .cached(gpui_kit::StyleRefinement::default().size_full())
-        .into_any_element()
+    crate::selection_scope::pane(
+        view.entity_id(),
+        view.clone()
+            .cached(gpui_kit::StyleRefinement::default().size_full())
+            .into_any_element(),
+    )
 }
 
 /// The channel view, cached like the other panes. Its messages are also a

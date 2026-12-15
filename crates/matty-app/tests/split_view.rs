@@ -474,3 +474,83 @@ fn a_draft_in_a_folded_away_pane_is_marked(cx: &mut gpui_kit::TestAppContext) {
     assert!(!marked(&mut cx, "general") && !marked(&mut cx, "town-square"));
     assert_eq!(count(&mut cx), before);
 }
+
+/// A text selection stays in the pane it starts in: a drag from the main
+/// channel that ends on the second pane's text selects nothing of it.
+#[gpui_kit::test]
+fn a_selection_stays_in_the_pane_it_starts_in(cx: &mut gpui_kit::TestAppContext) {
+    use gpui_kit::test::TestQueryExt as _;
+    let (mut cx, _main) = split_window(cx, "town-square");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let (left, right) = cx.update(|window, _| {
+        let mut composers: Vec<_> = window
+            .elements()
+            .into_iter()
+            .filter(|element| element.label().is_some_and(|l| l == "Message"))
+            .map(|element| element.bounds())
+            .collect();
+        composers.sort_by(|a, b| f32::from(a.origin.x).total_cmp(&f32::from(b.origin.x)));
+        (composers[0], composers[composers.len() - 1])
+    });
+    assert!(left.right() < right.left(), "two panes side by side");
+    let px = gpui_kit::px;
+    // A pane's author names, top to bottom: each message's text runs on the
+    // lines under its name, wherever the transcript puts the rows.
+    let names_in = |pane: gpui_kit::Bounds<gpui_kit::Pixels>, cx: &mut VisualTestContext| {
+        let mut names: Vec<_> = cx.update(|window, _| {
+            window
+                .elements()
+                .into_iter()
+                .filter(|element| {
+                    let bounds = element.bounds();
+                    element
+                        .label()
+                        .is_some_and(|label| !label.is_empty() && !label.contains(','))
+                        && bounds.left() > pane.left()
+                        && bounds.right() < pane.right()
+                        && bounds.size.height > px(8.)
+                        && bounds.size.height < px(18.)
+                })
+                .map(|element| element.bounds())
+                .collect()
+        });
+        names.sort_by(|a, b| f32::from(a.origin.y).total_cmp(&f32::from(b.origin.y)));
+        assert!(names.len() > 1, "several messages: {names:?}");
+        (names[0], names[names.len() - 1])
+    };
+    // A line of a message's text, under its author's name.
+    let text_under = |name: gpui_kit::Bounds<gpui_kit::Pixels>, x: f32| {
+        gpui_kit::point(name.left() + px(x), name.bottom() + px(10.))
+    };
+    let drag = |from, to, cx: &mut VisualTestContext| {
+        cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+        let over = gpui_kit::point(from.x + px(36.), from.y);
+        cx.simulate_mouse_move(over, Some(MouseButton::Left), Modifiers::none());
+        cx.simulate_mouse_move(to, Some(MouseButton::Left), Modifiers::none());
+        cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(gpui_kit::base::TextSelection::selected_text)
+    };
+    let (first, last) = names_in(left, &mut cx);
+    let (right_first, right_last) = names_in(right, &mut cx);
+    // What the second pane's own text is, selected from inside it.
+    let theirs = drag(
+        text_under(right_first, 4.),
+        text_under(right_last, 200.),
+        &mut cx,
+    );
+    assert!(
+        !theirs.trim().is_empty(),
+        "the second pane's drag selected text"
+    );
+    let inside = drag(text_under(first, 4.), text_under(last, 200.), &mut cx);
+    assert!(!inside.trim().is_empty(), "the drag selected text");
+    // From the main pane to the second pane's last message.
+    let across = drag(text_under(first, 4.), text_under(right_last, 200.), &mut cx);
+    for line in theirs.lines().map(str::trim).filter(|line| line.len() > 8) {
+        assert!(
+            !across.contains(line),
+            "the drag reached into the second pane: {line:?} in {across:?}"
+        );
+    }
+}
