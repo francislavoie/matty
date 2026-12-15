@@ -606,6 +606,22 @@ pub fn post_embeds(
 /// Opens one quoted post.
 type Jump = dyn Fn(&mut Window, &mut App);
 
+/// When a quoted post was sent, as its card shows it: the time today, the
+/// day and time before; `None` until the transcript fills in its day.
+pub(crate) fn quoted_time(quoted: &QuotedPost, cx: &App) -> Option<SharedString> {
+    if quoted.day.is_empty() {
+        return None;
+    }
+    let time = crate::settings::ClockFormat::current(cx).format(quoted.time);
+    // "Today" is the day key sync sends, not shown as is.
+    let today = quoted.day == "Today"; // i18n-ignore
+    Some(if today {
+        time.into()
+    } else {
+        t!("embed-sent-at", date = quoted.day.to_string(), time = time)
+    })
+}
+
 /// A quoted post as gpuicn's quoted message card: the author's avatar,
 /// name and time, where it was posted, the text clamped to a few lines,
 /// and its files. Jump, and a click on one of its files, open the
@@ -629,15 +645,8 @@ fn quoted_element(
     if let Some(picture) = crate::avatars::image(&quoted.author_id, cx) {
         card = card.avatar(picture);
     }
-    if !quoted.day.is_empty() {
-        let time = crate::settings::ClockFormat::current(cx).format(quoted.time);
-        // "Today" is the day key sync sends, not shown as is.
-        let today = quoted.day == "Today"; // i18n-ignore
-        card = card.timestamp(if today {
-            time.into()
-        } else {
-            t!("embed-sent-at", date = quoted.day.to_string(), time = time)
-        });
+    if let Some(time) = quoted_time(quoted, cx) {
+        card = card.timestamp(time);
     }
     if !quoted.channel_name.is_empty() {
         card = card.channel(quoted.channel_name.clone());

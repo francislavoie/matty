@@ -873,7 +873,7 @@ pub(crate) fn picked_text(
             } else {
                 plain_text(&post.body)
             };
-            format!("{}{body}", copy_prefix(post, cx))
+            crate::ui::message::join_copy_prefix(&copy_prefix(post, cx), &body)
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -919,7 +919,10 @@ pub(crate) fn thread_text<'a>(
         } else {
             plain_text(&post.body)
         };
-        lines.push(format!("{}{body}", copy_prefix(post, cx)));
+        lines.push(crate::ui::message::join_copy_prefix(
+            &copy_prefix(post, cx),
+            &body,
+        ));
     };
     for post in root {
         line(post, &mut lines);
@@ -2701,11 +2704,95 @@ fn header_line(
 }
 
 /// The window's selected text as a copy writes it: a message's name and
-/// time as its "Ada [12:24]: " prefix, never as the markers that carry them.
+/// time as its "Ada [12:24]: " prefix, never as the markers that carry them,
+/// and a message taken in whole as its Markdown ([`copy_source`]).
 pub(crate) fn selected_text(window: &mut Window, cx: &mut App) -> String {
-    crate::ui::message::apply_copy_prefixes(&gpui_kit::base::TextSelection::selected_text(
-        window, cx,
-    ))
+    crate::ui::message::selection_copy_text(window, cx)
+}
+
+/// What a copy of a whole message takes, by post id: its Markdown and the
+/// posts it quotes. Rows record theirs as they draw; a copy only ever takes
+/// messages on screen.
+#[derive(Clone)]
+struct CopySource {
+    body: SharedString,
+    quoted: Vec<crate::embeds::QuotedPost>,
+}
+
+thread_local! {
+    static COPY_SOURCES: std::cell::RefCell<HashMap<SharedString, CopySource>> =
+        std::cell::RefCell::default();
+}
+
+/// The most messages [`COPY_SOURCES`] keeps before it starts again.
+const COPY_SOURCE_LIMIT: usize = 4096;
+
+/// Records what a copy of the whole `post` takes, for [`install_copy_sources`].
+pub(crate) fn remember_copy_source(post: &Post) {
+    let quoted = post
+        .embeds
+        .iter()
+        .filter_map(|embed| match embed {
+            crate::embeds::Embed::Permalink(quoted) => Some(quoted.clone()),
+            _ => None,
+        })
+        .collect();
+    COPY_SOURCES.with_borrow_mut(|sources| {
+        if sources.len() >= COPY_SOURCE_LIMIT && !sources.contains_key(&post.id) {
+            sources.clear();
+        }
+        sources.insert(
+            post.id.clone(),
+            CopySource {
+                body: post.body.clone(),
+                quoted,
+            },
+        );
+    });
+}
+
+/// Makes a copy that takes in whole messages copy each one's Markdown as
+/// written, as Copy Text does, with the posts it quotes as Markdown quotes.
+pub(crate) fn install_copy_sources(cx: &mut App) {
+    crate::ui::message::set_copy_sources(cx, |id, cx| {
+        let source = COPY_SOURCES.with_borrow(|sources| sources.get(id).cloned())?;
+        // The text as it reads, to tell a selection that reaches the last
+        // word: the body, then the quoted posts drawn under it.
+        let text = std::iter::once(plain_text(&source.body))
+            .chain(
+                source
+                    .quoted
+                    .iter()
+                    .map(|quoted| plain_text(&quoted.message)),
+            )
+            .collect::<Vec<_>>()
+            .join("\n");
+        Some(crate::ui::message::CopySource {
+            source: copy_source(&source.body, &source.quoted, cx),
+            text,
+        })
+    });
+}
+
+/// `body` followed by each quoted post as a Markdown quote under its author
+/// and time, as its card shows them.
+fn copy_source(body: &str, quoted: &[crate::embeds::QuotedPost], cx: &App) -> String {
+    let mut text = body.trim_end().to_string();
+    for quoted in quoted {
+        let header = match crate::embeds::quoted_time(quoted, cx) {
+            Some(time) => format!("> **{}** [{time}]:", quoted.author),
+            None => format!("> **{}**:", quoted.author),
+        };
+        if !text.is_empty() {
+            text.push_str("\n\n");
+        }
+        text.push_str(&header);
+        for line in quoted.message.lines() {
+            text.push('\n');
+            text.push_str(format!("> {line}").trim_end());
+        }
+    }
+    text
 }
 
 /// What Quote quotes from a post whose Markdown is `body`: the text
@@ -14796,6 +14883,42 @@ mod tests {
     }
     use super::*;
 
+    /// A copy of a whole message takes its Markdown as written, with each
+    /// post it quotes as a Markdown quote under its author and time.
+    #[gpui_kit::test]
+    fn a_whole_message_copies_its_markdown_and_its_quoted_posts(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(|cx| crate::settings::SettingsStore::init(None, cx));
+        let quoted = crate::embeds::QuotedPost {
+            post_id: "q1".into(),
+            channel_id: "town-square".into(),
+            channel_name: "~Town Square".into(),
+            author_id: "lena".into(),
+            author: "Lena Fischer".into(),
+            message: "Mockups are up.\n\n- light\n- dark".into(),
+            create_at: 0,
+            time: 9 * 60 + 12,
+            day: "Today".into(),
+            files: Vec::new(),
+        };
+        let (copied, time) = cx.update(|cx| {
+            (
+                copy_source(
+                    "See ```rust\nlet x = 1;\n```\nhttps://chat.example.com/team/pl/q1",
+                    std::slice::from_ref(&quoted),
+                    cx,
+                ),
+                crate::embeds::quoted_time(&quoted, cx).expect("a day"),
+            )
+        });
+        assert_eq!(
+            copied,
+            format!(
+                "See ```rust\nlet x = 1;\n```\nhttps://chat.example.com/team/pl/q1\n\n\
+                 > **Lena Fischer** [{time}]:\n> Mockups are up.\n>\n> - light\n> - dark"
+            )
+        );
+    }
+
     #[test]
     fn late_is_from_ten_at_night_until_six_in_the_morning() {
         let late: Vec<i8> = (0..24).filter(|hour| late_hour(*hour)).collect();
@@ -14901,6 +15024,16 @@ mod tests {
             assert_eq!(
                 thread_text(&root, &replies[..1], 0, true, cx),
                 "a [10:00]: **Plan**\na [10:00]: hi"
+            );
+            // A message that starts with a code fence starts below its
+            // sender and time, so the fence still opens a line.
+            let fenced = Post {
+                body: "```\nlet x = 1;\n```".into(),
+                ..post("f", "Monday")
+            };
+            assert_eq!(
+                thread_text(&fenced, &replies[..1], 0, true, cx),
+                "a [10:00]:\n```\nlet x = 1;\n```\na [10:00]: hi"
             );
         });
     }

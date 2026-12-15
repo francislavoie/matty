@@ -661,6 +661,7 @@ pub struct MainWindow {
 
 impl MainWindow {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        crate::channel::install_copy_sources(cx);
         let settings = SettingsStore::global(cx);
         cx.observe_window_appearance(window, |_, window, cx| crate::apply_theme(window, cx))
             .detach();

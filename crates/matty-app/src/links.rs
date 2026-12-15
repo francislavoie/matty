@@ -1543,6 +1543,62 @@ mod tests {
         assert!(cx.debug_bounds("anchored-tooltip").is_some());
     }
 
+    /// An edited message's body, for the test below.
+    struct EditedBody;
+
+    impl gpui_kit::Render for EditedBody {
+        fn render(
+            &mut self,
+            _: &mut gpui_kit::Window,
+            cx: &mut gpui_kit::Context<Self>,
+        ) -> impl gpui_kit::IntoElement {
+            use gpui_kit::{ParentElement as _, Styled as _};
+            crate::ui::markdown::selection_root("root").child(
+                gpui_kit::div().w(gpui_kit::px(800.)).child(message_body(
+                    "body",
+                    &"Ship it after the **review**".into(),
+                    &[],
+                    |_, _, _| {},
+                    None,
+                    &OwnMentions::default(),
+                    Some(EditedMark::new(None)),
+                    &ChannelMentions::default(),
+                    INLINE_IMAGE_MAX_WIDTH,
+                    cx,
+                )),
+            )
+        }
+    }
+
+    /// The "Edited" marker after an edited message's words is never copied,
+    /// not even as the link that carries it.
+    #[gpui_kit::test]
+    fn the_edited_marker_is_not_copied(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(|cx| {
+            crate::ui::theme::init(cx);
+            crate::settings::SettingsStore::init(None, cx);
+        });
+        let window = cx.add_window(|_, _| EditedBody);
+        let mut cx = gpui_kit::VisualTestContext::from_window(window.into(), cx);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        // Across the whole line and past its end, over the marker.
+        let (start, end) = (
+            gpui_kit::point(gpui_kit::px(1.), gpui_kit::px(10.)),
+            gpui_kit::point(gpui_kit::px(790.), gpui_kit::px(10.)),
+        );
+        cx.simulate_mouse_down(start, gpui_kit::MouseButton::Left, Default::default());
+        cx.simulate_mouse_move(
+            gpui_kit::point(gpui_kit::px(40.), gpui_kit::px(10.)),
+            Some(gpui_kit::MouseButton::Left),
+            Default::default(),
+        );
+        cx.simulate_mouse_move(end, Some(gpui_kit::MouseButton::Left), Default::default());
+        cx.simulate_mouse_up(end, gpui_kit::MouseButton::Left, Default::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let copied = cx.update(crate::channel::selected_text);
+        assert_eq!(copied.trim(), "Ship it after the review");
+    }
+
     /// #159: under "Load remote images: Ask" an inline image is a
     /// click-to-load placeholder in the box the server measured, and a
     /// click loads it.
