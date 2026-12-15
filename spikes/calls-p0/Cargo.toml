@@ -1,0 +1,33 @@
+[package]
+name = "spike-calls-p0"
+description = "Calls P0 spike: join a Mattermost Calls v1 DM call from Rust (LiveKit's libwebrtc)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "spike-calls-p0"
+path = "src/main.rs"
+
+[dependencies]
+# Google's libwebrtc, prebuilt by LiveKit and downloaded at build time
+# (webrtc-sys), with LiveKit's safe bindings. The same stack the `livekit`
+# crate (Calls v2) runs on.
+libwebrtc = "0.5"
+# Where libwebrtc sends its own log lines (`SPIKE_WEBRTC_LOG`).
+log = "0.4"
+hound = "3.5"
+rmp-serde = "1"
+serde_bytes = "0.11"
+flate2 = "1"
+reqwest.workspace = true
+tokio = { workspace = true, features = ["net", "rt"] }
+tokio-tungstenite.workspace = true
+futures-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
