@@ -3592,6 +3592,9 @@ pub struct ChannelView {
     seen_hops: Rc<std::cell::RefCell<Vec<SharedString>>>,
     /// Where the transcript was drawn, to tell when a hop shows.
     transcript_bounds: Rc<std::cell::Cell<gpui_kit::Bounds<Pixels>>>,
+    /// Where the link under the pointer goes, over the line under the
+    /// composer.
+    link_status: Entity<crate::link_status::LinkStatus>,
     /// The open channel's messages have been on screen: a jump before
     /// that opens the channel at a post, with nothing to go back to.
     shown_posts: bool,
@@ -4321,6 +4324,11 @@ impl ChannelView {
         crate::spelling::check(&composer, cx);
         let menu = cx.new(|cx| MenuState::new([], cx).compact().consume_dismissing_press());
         let header_menu = cx.new(|cx| MenuState::new([], cx).compact().consume_dismissing_press());
+        let transcript_bounds: Rc<std::cell::Cell<gpui_kit::Bounds<Pixels>>> = Rc::default();
+        let link_status = {
+            let bounds = transcript_bounds.clone();
+            cx.new(|cx| crate::link_status::LinkStatus::new(bounds, cx))
+        };
         let edit = cx.new(|cx| ChannelEditView::new(window, cx));
         let banner_edit = cx.new(|cx| crate::channel_settings::BannerView::new(window, cx));
         let notifications = cx.new(|_| NotificationsView::new());
@@ -4563,7 +4571,8 @@ impl ChannelView {
             mention_hops: Vec::new(),
             mention_hops_for: None,
             seen_hops: Rc::default(),
-            transcript_bounds: Rc::default(),
+            transcript_bounds,
+            link_status,
             shown_posts: false,
             find: None,
             spotlight: None,
@@ -4733,6 +4742,8 @@ impl ChannelView {
         let switched = model.as_ref().map(|m| &m.id) != self.model.as_ref().map(|m| &m.id);
         let was_reading = self.reading_here(cx);
         if switched {
+            // The link the pointer was on goes with the channel's posts.
+            crate::link_status::hover(None, cx);
             self.find = None;
             self.spotlight = None;
             self.picking = None;
@@ -13211,6 +13222,8 @@ impl ChannelView {
             cx,
         )
         .px(scaled(&theme, metrics::GUTTER))
+        .relative()
+        .child(self.link_status.clone())
     }
 
     /// Skeleton rows shaped like grouped posts, in place of a spinner.
@@ -13553,7 +13566,10 @@ impl Render for ChannelView {
                     || channel.rights.no_shared_team
                 {
                     view.child(Self::archived_note(&channel, cx)).child(
-                        typing_line(&channel.typing, cx).children(self.written_meanwhile_hint(cx)),
+                        typing_line(&channel.typing, cx)
+                            .children(self.written_meanwhile_hint(cx))
+                            .relative()
+                            .child(self.link_status.clone()),
                     )
                 } else {
                     let schedule = (!self.burn
@@ -13571,7 +13587,9 @@ impl Render for ChannelView {
                             .child(centered_row(centered_width(cx), bar.into_any_element()))
                             .child(
                                 typing_line(&channel.typing, cx)
-                                    .children(self.written_meanwhile_hint(cx)),
+                                    .children(self.written_meanwhile_hint(cx))
+                                    .relative()
+                                    .child(self.link_status.clone()),
                             ),
                         None => view
                             .child(centered_row(
@@ -13659,12 +13677,14 @@ impl ChannelView {
         let top = list.logical_scroll_top();
         let scrolled_up = list.is_scrolled_up();
         let at = (top.item_ix, top.offset_in_item);
-        if self
+        let moved = self
             .day_scroll_top
             .replace(at)
-            .is_some_and(|before| before != at)
-            && scrolled_up
-        {
+            .is_some_and(|before| before != at);
+        if moved {
+            crate::link_status::scrolled(cx);
+        }
+        if moved && scrolled_up {
             self.day_shown = true;
             self._day_hide = Some(cx.spawn(async move |this, cx| {
                 cx.background_executor()
@@ -17857,6 +17877,43 @@ mod tests {
         assert!(open(cx), "the click moved the menu to p8");
         more("p8", cx);
         assert!(!open(cx), "a second click on p8's More closes it");
+    }
+
+    /// A scroll of the transcript clears the line under the composer that
+    /// names the hovered link: the link may have gone from under the
+    /// pointer, or unloaded with its row, and says nothing more of itself.
+    #[gpui_kit::test]
+    fn a_scroll_clears_the_hovered_links_address(cx: &mut gpui_kit::TestAppContext) {
+        let (view, cx) = lightbox_view(cx);
+        let draw = |cx: &mut gpui_kit::VisualTestContext| {
+            cx.run_until_parked();
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            cx.run_until_parked();
+        };
+        draw(cx);
+        cx.update(|_, cx| crate::link_status::hover(Some(&"https://example.com/a".into()), cx));
+        draw(cx);
+        assert!(cx.update(|_, cx| crate::link_status::hovered(cx)).is_some());
+        cx.update(|_, cx| {
+            let list = view.read(cx).list.clone();
+            list.update(cx, |list, cx| {
+                list.scroll_to_offset(
+                    gpui_kit::ListOffset {
+                        item_ix: 0,
+                        offset_in_item: px(0.),
+                    },
+                    cx,
+                );
+            });
+            // The view draws again as its transcript scrolls, as for its
+            // floating day.
+            view.update(cx, |_, cx| cx.notify());
+        });
+        draw(cx);
+        assert!(
+            cx.update(|_, cx| crate::link_status::hovered(cx)).is_none(),
+            "a scroll clears it"
+        );
     }
 
     /// Copy text and C copy the message as written, Markdown and all, as

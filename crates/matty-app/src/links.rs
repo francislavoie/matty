@@ -824,7 +824,7 @@ fn with_message_plugins(
         )
         // Where a link goes, as a browser's status bar or the desktop app's
         // corner shows it: link text can say anything.
-        .link_tooltip(|url, _, cx| crate::ui::tooltip::text_tooltip(link_destination(url), cx))
+        .on_link_hover(|url, _, cx| crate::link_status::hover(url, cx))
         // A right-click on a link opens its menu, never the link (#757);
         // a left or middle click, Enter or a tap opens it.
         .on_link_click(move |url, event, window, cx| match event {
@@ -848,10 +848,12 @@ fn with_message_plugins(
 pub(crate) const INLINE_IMAGE_MAX_WIDTH: f32 = 480.;
 const INLINE_IMAGE_MAX_HEIGHT: f32 = 500.;
 
-/// What hovering a link says: the address it opens, cut short in the
-/// middle when long, or whom a `tel:` or `mailto:` link calls or writes to.
+/// What hovering a link says: the address it opens, with its escaped
+/// letters shown as letters as browsers do and cut short in the middle when
+/// long, or whom a `tel:` or `mailto:` link calls or writes to.
 pub(crate) fn link_destination(url: &str) -> SharedString {
     const LONGEST: usize = 90;
+    let url = &readable_url(url);
     if let Some(number) = url.strip_prefix("tel:") {
         return t!("link-call", number = number.to_string());
     }
@@ -866,6 +868,39 @@ pub(crate) fn link_destination(url: &str) -> SharedString {
     let head: String = chars[..LONGEST * 2 / 3].iter().collect();
     let tail: String = chars[chars.len() - LONGEST / 3..].iter().collect();
     format!("{head}…{tail}").into()
+}
+
+/// `url` with its percent-escaped UTF-8 letters (`%C3%A9`) decoded, as a
+/// browser's status line shows them; escaped ASCII (`%20`, `%2F`) stays, so
+/// the address still reads as the one that opens.
+fn readable_url(url: &str) -> String {
+    let bytes = url.as_bytes();
+    // The byte a `%XX` at `at` escapes, when it is a non-ASCII one.
+    let escaped = |at: usize| {
+        let hex = bytes.get(at + 1..at + 3)?;
+        (bytes[at] == b'%' && hex.iter().all(u8::is_ascii_hexdigit))
+            .then(|| u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok())
+            .flatten()
+            .filter(|byte| *byte >= 0x80)
+    };
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        let mut run = Vec::new();
+        let mut end = at;
+        while let Some(byte) = escaped(end) {
+            run.push(byte);
+            end += 3;
+        }
+        if !run.is_empty() && std::str::from_utf8(&run).is_ok() {
+            out.extend_from_slice(&run);
+            at = end;
+        } else {
+            out.push(bytes[at]);
+            at += 1;
+        }
+    }
+    String::from_utf8(out).unwrap_or_else(|_| url.to_owned())
 }
 
 #[cfg(test)]
@@ -1064,6 +1099,10 @@ mod tests {
         assert_eq!(
             link_destination("mailto:ada@example.com?subject=Hi"),
             "Email ada@example.com"
+        );
+        assert_eq!(
+            link_destination("https://example.com/caf%C3%A9?q=a%20b"),
+            "https://example.com/café?q=a%20b"
         );
         let long = format!("https://example.com/{}", "a".repeat(200));
         let shown = link_destination(&long);
@@ -1501,6 +1540,138 @@ mod tests {
                 cx,
             ))
         }
+    }
+
+    /// A transcript of a message that is one link, a message of plain text
+    /// and an image, and the line under its composer that shows where a
+    /// hovered link goes.
+    struct LinkPane {
+        bounds: std::rc::Rc<std::cell::Cell<gpui_kit::Bounds<gpui_kit::Pixels>>>,
+        status: gpui_kit::Entity<crate::link_status::LinkStatus>,
+    }
+
+    impl gpui_kit::Render for LinkPane {
+        fn render(
+            &mut self,
+            _: &mut gpui_kit::Window,
+            cx: &mut gpui_kit::Context<Self>,
+        ) -> impl gpui_kit::IntoElement {
+            use gpui_kit::base::ElementExt as _;
+            use gpui_kit::prelude::FluentBuilder as _;
+            use gpui_kit::{InteractiveElement as _, ParentElement as _, Styled as _};
+            let bounds = self.bounds.clone();
+            let message = |id: &'static str, body: &str, cx: &mut gpui_kit::Context<Self>| {
+                gpui_kit::div()
+                    .w(gpui_kit::px(800.))
+                    .debug_selector(move || id.into())
+                    .child(message_body(
+                        id,
+                        &body.to_string().into(),
+                        &[],
+                        |_, _, _| {},
+                        None,
+                        &OwnMentions::default(),
+                        None,
+                        &ChannelMentions::default(),
+                        INLINE_IMAGE_MAX_WIDTH,
+                        cx,
+                    ))
+            };
+            gpui_kit::div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(
+                    gpui_kit::div()
+                        .flex_1()
+                        .on_prepaint(move |measured, _, _| bounds.set(measured))
+                        .map(|pane| {
+                            pane.child(message(
+                                "link-message",
+                                "[the release notes](https://example.com/caf%C3%A9/notes)",
+                                cx,
+                            ))
+                            .child(message(
+                                "text-message",
+                                "Another message, with plain words in it.",
+                                cx,
+                            ))
+                            .child(
+                                gpui_kit::div()
+                                    .w(gpui_kit::px(200.))
+                                    .h(gpui_kit::px(100.))
+                                    .debug_selector(|| "image".into()),
+                            )
+                        }),
+                )
+                .child(
+                    gpui_kit::div()
+                        .h(gpui_kit::px(20.))
+                        .relative()
+                        .debug_selector(|| "line-under-composer".into())
+                        .child(self.status.clone()),
+                )
+        }
+    }
+
+    /// As browsers do, hovering a link shows where it goes at the bottom
+    /// left, on the line under the composer, and moving off it takes it
+    /// away: onto another message's text, onto an image, or out of the
+    /// transcript. A scroll does too (`link_status`'s own test).
+    #[gpui_kit::test]
+    fn hovering_a_link_shows_its_address_under_the_composer(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::AppContext as _;
+        cx.update(|cx| {
+            crate::ui::theme::init(cx);
+            crate::settings::SettingsStore::init(None, cx);
+        });
+        let (_, cx) = cx.add_window_view(|_, cx| {
+            let bounds =
+                std::rc::Rc::<std::cell::Cell<gpui_kit::Bounds<gpui_kit::Pixels>>>::default();
+            let status = {
+                let bounds = bounds.clone();
+                cx.new(|cx| crate::link_status::LinkStatus::new(bounds, cx))
+            };
+            LinkPane { bounds, status }
+        });
+        let draw = |cx: &mut gpui_kit::VisualTestContext| {
+            cx.run_until_parked();
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            cx.run_until_parked();
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+        };
+        let shown = |at: gpui_kit::Point<gpui_kit::Pixels>,
+                     cx: &mut gpui_kit::VisualTestContext| {
+            cx.simulate_mouse_move(at, None, Default::default());
+            draw(cx);
+            cx.debug_bounds("link-status")
+        };
+        let size = cx.update(|window, _| window.viewport_size());
+        let away = gpui_kit::point(gpui_kit::px(900.), size.height / 2.);
+        assert!(shown(away, cx).is_none());
+        let link_message = cx.debug_bounds("link-message").unwrap();
+        let link = gpui_kit::point(
+            link_message.left() + gpui_kit::px(20.),
+            link_message.center().y,
+        );
+        let text = cx.debug_bounds("text-message").unwrap().center();
+        let image = cx.debug_bounds("image").unwrap().center();
+
+        let pill = shown(link, cx).expect("the link's address shows");
+        let line = cx.debug_bounds("line-under-composer").unwrap();
+        assert_eq!(pill.left(), line.left(), "{pill:?} on {line:?}");
+        assert_eq!((pill.top(), pill.bottom()), (line.top(), line.bottom()));
+        assert!(
+            pill.size.width < line.size.width,
+            "the line's end stays clear"
+        );
+
+        assert!(shown(text, cx).is_none(), "onto another message's text");
+        assert!(shown(link, cx).is_some());
+        assert!(shown(image, cx).is_none(), "onto an image");
+        assert!(shown(link, cx).is_some());
+        assert!(shown(away, cx).is_none(), "out of the transcript");
+        assert!(shown(link, cx).is_some());
     }
 
     /// A message with an emoji, for the test below.

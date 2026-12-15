@@ -57,6 +57,7 @@ pub mod interactive;
 pub mod interactive_dialog;
 pub mod issue_link;
 pub mod link_check;
+mod link_status;
 pub mod links;
 pub mod live;
 #[cfg(test)]

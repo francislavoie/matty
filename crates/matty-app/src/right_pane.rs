@@ -1241,6 +1241,13 @@ pub struct RightPaneView {
     /// The selection before a post's menu opened on its row and selected
     /// it, given back when the menu closes.
     selection_before_menu: Option<Option<usize>>,
+    /// The thread transcript's bounds, for the link line under the reply
+    /// box.
+    transcript_bounds: Rc<std::cell::Cell<gpui_kit::Bounds<gpui_kit::Pixels>>>,
+    /// Where the link under the pointer goes.
+    link_status: Entity<crate::link_status::LinkStatus>,
+    /// Where the thread was scrolled at the last render, to tell a scroll.
+    link_scroll_top: std::cell::Cell<Option<(usize, gpui_kit::Pixels)>>,
     /// "Select messages" in a thread: the posts picked to copy or quote
     /// together, while the user is picking (#1617).
     picking: Option<Vec<SharedString>>,
@@ -2351,6 +2358,12 @@ impl RightPaneView {
         });
         let links_dialog = cx.new(|cx| crate::channel::links_dialog::LinksDialog::new(window, cx));
         let menu = cx.new(|cx| MenuState::new([], cx).compact().consume_dismissing_press());
+        let transcript_bounds: Rc<std::cell::Cell<gpui_kit::Bounds<gpui_kit::Pixels>>> =
+            Rc::default();
+        let link_status = {
+            let bounds = transcript_bounds.clone();
+            cx.new(|cx| crate::link_status::LinkStatus::new(bounds, cx))
+        };
         let subscriptions = vec![
             // A post keeps the selection its menu gave it only while the
             // menu shows.
@@ -2527,6 +2540,9 @@ impl RightPaneView {
             thread_focus: cx.focus_handle(),
             selection: None,
             selection_before_menu: None,
+            transcript_bounds,
+            link_status,
+            link_scroll_top: Default::default(),
             picking: None,
             links_dialog,
             loading_older: false,
@@ -4208,6 +4224,8 @@ impl RightPaneView {
 
     pub fn set_content(&mut self, content: Option<RightPaneContent>, cx: &mut Context<Self>) {
         self.loading = false;
+        // The link the pointer was on may go with what the pane showed.
+        crate::link_status::hover(None, cx);
         // Back stays while the thread opened from a listing loads and
         // shows, and goes with anything else.
         let keep_back = match &content {
@@ -6877,6 +6895,15 @@ impl RightPaneView {
     }
 
     fn thread(&self, thread: &ThreadModel, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let top = self.list.read(cx).logical_scroll_top();
+        let at = (top.item_ix, top.offset_in_item);
+        if self
+            .link_scroll_top
+            .replace(Some(at))
+            .is_some_and(|before| before != at)
+        {
+            crate::link_status::scrolled(cx);
+        }
         let theme = UiTheme::read(cx).clone();
         let model = thread.clone();
         let view = cx.entity().downgrade();
@@ -7085,19 +7112,33 @@ impl RightPaneView {
             }))
             .children(crate::find_bar::bar(self, "pane", cx))
             .child(crate::channel::transcript_area(
-                transcript,
+                {
+                    use gpui_kit::base::ElementExt as _;
+                    let bounds = self.transcript_bounds.clone();
+                    div()
+                        .size_full()
+                        .relative()
+                        .on_prepaint(move |measured, _, _| bounds.set(measured))
+                        .child(transcript)
+                },
                 self.picker_open && self.picker_at.is_none(),
             ))
             .map(|pane| match (self.picking_bar(cx), &thread.closed) {
                 (Some(bar), _) => pane
                     .child(div().px(theme.space(4.)).pt(theme.space(1.)).child(bar))
-                    .child(crate::channel::typing_line(&self.typing, cx)),
+                    .child(
+                        crate::channel::typing_line(&self.typing, cx)
+                            .relative()
+                            .child(self.link_status.clone()),
+                    ),
                 // An archived channel, or a deactivated person's direct
                 // message, takes no replies: a note stands in for the
                 // composer, as in the channel.
-                (None, Some(note)) => pane
-                    .child(closed_note(note.clone(), &theme))
-                    .child(crate::channel::typing_line(&self.typing, cx)),
+                (None, Some(note)) => pane.child(closed_note(note.clone(), &theme)).child(
+                    crate::channel::typing_line(&self.typing, cx)
+                        .relative()
+                        .child(self.link_status.clone()),
+                ),
                 (None, None) => pane.child(
                     div()
                         .flex_shrink_0()
@@ -7251,7 +7292,10 @@ impl RightPaneView {
                             )),
                         )
                         .child(
-                            crate::channel::composer_footer(&self.typing, Vec::new(), cx).px_0(),
+                            crate::channel::composer_footer(&self.typing, Vec::new(), cx)
+                                .px_0()
+                                .relative()
+                                .child(self.link_status.clone()),
                         ),
                 ),
             })
