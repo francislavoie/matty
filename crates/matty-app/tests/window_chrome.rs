@@ -488,3 +488,30 @@ fn a_click_right_after_closing_the_right_pane_drawer_lands(cx: &mut gpui_kit::Te
         "the first click opens the channel's actions"
     );
 }
+
+#[gpui_kit::test]
+fn no_post_shows_its_hover_bar_while_the_pointer_is_out_of_the_window(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    let mut cx = preview(cx);
+    cx.simulate_resize(size(px(1400.), px(800.)));
+    // The window opens with the pointer somewhere it never said it entered.
+    assert!(!shown(&mut cx, "More actions"), "a hover bar at startup");
+    let post = find(&mut cx, "Following").center();
+    cx.simulate_mouse_move(post, None, Modifiers::none());
+    cx.run_until_parked();
+    assert!(shown(&mut cx, "More actions"), "the post under the pointer");
+    // Out of the window from over the post: its last place is still over
+    // the post, and the next frames must not hover it again.
+    cx.simulate_event(gpui_kit::MouseExitEvent {
+        position: post,
+        pressed_button: None,
+        modifiers: Modifiers::none(),
+    });
+    cx.run_until_parked();
+    assert!(!shown(&mut cx, "More actions"), "a hover bar after leaving");
+    // And on the frames after, once the exit's refresh has been drawn.
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.run_until_parked();
+    assert!(!shown(&mut cx, "More actions"), "a hover bar a frame later");
+}
