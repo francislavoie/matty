@@ -11,7 +11,7 @@ silently**: a pin change is its own pull request that updates this table.
 | gpuicn | `=0.15.6` (tag `v0.15.6`), crate mode, `syntect` on native | crates.io `gpuicn` | 2026-12-19, release automation |
 | GPUI Kit | `gpui-kit =1.0.0` (`9c586e3`), features `gpui-pre` (Kit's name for "use GPUI"; it pulls the official crates), `x11` and `component` | gpuicn `release-pins.toml` `[gpui_kit]` | 2026-12-16, Claude for Arya |
 | GPUI runtime | `gpui_platform =0.3.0` (official GPUI, zed-industries/gpui tag `v0.3.0`, `531fd5d`) | gpuicn `release-pins.toml` `[gpui]` | 2026-12-16, Claude for Arya |
-| GPUI patches | Upstream v0.3.0 with Matty’s thirteen local patches | [Pinned commit, order and expected tree](../patches/gpui/series.json) | 2026-12-19, Claude for Arya |
+| GPUI patches | Upstream v0.3.0 with Matty’s fourteen local patches | [Pinned commit, order and expected tree](../patches/gpui/series.json) | 2026-12-19, Claude for Arya |
 | gpui-icons | `=0.11.0` (Lucide 1.89.0) | gpuicn `release-pins.toml` `[gpui_icons]` | 2026-12-16, Claude for Arya |
 | IBM Plex Sans and Mono fonts | Google Fonts static instances (Plex Sans v23, Plex Mono v20; Mono Medium given the typographic family name "IBM Plex Mono" so it joins its family), `crates/matty-app/assets/fonts` | Google Fonts API, OFL | 2026-11-07, Claude for Arya |
 | Web toolchain | `nightly-2026-11-28` with `rust-src` (atomics, `-Z build-std`), wasm-bindgen CLI = Cargo.lock's `wasm-bindgen`, binaryen 132 | gpuicn `release-pins.toml` `[wasm]`; `scripts/web` | 2026-12-09, Claude for Arya |
@@ -68,7 +68,10 @@ wrapped lines without copying their text, skips shaping text that
 clearly overflows its width when truncating, and caches each font's
 glyph coverage. The thirteenth keeps the wgpu renderer's bind groups
 from frame to frame and merges a frame's glyph-atlas uploads into
-bands. Cargo points all 19 GPUI packages at the
+bands. The fourteenth hit-tests nothing while the pointer is outside the
+window, so a post the pointer left from no longer stays hovered
+(zed-industries/gpui#589, until it lands upstream). Cargo points all 19
+GPUI packages at the
 same workspace because sibling crates use path dependencies. Mixing sources
 would give the same GPUI types separate identities. gpuicn builds against
 upstream GPUI independently.

@@ -1,0 +1,276 @@
+diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
+index e5a7e815cd1a3ae6e9cfe4930acf1c531da6c62a..53257d14abb6223c94c1593d727e619080735460 100644
+--- a/crates/gpui/src/window.rs
++++ b/crates/gpui/src/window.rs
+@@ -1842,6 +1842,13 @@ pub struct Window {
+     pub(crate) visibility_observers:
+         SingleSubscriberSet<Box<dyn FnMut(WindowVisibility, &mut Window, &mut App) -> bool>>,
+     hovered: Rc<Cell<bool>>,
++    /// Whether the pointer is in this window, as the window's own input says:
++    /// a mouse event or the platform's hover status turning on sets it, and
++    /// `MouseExited` or the hover status turning off clears it. While it is
++    /// clear, `mouse_position` is only where the pointer was last seen (or
++    /// what the platform reported when the window opened), and nothing is
++    /// hit-tested there.
++    pointer_inside: bool,
+     pub(crate) needs_present: Rc<Cell<bool>>,
+     /// The rendered scene's [`Scene::animation_frame_interval`]. While it is
+     /// `Some`, the scene must keep being presented even when nothing is redrawn.
+@@ -2853,6 +2860,7 @@ impl Window {
+                 handle
+                     .update(&mut cx, |_, window, _| {
+                         window.hovered.set(active);
++                        window.pointer_inside = active;
+                         window.refresh();
+                     })
+                     .with_context(|| {
+@@ -3063,6 +3071,7 @@ impl Window {
+             active,
+             visibility,
+             visibility_observers: SingleSubscriberSet::new(),
++            pointer_inside: hovered.get(),
+             hovered,
+             needs_present,
+             scene_animation_interval,
+@@ -4523,6 +4532,16 @@ impl Window {
+         self.mouse_position
+     }
+ 
++    /// The hitboxes under the pointer in `frame`, none while the pointer is
++    /// out of the window.
++    fn pointer_hit_test(&self, frame: &Frame) -> HitTest {
++        if self.pointer_inside {
++            frame.hit_test(self.mouse_position)
++        } else {
++            HitTest::default()
++        }
++    }
++
+     /// Captures the pointer for the given hitbox. While captured, all mouse move and mouse up
+     /// events will be routed to listeners that check this hitbox's `is_hovered` status,
+     /// regardless of actual hit testing. This enables drag operations that continue
+@@ -4932,7 +4951,7 @@ impl Window {
+             tooltip_element = self.prepaint_tooltip(cx);
+         }
+ 
+-        self.mouse_hit_test = self.next_frame.hit_test(self.mouse_position);
++        self.mouse_hit_test = self.pointer_hit_test(&self.next_frame);
+ 
+         // Now actually paint the elements.
+         #[cfg(feature = "profiler")]
+@@ -7134,16 +7153,19 @@ impl Window {
+             // Track the mouse position with our own state, since accessing the platform
+             // API for the mouse position can only occur on the main thread.
+             PlatformInput::MouseMove(mouse_move) => {
++                self.pointer_inside = true;
+                 self.mouse_position = mouse_move.position;
+                 self.modifiers = mouse_move.modifiers;
+                 PlatformInput::MouseMove(mouse_move)
+             }
+             PlatformInput::MouseDown(mouse_down) => {
++                self.pointer_inside = true;
+                 self.mouse_position = mouse_down.position;
+                 self.modifiers = mouse_down.modifiers;
+                 PlatformInput::MouseDown(mouse_down)
+             }
+             PlatformInput::MouseUp(mouse_up) => {
++                self.pointer_inside = true;
+                 self.mouse_position = mouse_up.position;
+                 self.modifiers = mouse_up.modifiers;
+                 PlatformInput::MouseUp(mouse_up)
+@@ -7152,6 +7174,7 @@ impl Window {
+                 PlatformInput::MousePressure(mouse_pressure)
+             }
+             PlatformInput::MouseExited(mouse_exited) => {
++                self.pointer_inside = false;
+                 self.modifiers = mouse_exited.modifiers;
+                 PlatformInput::MouseExited(mouse_exited)
+             }
+@@ -7161,11 +7184,13 @@ impl Window {
+                 PlatformInput::ModifiersChanged(modifiers_changed)
+             }
+             PlatformInput::Scroll(scroll_wheel) => {
++                self.pointer_inside = true;
+                 self.mouse_position = scroll_wheel.position;
+                 self.modifiers = scroll_wheel.modifiers;
+                 PlatformInput::Scroll(scroll_wheel)
+             }
+             PlatformInput::Pinch(pinch) => {
++                self.pointer_inside = true;
+                 self.mouse_position = pinch.position;
+                 self.modifiers = pinch.modifiers;
+                 PlatformInput::Pinch(pinch)
+@@ -7174,6 +7199,7 @@ impl Window {
+             // to internal drag and drop events.
+             PlatformInput::FileDrop(file_drop) => match file_drop {
+                 FileDropEvent::Entered { position, paths } => {
++                    self.pointer_inside = true;
+                     self.mouse_position = position;
+                     let source_window = self.handle.window_id();
+                     if !cx.restore_platform_drag(source_window) && cx.active_drag.is_none() {
+@@ -7192,6 +7218,7 @@ impl Window {
+                     })
+                 }
+                 FileDropEvent::Pending { position } => {
++                    self.pointer_inside = true;
+                     self.mouse_position = position;
+                     PlatformInput::MouseMove(MouseMoveEvent {
+                         position,
+@@ -7201,6 +7228,7 @@ impl Window {
+                 }
+                 FileDropEvent::Submit { position } => {
+                     cx.activate(true);
++                    self.pointer_inside = true;
+                     self.mouse_position = position;
+                     PlatformInput::MouseUp(MouseUpEvent {
+                         button: MouseButton::Left,
+@@ -7224,6 +7252,7 @@ impl Window {
+             },
+             PlatformInput::Touch(touch) => PlatformInput::Touch(touch),
+             PlatformInput::LongPress(long_press) => {
++                self.pointer_inside = true;
+                 self.mouse_position = if long_press.phase == crate::TouchPhase::Started {
+                     long_press.start_position
+                 } else {
+@@ -7235,10 +7264,12 @@ impl Window {
+                 PlatformInput::LongPress(long_press)
+             }
+             PlatformInput::TouchDrag(touch_drag) => {
++                self.pointer_inside = true;
+                 self.mouse_position = touch_drag.start_position;
+                 PlatformInput::TouchDrag(touch_drag)
+             }
+             PlatformInput::BackGesture(back) => {
++                self.pointer_inside = true;
+                 self.mouse_position = back.start_position;
+                 PlatformInput::BackGesture(back)
+             }
+@@ -7370,11 +7401,13 @@ impl Window {
+     fn dispatch_recognized_touch_gesture(&mut self, gesture: RecognizedTouchGesture, cx: &mut App) {
+         match gesture {
+             RecognizedTouchGesture::Scroll(scroll_wheel) => {
++                self.pointer_inside = true;
+                 self.mouse_position = scroll_wheel.position;
+                 cx.propagate_event = true;
+                 self.dispatch_mouse_event(&scroll_wheel, cx);
+             }
+             RecognizedTouchGesture::Tap { down, up } => {
++                self.pointer_inside = true;
+                 self.mouse_position = up.position;
+                 cx.propagate_event = true;
+                 self.dispatch_mouse_event(&down, cx);
+@@ -7382,6 +7415,7 @@ impl Window {
+                 self.dispatch_mouse_event(&up, cx);
+             }
+             RecognizedTouchGesture::TouchDrag(touch_drag) => {
++                self.pointer_inside = true;
+                 self.mouse_position = touch_drag.start_position;
+                 cx.propagate_event = true;
+                 self.default_prevented = false;
+@@ -7393,6 +7427,7 @@ impl Window {
+                 }
+             }
+             RecognizedTouchGesture::LongPress(long_press) => {
++                self.pointer_inside = true;
+                 self.mouse_position = if long_press.phase == crate::TouchPhase::Started {
+                     long_press.start_position
+                 } else {
+@@ -7455,7 +7490,7 @@ impl Window {
+     }
+ 
+     fn dispatch_mouse_event(&mut self, event: &dyn Any, cx: &mut App) {
+-        self.mouse_hit_test = self.rendered_frame.hit_test(self.mouse_position());
++        self.mouse_hit_test = self.pointer_hit_test(&self.rendered_frame);
+ 
+         #[cfg(any(feature = "inspector", debug_assertions))]
+         if self.is_inspector_picking(cx) {
+@@ -13706,6 +13741,89 @@ mod tests {
+         }
+         assert_eq!(settle(cx), baseline);
+     }
++
++    /// A window with a 100px pad at its origin, recording whether `on_hover`
++    /// says the pad is hovered.
++    fn hover_pad_window(
++        cx: &mut TestAppContext,
++    ) -> (crate::WindowHandle<HoverPad>, Rc<Cell<bool>>) {
++        let hovered = Rc::new(Cell::new(false));
++        let window = cx.add_window({
++            let hovered = hovered.clone();
++            move |_, _| HoverPad(hovered)
++        });
++        (window, hovered)
++    }
++
++    struct HoverPad(Rc<Cell<bool>>);
++
++    impl Render for HoverPad {
++        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
++            let hovered = self.0.clone();
++            crate::div().size_full().child(
++                crate::div()
++                    .id("pad")
++                    .size(crate::px(100.))
++                    .on_hover(move |is_hovered, _, _| hovered.set(*is_hovered)),
++            )
++        }
++    }
++
++    /// Draws `window` and runs what the frame deferred, such as hover changes.
++    fn draw_hover_pad(window: crate::WindowHandle<HoverPad>, cx: &mut TestAppContext) {
++        cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))
++            .unwrap();
++        cx.run_until_parked();
++    }
++
++    fn hits_nothing(window: crate::WindowHandle<HoverPad>, cx: &mut TestAppContext) -> bool {
++        cx.update_window(window.into(), |_, window, _| {
++            window.mouse_hit_test.ids.is_empty()
++        })
++        .unwrap()
++    }
++
++    #[gpui::test]
++    fn nothing_is_hovered_before_the_pointer_comes_in(cx: &mut TestAppContext) {
++        // The test window reports the pointer at its origin, over the pad,
++        // before any event says the pointer is in the window.
++        let (window, hovered) = hover_pad_window(cx);
++        draw_hover_pad(window, cx);
++        draw_hover_pad(window, cx);
++        assert!(!hovered.get());
++        assert!(hits_nothing(window, cx));
++    }
++
++    #[gpui::test]
++    fn nothing_is_hovered_after_the_pointer_leaves(cx: &mut TestAppContext) {
++        let (window, hovered) = hover_pad_window(cx);
++        let at = crate::point(crate::px(50.), crate::px(50.));
++        cx.update_window(window.into(), |_, window, cx| {
++            window.simulate_mouse_move(at, cx)
++        })
++        .unwrap();
++        draw_hover_pad(window, cx);
++        assert!(hovered.get(), "the pointer came in over the pad");
++
++        // Out of the window from over the pad. The exit leaves the pointer's
++        // last position over the pad, and the repaints after it must not
++        // hover the pad again.
++        cx.update_window(window.into(), |_, window, cx| {
++            let _ = window.dispatch_event(
++                PlatformInput::MouseExited(crate::MouseExitEvent {
++                    position: at,
++                    pressed_button: None,
++                    modifiers: crate::Modifiers::default(),
++                }),
++                cx,
++            );
++        })
++        .unwrap();
++        draw_hover_pad(window, cx);
++        draw_hover_pad(window, cx);
++        assert!(!hovered.get(), "hovered again after the pointer left");
++        assert!(hits_nothing(window, cx));
++    }
+ }
+ 
+ #[cfg(all(test, any(feature = "inspector", debug_assertions)))]
