@@ -91,6 +91,11 @@ matty-spell = { path = "crates/matty-spell" }
 # Run scripts/prepare-gpui.py before Cargo. Keep the whole runtime on one
 # source so sibling path dependencies all share the same Rust types.
 [patch.crates-io]
+gpui-kit = { git = "https://github.com/francislavoie/gpui-kit", branch = "matty/code-block-sideways-scroll" }
+gpui-base = { git = "https://github.com/francislavoie/gpui-kit", branch = "matty/code-block-sideways-scroll" }
+gpui-component = { git = "https://github.com/francislavoie/gpui-kit", branch = "matty/code-block-sideways-scroll" }
+gpui-component-macros = { git = "https://github.com/francislavoie/gpui-kit", branch = "matty/code-block-sideways-scroll" }
+gpui-kit-assets = { git = "https://github.com/francislavoie/gpui-kit", branch = "matty/code-block-sideways-scroll" }
 gpui = { path = "vendor/gpui/crates/gpui" }
 gpui-macros = { path = "vendor/gpui/crates/gpui_macros" }
 gpui_bench_metrics = { path = "vendor/gpui/crates/bench_metrics" }

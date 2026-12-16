@@ -2648,8 +2648,7 @@ dependencies = [
 [[package]]
 name = "gpui-base"
 version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4c7a05a747520b5773fdb405b8b22aec17148831864905274dae850125d58783"
+source = "git+https://github.com/francislavoie/gpui-kit?branch=matty%2Fcode-block-sideways-scroll#0894927aa86346b12c5a9cf8309a6d540a2de547"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -2692,8 +2691,7 @@ dependencies = [
 [[package]]
 name = "gpui-component"
 version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9f7120d6584a1008974c4cd47085dc7e3a418db22dc499fa2fac062961300339"
+source = "git+https://github.com/francislavoie/gpui-kit?branch=matty%2Fcode-block-sideways-scroll#0894927aa86346b12c5a9cf8309a6d540a2de547"
 dependencies = [
  "anyhow",
  "core-text",
@@ -2743,8 +2741,7 @@ dependencies = [
 [[package]]
 name = "gpui-component-macros"
 version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d066f0c6accbee54fb11fa742c88aee45b5dc5ecbb7e02b6f7a272f48377e009"
+source = "git+https://github.com/francislavoie/gpui-kit?branch=matty%2Fcode-block-sideways-scroll#0894927aa86346b12c5a9cf8309a6d540a2de547"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -3134,8 +3131,7 @@ dependencies = [
 [[package]]
 name = "gpui-kit"
 version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2b2797e88b77e930850d93578ae78d0d650e77a0a586bb05e0b8a275aeb9ab31"
+source = "git+https://github.com/francislavoie/gpui-kit?branch=matty%2Fcode-block-sideways-scroll#0894927aa86346b12c5a9cf8309a6d540a2de547"
 dependencies = [
  "gpui",
  "gpui-base",
@@ -3151,8 +3147,7 @@ dependencies = [
 [[package]]
 name = "gpui-kit-assets"
 version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7bf6f23ad9a0092be888e41ae8d9b7f4eba4d269353c0e26490ed9e4aba0a874"
+source = "git+https://github.com/francislavoie/gpui-kit?branch=matty%2Fcode-block-sideways-scroll#0894927aa86346b12c5a9cf8309a6d540a2de547"
 dependencies = [
  "gpui",
 ]
