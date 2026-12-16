@@ -30,7 +30,7 @@ use crate::ui::{
 };
 
 /// What a row's controls do in the pane that shows it.
-pub(crate) trait PostHost: Sized + 'static {
+pub(crate) trait PostHost: crate::channel::CopyHost + Sized + 'static {
     /// The start of the row's element ids: `post` in the channel, `thread`
     /// in the thread pane.
     const PREFIX: &'static str;
@@ -368,8 +368,6 @@ pub(crate) fn post_message<H: PostHost>(
 ) -> Message {
     let theme = UiTheme::read(cx).clone();
     let id = post.id.clone();
-    // What a copy of the whole message takes (`Message::copy_source`).
-    crate::channel::remember_copy_source(post);
     let away = parts.away;
     let status = if parts.settling {
         PostStatus::Sent
@@ -417,7 +415,8 @@ pub(crate) fn post_message<H: PostHost>(
     .timestamp(shown_time.clone())
     .gutter_time(shown_time)
     .copy_prefix(copy_prefix(post, cx))
-    .copy_source(id.clone())
+    // A copy that takes the whole message looks it up in this view.
+    .copy_source(crate::channel::copy_source_key(view, &id))
     .when(
         matches!(status, PostStatus::Sent | PostStatus::Ephemeral) && !post.date.is_empty(),
         |row| row.timestamp_tooltip(sent_at(post, &time, parts.author_zone, cx)),

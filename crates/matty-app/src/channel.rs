@@ -2710,68 +2710,81 @@ pub(crate) fn selected_text(window: &mut Window, cx: &mut App) -> String {
     crate::ui::message::selection_copy_text(window, cx)
 }
 
-/// What a copy of a whole message takes, by post id: its Markdown and the
-/// posts it quotes. Rows record theirs as they draw; a copy only ever takes
-/// messages on screen.
-#[derive(Clone)]
-struct CopySource {
-    body: SharedString,
-    quoted: Vec<crate::embeds::QuotedPost>,
+/// A view whose rows a copy can take whole: it finds a post it shows by id.
+pub(crate) trait CopyHost: 'static {
+    fn copy_post(&self, id: &str) -> Option<&Post>;
 }
+
+/// Finds a shown post by id in one view, for a copy of whole messages:
+/// `None` once the view is gone, `Some(None)` for a post it doesn't show.
+type CopyLookup =
+    Rc<dyn Fn(&str, &App) -> Option<Option<(SharedString, Vec<crate::embeds::QuotedPost>)>>>;
 
 thread_local! {
-    static COPY_SOURCES: std::cell::RefCell<HashMap<SharedString, CopySource>> =
-        std::cell::RefCell::default();
+    /// The views that draw message rows, by entity id. Each holds only a weak
+    /// handle to its view, so a view that goes (signed out, closed) keeps no
+    /// message text here; its entry goes at the next copy that meets it.
+    static COPY_HOSTS: std::cell::RefCell<HashMap<u64, CopyLookup>> = std::cell::RefCell::default();
 }
 
-/// The most messages [`COPY_SOURCES`] keeps before it starts again.
-const COPY_SOURCE_LIMIT: usize = 4096;
-
-/// Records what a copy of the whole `post` takes, for [`install_copy_sources`].
-pub(crate) fn remember_copy_source(post: &Post) {
-    let quoted = post
-        .embeds
-        .iter()
-        .filter_map(|embed| match embed {
-            crate::embeds::Embed::Permalink(quoted) => Some(quoted.clone()),
-            _ => None,
-        })
-        .collect();
-    COPY_SOURCES.with_borrow_mut(|sources| {
-        if sources.len() >= COPY_SOURCE_LIMIT && !sources.contains_key(&post.id) {
-            sources.clear();
-        }
-        sources.insert(
-            post.id.clone(),
-            CopySource {
-                body: post.body.clone(),
-                quoted,
-            },
-        );
+/// The [`crate::ui::message::Message::copy_source`] key of `post_id` drawn
+/// by `view`: the post is looked up in that view when a copy takes it whole,
+/// so a copy reads what the row shows now, and only while the view is there.
+pub(crate) fn copy_source_key<H: CopyHost>(
+    view: &gpui_kit::WeakEntity<H>,
+    post_id: &str,
+) -> SharedString {
+    let host = view.entity_id().as_u64();
+    COPY_HOSTS.with_borrow_mut(|hosts| {
+        hosts.entry(host).or_insert_with(|| {
+            let view = view.clone();
+            Rc::new(move |id: &str, cx: &App| {
+                let view = view.upgrade()?;
+                Some(view.read(cx).copy_post(id).map(|post| {
+                    let quoted = post
+                        .embeds
+                        .iter()
+                        .filter_map(|embed| match embed {
+                            crate::embeds::Embed::Permalink(quoted) => Some(quoted.clone()),
+                            _ => None,
+                        })
+                        .collect();
+                    (post.body.clone(), quoted)
+                }))
+            })
+        });
     });
+    format!("{host}:{post_id}").into()
+}
+
+/// What a copy of the whole message under `key` takes, from the view that
+/// drew it; `None` when that view or post is gone.
+fn resolve_copy_source(key: &str, cx: &App) -> Option<crate::ui::message::CopySource> {
+    let (host, id) = key.split_once(':')?;
+    let host: u64 = host.parse().ok()?;
+    let lookup = COPY_HOSTS.with_borrow(|hosts| hosts.get(&host).cloned())?;
+    let Some(found) = lookup(id, cx) else {
+        // Its view is gone: forget it.
+        COPY_HOSTS.with_borrow_mut(|hosts| hosts.remove(&host));
+        return None;
+    };
+    let (body, quoted) = found?;
+    // The text as it reads, to tell a selection that reaches the last word:
+    // the body, then the quoted posts drawn under it.
+    let text = std::iter::once(plain_text(&body))
+        .chain(quoted.iter().map(|quoted| plain_text(&quoted.message)))
+        .collect::<Vec<_>>()
+        .join("\n");
+    Some(crate::ui::message::CopySource {
+        source: copy_source(&body, &quoted, cx),
+        text,
+    })
 }
 
 /// Makes a copy that takes in whole messages copy each one's Markdown as
 /// written, as Copy Text does, with the posts it quotes as Markdown quotes.
 pub(crate) fn install_copy_sources(cx: &mut App) {
-    crate::ui::message::set_copy_sources(cx, |id, cx| {
-        let source = COPY_SOURCES.with_borrow(|sources| sources.get(id).cloned())?;
-        // The text as it reads, to tell a selection that reaches the last
-        // word: the body, then the quoted posts drawn under it.
-        let text = std::iter::once(plain_text(&source.body))
-            .chain(
-                source
-                    .quoted
-                    .iter()
-                    .map(|quoted| plain_text(&quoted.message)),
-            )
-            .collect::<Vec<_>>()
-            .join("\n");
-        Some(crate::ui::message::CopySource {
-            source: copy_source(&source.body, &source.quoted, cx),
-            text,
-        })
-    });
+    crate::ui::message::set_copy_sources(cx, resolve_copy_source);
 }
 
 /// `body` followed by each quoted post as a Markdown quote under its author
@@ -3952,6 +3965,12 @@ pub(crate) fn follow_send_key(
         let submit = send_on.submits_on_enter(&composer.value(cx));
         composer.set_submit_on_enter(submit);
     });
+}
+
+impl CopyHost for ChannelView {
+    fn copy_post(&self, id: &str) -> Option<&Post> {
+        self.shown_post(id)
+    }
 }
 
 impl PostHost for ChannelView {
@@ -14882,6 +14901,51 @@ mod tests {
         );
     }
     use super::*;
+
+    /// The posts of a stand-in view, for [`copy_sources_belong_to_their_view`].
+    struct ShownPosts(Vec<Post>);
+
+    impl CopyHost for ShownPosts {
+        fn copy_post(&self, id: &str) -> Option<&Post> {
+            self.0.iter().find(|post| post.id.as_ref() == id)
+        }
+    }
+
+    /// A copy of a whole message looks its post up in the view that drew
+    /// the row, so two views showing posts with one id each copy their own,
+    /// and a view that goes (signed out, closed) leaves nothing behind.
+    #[gpui_kit::test]
+    fn copy_sources_belong_to_their_view(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::AppContext as _;
+        cx.update(|cx| crate::settings::SettingsStore::init(None, cx));
+        let shown = |body: &str| {
+            ShownPosts(vec![Post {
+                body: body.to_string().into(),
+                ..post("p1", "Today")
+            }])
+        };
+        let first = cx.new(|_| shown("**first** view"));
+        let second = cx.new(|_| shown("`second` view"));
+        let (first_key, second_key) = (
+            copy_source_key(&first.downgrade(), "p1"),
+            copy_source_key(&second.downgrade(), "p1"),
+        );
+        let source = |key: &SharedString, cx: &mut gpui_kit::TestAppContext| {
+            cx.update(|cx| resolve_copy_source(key, cx).map(|copy| copy.source))
+        };
+        assert_eq!(source(&first_key, cx).as_deref(), Some("**first** view"));
+        assert_eq!(source(&second_key, cx).as_deref(), Some("`second` view"));
+        // A post the view no longer shows copies its rendered text.
+        first.update(cx, |first, _| first.0.clear());
+        assert_eq!(source(&first_key, cx), None);
+        assert!(COPY_HOSTS.with_borrow(|hosts| hosts.contains_key(&first.entity_id().as_u64())));
+        // A view that goes keeps no entry, and its rows copy their text.
+        let gone = second.entity_id().as_u64();
+        drop(second);
+        cx.run_until_parked();
+        assert_eq!(source(&second_key, cx), None);
+        assert!(!COPY_HOSTS.with_borrow(|hosts| hosts.contains_key(&gone)));
+    }
 
     /// A copy of a whole message takes its Markdown as written, with each
     /// post it quotes as a Markdown quote under its author and time.
