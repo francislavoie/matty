@@ -10,10 +10,11 @@ use std::rc::{Rc, Weak};
 
 use gpui_kit::{
     AnyView, App, AppContext as _, Context, Entity, Global, Hitbox, HitboxBehavior,
-    InteractiveElement as _, IntoElement, MouseExitEvent, ParentElement as _, Render, SharedString,
-    Styled as _, Window, WindowId, canvas, div, relative,
+    InteractiveElement as _, IntoElement, MouseExitEvent, ParentElement as _, Pixels, Render,
+    SharedString, Styled as _, Window, WindowId, canvas, div, relative,
 };
 
+use crate::style::{metrics, scaled};
 use crate::ui::theme::UiTheme;
 
 /// The link under the pointer in each window, in any of its panes. A
@@ -172,6 +173,20 @@ impl LinkStatus {
     }
 }
 
+/// Places a pane's link line over a line under its composer, which must
+/// be positioned: over the typing text, which starts `inset` from the
+/// line's left edge, and the line's first [`metrics::TYPING_LINE`], above
+/// any room the line leaves under it.
+pub(crate) fn over_line(status: &Entity<LinkStatus>, inset: Pixels, cx: &App) -> impl IntoElement {
+    div()
+        .absolute()
+        .top_0()
+        .left(inset)
+        .right(inset)
+        .h(scaled(UiTheme::read(cx), metrics::TYPING_LINE))
+        .child(status.clone())
+}
+
 impl Render for LinkStatus {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let url = cx
@@ -184,9 +199,9 @@ impl Render for LinkStatus {
             return div().absolute().into_any_element();
         };
         let theme = UiTheme::read(cx);
-        // The line's own padding and type; the pane's background hides the
-        // typing text under it. The right of the line stays clear for what
-        // ends it there.
+        // From where the typing text starts ([`over_line`]), in the line's
+        // type; the pane's background hides the typing text under it. The
+        // right of the line stays clear for what ends it there.
         div()
             .absolute()
             .top_0()
@@ -196,7 +211,6 @@ impl Render for LinkStatus {
             .debug_selector(|| "link-status".into())
             .flex()
             .items_center()
-            .px(theme.space(4.))
             .bg(theme.colors.background)
             .text_color(theme.colors.muted_foreground)
             .truncate()

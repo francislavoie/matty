@@ -7116,7 +7116,11 @@ impl RightPaneView {
                     .child(
                         crate::channel::typing_line(&self.typing, cx)
                             .relative()
-                            .child(self.link_status.clone()),
+                            .child(crate::link_status::over_line(
+                                &self.link_status,
+                                theme.space(4.),
+                                cx,
+                            )),
                     ),
                 // An archived channel, or a deactivated person's direct
                 // message, takes no replies: a note stands in for the
@@ -7124,7 +7128,11 @@ impl RightPaneView {
                 (None, Some(note)) => pane.child(closed_note(note.clone(), &theme)).child(
                     crate::channel::typing_line(&self.typing, cx)
                         .relative()
-                        .child(self.link_status.clone()),
+                        .child(crate::link_status::over_line(
+                            &self.link_status,
+                            theme.space(4.),
+                            cx,
+                        )),
                 ),
                 (None, None) => pane.child(
                     div()
@@ -7282,7 +7290,11 @@ impl RightPaneView {
                             crate::channel::composer_footer(&self.typing, Vec::new(), cx)
                                 .px_0()
                                 .relative()
-                                .child(self.link_status.clone()),
+                                .child(crate::link_status::over_line(
+                                    &self.link_status,
+                                    gpui_kit::px(0.),
+                                    cx,
+                                )),
                         ),
                 ),
             })

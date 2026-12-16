@@ -13220,7 +13220,11 @@ impl ChannelView {
         )
         .px(scaled(&theme, metrics::GUTTER))
         .relative()
-        .child(self.link_status.clone())
+        .child(crate::link_status::over_line(
+            &self.link_status,
+            scaled(&theme, metrics::GUTTER),
+            cx,
+        ))
     }
 
     /// Skeleton rows shaped like grouped posts, in place of a spinner.
@@ -13566,7 +13570,11 @@ impl Render for ChannelView {
                         typing_line(&channel.typing, cx)
                             .children(self.written_meanwhile_hint(cx))
                             .relative()
-                            .child(self.link_status.clone()),
+                            .child(crate::link_status::over_line(
+                                &self.link_status,
+                                UiTheme::read(cx).space(4.),
+                                cx,
+                            )),
                     )
                 } else {
                     let schedule = (!self.burn
@@ -13586,7 +13594,11 @@ impl Render for ChannelView {
                                 typing_line(&channel.typing, cx)
                                     .children(self.written_meanwhile_hint(cx))
                                     .relative()
-                                    .child(self.link_status.clone()),
+                                    .child(crate::link_status::over_line(
+                                        &self.link_status,
+                                        UiTheme::read(cx).space(4.),
+                                        cx,
+                                    )),
                             ),
                         None => view
                             .child(centered_row(
