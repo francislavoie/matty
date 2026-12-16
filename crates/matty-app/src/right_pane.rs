@@ -1241,9 +1241,6 @@ pub struct RightPaneView {
     /// The selection before a post's menu opened on its row and selected
     /// it, given back when the menu closes.
     selection_before_menu: Option<Option<usize>>,
-    /// The thread transcript's bounds, for the link line under the reply
-    /// box.
-    transcript_bounds: Rc<std::cell::Cell<gpui_kit::Bounds<gpui_kit::Pixels>>>,
     /// Where the link under the pointer goes.
     link_status: Entity<crate::link_status::LinkStatus>,
     /// Where the thread was scrolled at the last render, to tell a scroll.
@@ -2358,12 +2355,7 @@ impl RightPaneView {
         });
         let links_dialog = cx.new(|cx| crate::channel::links_dialog::LinksDialog::new(window, cx));
         let menu = cx.new(|cx| MenuState::new([], cx).compact().consume_dismissing_press());
-        let transcript_bounds: Rc<std::cell::Cell<gpui_kit::Bounds<gpui_kit::Pixels>>> =
-            Rc::default();
-        let link_status = {
-            let bounds = transcript_bounds.clone();
-            cx.new(|cx| crate::link_status::LinkStatus::new(bounds, window, cx))
-        };
+        let link_status = cx.new(|cx| crate::link_status::LinkStatus::new(window, cx));
         let subscriptions = vec![
             // A post keeps the selection its menu gave it only while the
             // menu shows.
@@ -2540,7 +2532,6 @@ impl RightPaneView {
             thread_focus: cx.focus_handle(),
             selection: None,
             selection_before_menu: None,
-            transcript_bounds,
             link_status,
             link_scroll_top: Default::default(),
             picking: None,
@@ -7112,15 +7103,11 @@ impl RightPaneView {
             }))
             .children(crate::find_bar::bar(self, "pane", cx))
             .child(crate::channel::transcript_area(
-                {
-                    use gpui_kit::base::ElementExt as _;
-                    let bounds = self.transcript_bounds.clone();
-                    div()
-                        .size_full()
-                        .relative()
-                        .on_prepaint(move |measured, _, _| bounds.set(measured))
-                        .child(transcript)
-                },
+                div()
+                    .size_full()
+                    .relative()
+                    .child(self.link_status.read(cx).area())
+                    .child(transcript),
                 self.picker_open && self.picker_at.is_none(),
             ))
             .map(|pane| match (self.picking_bar(cx), &thread.closed) {

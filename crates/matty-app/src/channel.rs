@@ -4325,10 +4325,7 @@ impl ChannelView {
         let menu = cx.new(|cx| MenuState::new([], cx).compact().consume_dismissing_press());
         let header_menu = cx.new(|cx| MenuState::new([], cx).compact().consume_dismissing_press());
         let transcript_bounds: Rc<std::cell::Cell<gpui_kit::Bounds<Pixels>>> = Rc::default();
-        let link_status = {
-            let bounds = transcript_bounds.clone();
-            cx.new(|cx| crate::link_status::LinkStatus::new(bounds, window, cx))
-        };
+        let link_status = cx.new(|cx| crate::link_status::LinkStatus::new(window, cx));
         let edit = cx.new(|cx| ChannelEditView::new(window, cx));
         let banner_edit = cx.new(|cx| crate::channel_settings::BannerView::new(window, cx));
         let notifications = cx.new(|_| NotificationsView::new());
@@ -13835,6 +13832,7 @@ impl ChannelView {
                 .size_full()
                 .on_prepaint(move |bounds, _, _| transcript_bounds.set(bounds))
                 .relative()
+                .child(self.link_status.read(cx).area())
                 .child(self.transcript(&channel, cx))
                 .when_some(self.floating_day(cx), |list, day| list.child(day))
                 .when_some(self.back_pill(cx), |list, pill| list.child(pill))

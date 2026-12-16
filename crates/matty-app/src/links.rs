@@ -823,8 +823,10 @@ fn with_message_plugins(
                 .highlight(move |target| own.matches(target)),
         )
         // Where a link goes, as a browser's status bar or the desktop app's
-        // corner shows it: link text can say anything.
+        // corner shows it: link text can say anything. In a transcript the
+        // line under the composer says it; anywhere else, a tooltip.
         .on_link_hover(|url, window, cx| crate::link_status::hover(url, window, cx))
+        .link_tooltip(|url, window, cx| crate::link_status::link_tooltip(url, window, cx))
         // A right-click on a link opens its menu, never the link (#757);
         // a left or middle click, Enter or a tap opens it.
         .on_link_click(move |url, event, window, cx| match event {
@@ -872,10 +874,11 @@ pub(crate) fn link_destination(url: &str) -> SharedString {
 
 /// `url` with its percent-escaped UTF-8 letters (`%C3%A9`) decoded, as a
 /// browser's status line shows them; escaped ASCII (`%20`, `%2F`) stays, so
-/// the address still reads as the one that opens. So does a character that
-/// shows nothing or reorders the text around it (a zero-width space, a
-/// right-to-left override): decoded, it could make the address read as
-/// another, so it shows escaped, and is escaped when the URL has it raw.
+/// the address still reads as the one that opens, and so do escaped bytes
+/// that make no letter. So does a character that shows nothing or reorders
+/// the text around it (a zero-width space, a right-to-left override):
+/// decoded, it could make the address read as another, so it shows
+/// escaped, and is escaped when the URL has it raw.
 fn readable_url(url: &str) -> String {
     let bytes = url.as_bytes();
     // The byte a `%XX` at `at` escapes, when it is a non-ASCII one.
@@ -886,7 +889,7 @@ fn readable_url(url: &str) -> String {
             .flatten()
             .filter(|byte| *byte >= 0x80)
     };
-    let mut out = Vec::with_capacity(bytes.len());
+    let mut out = String::with_capacity(url.len());
     let mut at = 0;
     while at < bytes.len() {
         let mut run = Vec::new();
@@ -895,27 +898,45 @@ fn readable_url(url: &str) -> String {
             run.push(byte);
             end += 3;
         }
-        if !run.is_empty() && std::str::from_utf8(&run).is_ok() {
-            out.extend_from_slice(&run);
-            at = end;
-        } else {
-            out.push(bytes[at]);
-            at += 1;
+        if run.is_empty() {
+            let Some(c) = url[at..].chars().next() else {
+                break;
+            };
+            push_shown(&mut out, c);
+            at += c.len_utf8();
+            continue;
         }
-    }
-    let decoded = String::from_utf8(out).unwrap_or_else(|_| url.to_owned());
-    let mut readable = String::with_capacity(decoded.len());
-    for c in decoded.chars() {
-        if hidden(c) {
-            let mut utf8 = [0; 4];
-            for byte in c.encode_utf8(&mut utf8).bytes() {
-                readable.push_str(&format!("%{byte:02X}"));
+        // The run, read once: its letters as letters, and each escape that
+        // makes none, or a hidden character, as written.
+        let escapes = |from: usize, len: usize| &url[at + from * 3..at + (from + len) * 3];
+        let mut done = 0;
+        for chunk in run.utf8_chunks() {
+            for c in chunk.valid().chars() {
+                if hidden(c) {
+                    out.push_str(escapes(done, c.len_utf8()));
+                } else {
+                    out.push(c);
+                }
+                done += c.len_utf8();
             }
-        } else {
-            readable.push(c);
+            out.push_str(escapes(done, chunk.invalid().len()));
+            done += chunk.invalid().len();
         }
+        at = end;
     }
-    readable
+    out
+}
+
+/// Pushes `c` onto `out`, escaped if it is [`hidden`].
+fn push_shown(out: &mut String, c: char) {
+    if hidden(c) {
+        let mut utf8 = [0; 4];
+        for byte in c.encode_utf8(&mut utf8).bytes() {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    } else {
+        out.push(c);
+    }
 }
 
 /// Whether `c` draws nothing, or changes how the text around it reads,
@@ -1238,6 +1259,59 @@ mod tests {
         ] {
             assert_eq!(link_destination(url), shown, "{url}");
         }
+    }
+
+    /// Escaped bytes that make no letter stay as written, each read once,
+    /// with the letters around them still decoded; a long run of them
+    /// takes no longer than a short one, per byte.
+    #[test]
+    fn a_links_address_keeps_malformed_escapes_as_written() {
+        use super::readable_url;
+        for (url, shown) in [
+            ("https://example.com/%FF", "https://example.com/%FF"),
+            ("https://example.com/%ff%fe", "https://example.com/%ff%fe"),
+            // A lone lead byte, a cut-short letter, a stray continuation.
+            ("https://example.com/%C3", "https://example.com/%C3"),
+            ("https://example.com/%E2%82", "https://example.com/%E2%82"),
+            ("https://example.com/%A9b", "https://example.com/%A9b"),
+            // Letters next to them still read as letters.
+            ("https://example.com/%FF%C3%A9", "https://example.com/%FFé"),
+            (
+                "https://example.com/caf%c3%a9%E2%82x",
+                "https://example.com/café%E2%82x",
+            ),
+            (
+                "https://example.com/%C3%A9%FF%C3%A9",
+                "https://example.com/é%FFé",
+            ),
+            // A hidden character among them stays escaped as written.
+            (
+                "https://example.com/%FF%e2%80%8b",
+                "https://example.com/%FF%e2%80%8b",
+            ),
+            // Escaped ASCII, and a `%` that escapes nothing.
+            (
+                "https://example.com/%20%FF%2F%",
+                "https://example.com/%20%FF%2F%",
+            ),
+            ("https://example.com/%ZZ%C3%A9", "https://example.com/%ZZé"),
+        ] {
+            assert_eq!(readable_url(url), shown, "{url}");
+        }
+        // Read from each escape in turn, a run this long took minutes.
+        let long = format!("https://example.com/{}", "%FF".repeat(200_000));
+        let started = std::time::Instant::now();
+        assert_eq!(readable_url(&long), long);
+        let mixed = format!("https://example.com/{}", "%FF%C3%A9".repeat(100_000));
+        assert_eq!(
+            readable_url(&mixed),
+            format!("https://example.com/{}", "%FFé".repeat(100_000))
+        );
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "{:?}",
+            started.elapsed()
+        );
     }
 
     #[test]
@@ -1674,9 +1748,9 @@ mod tests {
 
     /// A transcript of a message that is one link, a message of plain text
     /// and an image, and the line under its composer that shows where a
-    /// hovered link goes.
+    /// hovered link goes; a dialog over the transcript with a link in its
+    /// preview, and a preview under the line with another.
     struct LinkPane {
-        bounds: std::rc::Rc<std::cell::Cell<gpui_kit::Bounds<gpui_kit::Pixels>>>,
         status: gpui_kit::Entity<crate::link_status::LinkStatus>,
     }
 
@@ -1686,10 +1760,8 @@ mod tests {
             _: &mut gpui_kit::Window,
             cx: &mut gpui_kit::Context<Self>,
         ) -> impl gpui_kit::IntoElement {
-            use gpui_kit::base::ElementExt as _;
             use gpui_kit::prelude::FluentBuilder as _;
             use gpui_kit::{InteractiveElement as _, ParentElement as _, Styled as _};
-            let bounds = self.bounds.clone();
             let message = |id: &'static str, body: &str, cx: &mut gpui_kit::Context<Self>| {
                 gpui_kit::div()
                     .w(gpui_kit::px(800.))
@@ -1711,10 +1783,12 @@ mod tests {
                 .size_full()
                 .flex()
                 .flex_col()
+                .relative()
                 .child(
                     gpui_kit::div()
                         .flex_1()
-                        .on_prepaint(move |measured, _, _| bounds.set(measured))
+                        .relative()
+                        .child(self.status.read(cx).area())
                         .map(|pane| {
                             pane.child(message(
                                 "link-message",
@@ -1741,6 +1815,26 @@ mod tests {
                         .debug_selector(|| "line-under-composer".into())
                         .child(self.status.clone()),
                 )
+                .child(message(
+                    "preview-message",
+                    "[the preview's link](https://example.com/preview)",
+                    cx,
+                ))
+                .child(
+                    gpui_kit::div()
+                        .absolute()
+                        .top(gpui_kit::px(0.))
+                        .right(gpui_kit::px(0.))
+                        .w(gpui_kit::px(300.))
+                        .h(gpui_kit::px(200.))
+                        .id("dialog")
+                        .occlude()
+                        .child(message(
+                            "dialog-message",
+                            "[the dialog's link](https://example.com/dialog)",
+                            cx,
+                        )),
+                )
         }
     }
 
@@ -1750,20 +1844,11 @@ mod tests {
     /// transcript. A scroll does too (`link_status`'s own test).
     #[gpui_kit::test]
     fn hovering_a_link_shows_its_address_under_the_composer(cx: &mut gpui_kit::TestAppContext) {
-        use gpui_kit::AppContext as _;
         cx.update(|cx| {
             crate::ui::theme::init(cx);
             crate::settings::SettingsStore::init(None, cx);
         });
-        let (_, cx) = cx.add_window_view(|window, cx| {
-            let bounds =
-                std::rc::Rc::<std::cell::Cell<gpui_kit::Bounds<gpui_kit::Pixels>>>::default();
-            let status = {
-                let bounds = bounds.clone();
-                cx.new(|cx| crate::link_status::LinkStatus::new(bounds, window, cx))
-            };
-            LinkPane { bounds, status }
-        });
+        let (_, cx) = link_pane(cx);
         let draw = |cx: &mut gpui_kit::VisualTestContext| {
             cx.run_until_parked();
             cx.update(|window, cx| window.draw(cx).clear(cx));
@@ -1802,6 +1887,60 @@ mod tests {
         assert!(shown(link, cx).is_some());
         assert!(shown(away, cx).is_none(), "out of the transcript");
         assert!(shown(link, cx).is_some());
+    }
+
+    fn link_pane(
+        cx: &mut gpui_kit::TestAppContext,
+    ) -> (gpui_kit::Entity<LinkPane>, &mut gpui_kit::VisualTestContext) {
+        use gpui_kit::AppContext as _;
+        cx.add_window_view(|window, cx| LinkPane {
+            status: cx.new(|cx| crate::link_status::LinkStatus::new(window, cx)),
+        })
+    }
+
+    /// A link outside the transcript keeps its tooltip, as no line says
+    /// where it goes: in a dialog's preview drawn over the transcript (as
+    /// Channel settings'), or in a preview elsewhere. One in the
+    /// transcript has the line instead.
+    #[gpui_kit::test]
+    fn a_link_outside_a_transcript_keeps_its_tooltip(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(|cx| {
+            crate::ui::theme::init(cx);
+            crate::settings::SettingsStore::init(None, cx);
+        });
+        let (_, cx) = link_pane(cx);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        // Hovers the link at the start of `message`: (the line, a tooltip).
+        let hover = |message: &'static str, cx: &mut gpui_kit::VisualTestContext| {
+            let away = gpui_kit::point(gpui_kit::px(900.), gpui_kit::px(260.));
+            cx.simulate_mouse_move(away, None, Default::default());
+            cx.run_until_parked();
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            let bounds = cx.debug_bounds(message).expect("the message is drawn");
+            let at = gpui_kit::point(bounds.left() + gpui_kit::px(20.), bounds.center().y);
+            cx.simulate_mouse_move(at, None, Default::default());
+            cx.run_until_parked();
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            cx.executor()
+                .advance_clock(std::time::Duration::from_millis(1000));
+            cx.run_until_parked();
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            (
+                cx.debug_bounds("link-status").is_some(),
+                cx.debug_bounds("tooltip-label").is_some(),
+            )
+        };
+        assert_eq!(
+            hover("link-message", cx),
+            (true, false),
+            "in the transcript"
+        );
+        assert_eq!(
+            hover("dialog-message", cx),
+            (false, true),
+            "in a dialog over it"
+        );
+        assert_eq!(hover("preview-message", cx), (false, true), "in a preview");
     }
 
     /// A message with an emoji, for the test below.

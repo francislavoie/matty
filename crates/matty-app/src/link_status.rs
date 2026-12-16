@@ -1,16 +1,17 @@
 //! Where the link under the pointer goes, shown at the bottom-left as
 //! browsers show it, rather than in a tooltip that follows the pointer: on
 //! the line under the composer of the pane the link is in, over the
-//! "is typing" text while a link is hovered.
+//! "is typing" text while a link is hovered. A link anywhere else (a
+//! dialog's preview, a pane without a composer) keeps its tooltip.
 
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use gpui_kit::{
-    App, Bounds, Context, Entity, Global, InteractiveElement as _, IntoElement, MouseExitEvent,
-    ParentElement as _, Pixels, Render, SharedString, Styled as _, Window, WindowId, canvas, div,
-    relative,
+    AnyView, App, AppContext as _, Context, Entity, Global, Hitbox, HitboxBehavior,
+    InteractiveElement as _, IntoElement, MouseExitEvent, ParentElement as _, Render, SharedString,
+    Styled as _, Window, WindowId, canvas, div, relative,
 };
 
 use crate::ui::theme::UiTheme;
@@ -63,12 +64,63 @@ pub(crate) fn scrolled(status: &Entity<LinkStatus>, cx: &mut App) {
     cx.defer(move |cx| set(window, None, cx));
 }
 
+/// The transcript a pane's line speaks for, as last drawn: a link under
+/// the pointer there shows on the line.
+#[derive(Default)]
+struct Area(RefCell<Option<Hitbox>>);
+
+impl Area {
+    /// Whether the pointer is on the transcript, with nothing drawn over
+    /// it there, such as a dialog.
+    fn hovered(&self, window: &Window) -> bool {
+        self.0
+            .borrow()
+            .as_ref()
+            .is_some_and(|hitbox| hitbox.is_hovered(window))
+    }
+}
+
+/// Each window's transcripts with a line.
+#[derive(Default)]
+struct Areas(HashMap<WindowId, Vec<Weak<Area>>>);
+
+impl Global for Areas {}
+
+/// Whether a link under the pointer in `window` shows on a pane's line,
+/// so it needs no tooltip.
+pub(crate) fn on_a_line(window: &Window, cx: &App) -> bool {
+    cx.try_global::<Areas>()
+        .and_then(|areas| areas.0.get(&window.window_handle().window_id()))
+        .is_some_and(|areas| {
+            areas
+                .iter()
+                .filter_map(Weak::upgrade)
+                .any(|area| area.hovered(window))
+        })
+}
+
+/// A link's tooltip, where no line shows where it goes; nothing where
+/// one does.
+pub(crate) fn link_tooltip(url: &SharedString, window: &Window, cx: &mut App) -> AnyView {
+    if on_a_line(window, cx) {
+        return cx.new(|_| NoTooltip).into();
+    }
+    crate::ui::tooltip::text_tooltip(crate::links::link_destination(url), cx)
+}
+
+struct NoTooltip;
+
+impl Render for NoTooltip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
 /// A pane's link line, drawn over the line under its composer, which must
 /// be positioned. It redraws only when the hovered link changes.
 pub(crate) struct LinkStatus {
-    /// The transcript's bounds, which the pane measures: the line shows
-    /// only for a link in this pane.
-    bounds: Rc<Cell<Bounds<Pixels>>>,
+    /// The pane's transcript: the line shows only for a link there.
+    area: Rc<Area>,
     /// The window the pane is in, whose hovered link the line shows.
     window: WindowId,
     _observe: gpui_kit::Subscription,
@@ -76,31 +128,58 @@ pub(crate) struct LinkStatus {
 }
 
 impl LinkStatus {
-    pub(crate) fn new(
-        bounds: Rc<Cell<Bounds<Pixels>>>,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    pub(crate) fn new(window: &Window, cx: &mut Context<Self>) -> Self {
         let window = window.window_handle().window_id();
+        let area = Rc::new(Area::default());
+        cx.default_global::<Areas>()
+            .0
+            .entry(window)
+            .or_default()
+            .push(Rc::downgrade(&area));
         Self {
-            bounds,
+            area,
             window,
             _observe: cx.observe_global::<Hovered>(|_, cx| cx.notify()),
-            // A closed pop-out's link goes with it.
-            _release: cx.on_release(move |_, cx| set(window, None, cx)),
+            // A closed pop-out's link, and its transcripts, go with it.
+            _release: cx.on_release(move |this, cx| {
+                set(window, None, cx);
+                let areas = &mut cx.default_global::<Areas>().0;
+                if let Some(list) = areas.get_mut(&window) {
+                    list.retain(|area| {
+                        area.upgrade()
+                            .is_some_and(|area| !Rc::ptr_eq(&area, &this.area))
+                    });
+                    if list.is_empty() {
+                        areas.remove(&window);
+                    }
+                }
+            }),
         }
+    }
+
+    /// Marks the transcript the line speaks for: a child of it, which must
+    /// be positioned, drawn before its content.
+    pub(crate) fn area(&self) -> impl IntoElement + use<> {
+        let area = self.area.clone();
+        canvas(
+            |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+            move |_, hitbox, _, _| *area.0.borrow_mut() = Some(hitbox),
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
     }
 }
 
 impl Render for LinkStatus {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let bounds = self.bounds.get();
-        let pointer = window.mouse_position();
         let url = cx
             .try_global::<Hovered>()
             .and_then(|hovered| hovered.0.get(&self.window).cloned())
-            // A link in another pane, or one the pointer left the window from.
-            .filter(|_| bounds.contains(&pointer));
+            // A link in another pane, over the transcript (a dialog's), or
+            // one the pointer left the window from.
+            .filter(|_| self.area.hovered(window));
         let Some(url) = url else {
             return div().absolute().into_any_element();
         };
@@ -143,12 +222,9 @@ impl Render for LinkStatus {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
-    use std::rc::Rc;
-
     use gpui_kit::{
-        AppContext as _, Bounds, Context, Entity, IntoElement, ParentElement as _, Render,
-        Styled as _, VisualTestContext, Window, WindowHandle, div, point, px, size,
+        AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
+        VisualTestContext, Window, WindowHandle, div, point, px,
     };
 
     use super::LinkStatus;
@@ -159,24 +235,25 @@ mod tests {
     }
 
     impl Render for Pane {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div().size_full().relative().child(self.status.clone())
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .relative()
+                .child(self.status.read(cx).area())
+                .child(self.status.clone())
         }
     }
 
     fn pane(cx: &mut gpui_kit::TestAppContext) -> WindowHandle<Pane> {
-        let bounds = Rc::new(Cell::new(Bounds::new(
-            point(px(0.), px(0.)),
-            size(px(2000.), px(2000.)),
-        )));
         cx.add_window(move |window, cx| Pane {
-            status: cx.new(|cx| LinkStatus::new(bounds, window, cx)),
+            status: cx.new(|cx| LinkStatus::new(window, cx)),
         })
     }
 
     /// Whether `window` shows a link line, with the pointer on it.
     fn shows(window: WindowHandle<Pane>, cx: &mut gpui_kit::TestAppContext) -> bool {
         let cx = &mut VisualTestContext::from_window(window.into(), cx);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
         cx.simulate_mouse_move(point(px(20.), px(20.)), None, Default::default());
         cx.run_until_parked();
         cx.update(|window, cx| window.draw(cx).clear(cx));
