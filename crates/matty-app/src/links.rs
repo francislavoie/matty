@@ -824,7 +824,7 @@ fn with_message_plugins(
         )
         // Where a link goes, as a browser's status bar or the desktop app's
         // corner shows it: link text can say anything.
-        .on_link_hover(|url, _, cx| crate::link_status::hover(url, cx))
+        .on_link_hover(|url, window, cx| crate::link_status::hover(url, window, cx))
         // A right-click on a link opens its menu, never the link (#757);
         // a left or middle click, Enter or a tap opens it.
         .on_link_click(move |url, event, window, cx| match event {
@@ -872,7 +872,10 @@ pub(crate) fn link_destination(url: &str) -> SharedString {
 
 /// `url` with its percent-escaped UTF-8 letters (`%C3%A9`) decoded, as a
 /// browser's status line shows them; escaped ASCII (`%20`, `%2F`) stays, so
-/// the address still reads as the one that opens.
+/// the address still reads as the one that opens. So does a character that
+/// shows nothing or reorders the text around it (a zero-width space, a
+/// right-to-left override): decoded, it could make the address read as
+/// another, so it shows escaped, and is escaped when the URL has it raw.
 fn readable_url(url: &str) -> String {
     let bytes = url.as_bytes();
     // The byte a `%XX` at `at` escapes, when it is a non-ASCII one.
@@ -900,7 +903,59 @@ fn readable_url(url: &str) -> String {
             at += 1;
         }
     }
-    String::from_utf8(out).unwrap_or_else(|_| url.to_owned())
+    let decoded = String::from_utf8(out).unwrap_or_else(|_| url.to_owned());
+    let mut readable = String::with_capacity(decoded.len());
+    for c in decoded.chars() {
+        if hidden(c) {
+            let mut utf8 = [0; 4];
+            for byte in c.encode_utf8(&mut utf8).bytes() {
+                readable.push_str(&format!("%{byte:02X}"));
+            }
+        } else {
+            readable.push(c);
+        }
+    }
+    readable
+}
+
+/// Whether `c` draws nothing, or changes how the text around it reads,
+/// without showing itself: controls, spaces other than ASCII's, and the
+/// format and default-ignorable characters, the bidirectional controls
+/// among them.
+fn hidden(c: char) -> bool {
+    if c.is_ascii() {
+        return c.is_ascii_control();
+    }
+    c.is_control()
+        || c.is_whitespace()
+        || matches!(
+            c,
+            '\u{00AD}'
+                | '\u{034F}'
+                | '\u{0600}'..='\u{0605}'
+                | '\u{061C}'
+                | '\u{06DD}'
+                | '\u{070F}'
+                | '\u{08E2}'
+                | '\u{115F}'
+                | '\u{1160}'
+                | '\u{17B4}'
+                | '\u{17B5}'
+                | '\u{180B}'..='\u{180F}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{3164}'
+                | '\u{FE00}'..='\u{FE0F}'
+                | '\u{FEFF}'
+                | '\u{FFA0}'
+                | '\u{FFF0}'..='\u{FFFB}'
+                | '\u{110BD}'
+                | '\u{110CD}'
+                | '\u{1BCA0}'..='\u{1BCA3}'
+                | '\u{1D173}'..='\u{1D17A}'
+                | '\u{E0000}'..='\u{E0FFF}'
+        )
 }
 
 #[cfg(test)]
@@ -1108,6 +1163,81 @@ mod tests {
         let shown = link_destination(&long);
         assert_eq!(shown.chars().count(), 91);
         assert!(shown.starts_with("https://example.com/aaa") && shown.contains('…'));
+    }
+
+    /// A character that shows nothing or reorders the address around it
+    /// stays escaped in the address a hovered link shows, and is escaped
+    /// when the link has it raw, so the address cannot read as another.
+    #[test]
+    fn a_links_address_keeps_invisible_and_bidi_characters_escaped() {
+        use super::link_destination;
+        for (url, shown) in [
+            // Right-to-left override: "…/%E2%80%AEexe.txt" would draw as "…/txt.exe".
+            (
+                "https://example.com/%E2%80%AEexe.txt",
+                "https://example.com/%E2%80%AEexe.txt",
+            ),
+            // Right-to-left isolate, left-to-right mark, Arabic letter mark.
+            (
+                "https://example.com/%E2%81%A7a",
+                "https://example.com/%E2%81%A7a",
+            ),
+            (
+                "https://example.com/%E2%80%8Ea",
+                "https://example.com/%E2%80%8Ea",
+            ),
+            ("https://example.com/%D8%9Ca", "https://example.com/%D8%9Ca"),
+            // Zero-width space and joiner, word joiner, byte order mark.
+            (
+                "https://exa%E2%80%8Bmple.com.example.net/",
+                "https://exa%E2%80%8Bmple.com.example.net/",
+            ),
+            (
+                "https://example.com/a%E2%80%8Db",
+                "https://example.com/a%E2%80%8Db",
+            ),
+            (
+                "https://example.com/a%E2%81%A0b",
+                "https://example.com/a%E2%81%A0b",
+            ),
+            (
+                "https://example.com/a%EF%BB%BFb",
+                "https://example.com/a%EF%BB%BFb",
+            ),
+            // A soft hyphen, a no-break space, a tag character.
+            (
+                "https://example.com/a%C2%ADb",
+                "https://example.com/a%C2%ADb",
+            ),
+            (
+                "https://example.com/a%C2%A0b",
+                "https://example.com/a%C2%A0b",
+            ),
+            (
+                "https://example.com/a%F3%A0%80%A1b",
+                "https://example.com/a%F3%A0%80%A1b",
+            ),
+            // Raw in the link, they show escaped too.
+            (
+                "https://example.com/\u{202E}exe.txt",
+                "https://example.com/%E2%80%AEexe.txt",
+            ),
+            (
+                "https://exa\u{200B}mple.com/",
+                "https://exa%E2%80%8Bmple.com/",
+            ),
+            // The letters around them still show as letters.
+            (
+                "https://example.com/caf%C3%A9%E2%80%8B",
+                "https://example.com/café%E2%80%8B",
+            ),
+            (
+                "https://example.com/%D7%A9%D7%9C%D7%95%D7%9D",
+                "https://example.com/שלום",
+            ),
+        ] {
+            assert_eq!(link_destination(url), shown, "{url}");
+        }
     }
 
     #[test]
@@ -1625,12 +1755,12 @@ mod tests {
             crate::ui::theme::init(cx);
             crate::settings::SettingsStore::init(None, cx);
         });
-        let (_, cx) = cx.add_window_view(|_, cx| {
+        let (_, cx) = cx.add_window_view(|window, cx| {
             let bounds =
                 std::rc::Rc::<std::cell::Cell<gpui_kit::Bounds<gpui_kit::Pixels>>>::default();
             let status = {
                 let bounds = bounds.clone();
-                cx.new(|cx| crate::link_status::LinkStatus::new(bounds, cx))
+                cx.new(|cx| crate::link_status::LinkStatus::new(bounds, window, cx))
             };
             LinkPane { bounds, status }
         });

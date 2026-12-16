@@ -4327,7 +4327,7 @@ impl ChannelView {
         let transcript_bounds: Rc<std::cell::Cell<gpui_kit::Bounds<Pixels>>> = Rc::default();
         let link_status = {
             let bounds = transcript_bounds.clone();
-            cx.new(|cx| crate::link_status::LinkStatus::new(bounds, cx))
+            cx.new(|cx| crate::link_status::LinkStatus::new(bounds, window, cx))
         };
         let edit = cx.new(|cx| ChannelEditView::new(window, cx));
         let banner_edit = cx.new(|cx| crate::channel_settings::BannerView::new(window, cx));
@@ -4743,7 +4743,7 @@ impl ChannelView {
         let was_reading = self.reading_here(cx);
         if switched {
             // The link the pointer was on goes with the channel's posts.
-            crate::link_status::hover(None, cx);
+            crate::link_status::clear(&self.link_status, cx);
             self.find = None;
             self.spotlight = None;
             self.picking = None;
@@ -13682,7 +13682,7 @@ impl ChannelView {
             .replace(at)
             .is_some_and(|before| before != at);
         if moved {
-            crate::link_status::scrolled(cx);
+            crate::link_status::scrolled(&self.link_status, cx);
         }
         if moved && scrolled_up {
             self.day_shown = true;
@@ -17891,9 +17891,14 @@ mod tests {
             cx.run_until_parked();
         };
         draw(cx);
-        cx.update(|_, cx| crate::link_status::hover(Some(&"https://example.com/a".into()), cx));
+        cx.update(|window, cx| {
+            crate::link_status::hover(Some(&"https://example.com/a".into()), window, cx)
+        });
         draw(cx);
-        assert!(cx.update(|_, cx| crate::link_status::hovered(cx)).is_some());
+        assert!(
+            cx.update(|window, cx| crate::link_status::hovered(window, cx))
+                .is_some()
+        );
         cx.update(|_, cx| {
             let list = view.read(cx).list.clone();
             list.update(cx, |list, cx| {
@@ -17911,7 +17916,8 @@ mod tests {
         });
         draw(cx);
         assert!(
-            cx.update(|_, cx| crate::link_status::hovered(cx)).is_none(),
+            cx.update(|window, cx| crate::link_status::hovered(window, cx))
+                .is_none(),
             "a scroll clears it"
         );
     }

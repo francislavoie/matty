@@ -2362,7 +2362,7 @@ impl RightPaneView {
             Rc::default();
         let link_status = {
             let bounds = transcript_bounds.clone();
-            cx.new(|cx| crate::link_status::LinkStatus::new(bounds, cx))
+            cx.new(|cx| crate::link_status::LinkStatus::new(bounds, window, cx))
         };
         let subscriptions = vec![
             // A post keeps the selection its menu gave it only while the
@@ -4225,7 +4225,7 @@ impl RightPaneView {
     pub fn set_content(&mut self, content: Option<RightPaneContent>, cx: &mut Context<Self>) {
         self.loading = false;
         // The link the pointer was on may go with what the pane showed.
-        crate::link_status::hover(None, cx);
+        crate::link_status::clear(&self.link_status, cx);
         // Back stays while the thread opened from a listing loads and
         // shows, and goes with anything else.
         let keep_back = match &content {
@@ -6902,7 +6902,7 @@ impl RightPaneView {
             .replace(Some(at))
             .is_some_and(|before| before != at)
         {
-            crate::link_status::scrolled(cx);
+            crate::link_status::scrolled(&self.link_status, cx);
         }
         let theme = UiTheme::read(cx).clone();
         let model = thread.clone();
