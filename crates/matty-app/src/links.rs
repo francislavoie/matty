@@ -246,7 +246,38 @@ pub fn message_body(
         view = view.text_size(UiTheme::read(cx).text(30.));
     }
     // As in Mattermost: a button on a rule, the whole row easy to hit.
-    ShowMore::new((id, "more"), view).divider_button()
+    ShowMore::new((id, "more"), view)
+        .estimated_height(estimated_height(body, cx))
+        .divider_button()
+}
+
+/// A low estimate of how tall `body` lays out: a line for each line of
+/// text, as if none wrapped. Show more collapses a message this tall in its
+/// first frame, before it has been measured; one that only wraps past the
+/// limit waits for its measurement, so nothing that fits starts collapsed.
+fn estimated_height(body: &str, cx: &App) -> gpui_kit::Pixels {
+    let theme = UiTheme::read(cx);
+    let line = crate::ui::theme::primitives::text::line_height(theme, theme.text(14.));
+    line * text_lines(body) as f32
+}
+
+/// The lines of `body` that show as a line of text: not blank, and not
+/// Markdown that draws none, such as a code fence or a table's rule.
+///
+/// Some lines that draw nothing still count: a link reference definition,
+/// a `***` rule, an empty `>` line. So this isn't strictly a lower bound,
+/// and a message made mostly of those can start collapsed and then expand
+/// once measured. That is rare, and the measurement corrects it.
+fn text_lines(body: &str) -> usize {
+    body.lines()
+        .map(str::trim)
+        .filter(|line| {
+            !line.is_empty()
+                && !line.starts_with("```")
+                && !line.starts_with("~~~")
+                && !line.chars().all(|c| matches!(c, '|' | '-' | ':' | ' '))
+        })
+        .count()
 }
 
 /// `image_sizes` with the sizes `body` gives its images with Mattermost's
@@ -1053,6 +1084,19 @@ pub fn looks_like_link(query: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// Show more's first-frame estimate counts the lines that draw text:
+    /// not blank lines, code fences or a table's rule.
+    #[test]
+    fn the_height_estimate_counts_lines_of_text() {
+        use super::text_lines;
+        assert_eq!(text_lines(""), 0);
+        assert_eq!(text_lines("one line"), 1);
+        assert_eq!(text_lines("a\n\nb\n   \nc"), 3);
+        assert_eq!(text_lines("```\nlet a = 1;\n```"), 1);
+        assert_eq!(text_lines("| a | b |\n|---|:-:|\n| 1 | 2 |"), 2);
+        assert!(text_lines(crate::preview::LONG_POST) > 30);
+    }
+
     #[test]
     fn hovering_a_link_says_where_it_goes() {
         use super::link_destination;

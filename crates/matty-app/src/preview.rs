@@ -549,7 +549,7 @@ pub fn downloads() -> crate::attachments::Downloads {
 }
 
 /// Lena's notes in `gpui`: one message taller than Show more's limit.
-const LONG_POST: &str = "Notes from trying every example on the three desktops, so nobody has to repeat it:
+pub(crate) const LONG_POST: &str = "Notes from trying every example on the three desktops, so nobody has to repeat it:
 
 **Getting started**
 
