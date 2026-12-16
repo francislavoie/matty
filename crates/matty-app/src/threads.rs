@@ -2086,7 +2086,7 @@ impl Render for ThreadsView {
                 row.child(div().flex_1().min_w_0().h_full().child(if show_detail {
                     // The open thread keeps a text selection apart from the list.
                     crate::selection_scope::pane(
-                        self.detail.entity_id(),
+                        &self.detail,
                         self.detail.clone().into_any_element(),
                     )
                 } else {

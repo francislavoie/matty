@@ -2721,23 +2721,22 @@ type CopyLookup =
     Rc<dyn Fn(&str, &App) -> Option<Option<(SharedString, Vec<crate::embeds::QuotedPost>)>>>;
 
 thread_local! {
-    /// The views that draw message rows, by entity id. Each holds only a weak
-    /// handle to its view, so a view that goes (signed out, closed) keeps no
-    /// message text here; its entry goes at the next copy that meets it.
+    /// The views that draw message rows, by entity id
+    /// ([`register_copy_host`]). Each holds only a weak handle to its view
+    /// and no message text, and goes as its view is released.
     static COPY_HOSTS: std::cell::RefCell<HashMap<u64, CopyLookup>> = std::cell::RefCell::default();
 }
 
-/// The [`crate::ui::message::Message::copy_source`] key of `post_id` drawn
-/// by `view`: the post is looked up in that view when a copy takes it whole,
-/// so a copy reads what the row shows now, and only while the view is there.
-pub(crate) fn copy_source_key<H: CopyHost>(
-    view: &gpui_kit::WeakEntity<H>,
-    post_id: &str,
-) -> SharedString {
-    let host = view.entity_id().as_u64();
+/// Lets a copy of whole messages look posts up in the view `cx` belongs to,
+/// for its whole life: its entry goes as the view is released (a pane or
+/// pop-out closed, a sign-out), so the registry keeps nothing of a view
+/// that is gone. Call it once, as the view is made.
+pub(crate) fn register_copy_host<H: CopyHost>(cx: &mut Context<H>) {
+    let host = cx.entity_id().as_u64();
+    let view = cx.weak_entity();
     COPY_HOSTS.with_borrow_mut(|hosts| {
-        hosts.entry(host).or_insert_with(|| {
-            let view = view.clone();
+        hosts.insert(
+            host,
             Rc::new(move |id: &str, cx: &App| {
                 let view = view.upgrade()?;
                 Some(view.read(cx).copy_post(id).map(|post| {
@@ -2751,10 +2750,24 @@ pub(crate) fn copy_source_key<H: CopyHost>(
                         .collect();
                     (post.body.clone(), quoted)
                 }))
-            })
-        });
+            }),
+        );
     });
-    format!("{host}:{post_id}").into()
+    cx.on_release(move |_, _| {
+        COPY_HOSTS.with_borrow_mut(|hosts| hosts.remove(&host));
+    })
+    .detach();
+}
+
+/// The [`crate::ui::message::Message::copy_source`] key of `post_id` drawn
+/// by `view`, registered with [`register_copy_host`]: the post is looked up
+/// in that view when a copy takes it whole, so a copy reads what the row
+/// shows now, and only while the view is there.
+pub(crate) fn copy_source_key<H: CopyHost>(
+    view: &gpui_kit::WeakEntity<H>,
+    post_id: &str,
+) -> SharedString {
+    format!("{}:{post_id}", view.entity_id().as_u64()).into()
 }
 
 /// What a copy of the whole message under `key` takes, from the view that
@@ -2763,12 +2776,7 @@ fn resolve_copy_source(key: &str, cx: &App) -> Option<crate::ui::message::CopySo
     let (host, id) = key.split_once(':')?;
     let host: u64 = host.parse().ok()?;
     let lookup = COPY_HOSTS.with_borrow(|hosts| hosts.get(&host).cloned())?;
-    let Some(found) = lookup(id, cx) else {
-        // Its view is gone: forget it.
-        COPY_HOSTS.with_borrow_mut(|hosts| hosts.remove(&host));
-        return None;
-    };
-    let (body, quoted) = found?;
+    let (body, quoted) = lookup(id, cx)??;
     // The text as it reads, to tell a selection that reaches the last word:
     // the body, then the quoted posts drawn under it.
     let text = std::iter::once(plain_text(&body))
@@ -4248,6 +4256,8 @@ impl ChannelView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        // A copy of a whole message looks its post up here.
+        register_copy_host(cx);
         // Hiding someone, or showing one of their posts, changes rows'
         // heights (#1490).
         cx.observe_global::<crate::hidden_users::HiddenUsers>(|this, cx| {
@@ -14924,8 +14934,14 @@ mod tests {
                 ..post("p1", "Today")
             }])
         };
-        let first = cx.new(|_| shown("**first** view"));
-        let second = cx.new(|_| shown("`second` view"));
+        let first = cx.new(|cx| {
+            register_copy_host(cx);
+            shown("**first** view")
+        });
+        let second = cx.new(|cx| {
+            register_copy_host(cx);
+            shown("`second` view")
+        });
         let (first_key, second_key) = (
             copy_source_key(&first.downgrade(), "p1"),
             copy_source_key(&second.downgrade(), "p1"),
@@ -14939,12 +14955,14 @@ mod tests {
         first.update(cx, |first, _| first.0.clear());
         assert_eq!(source(&first_key, cx), None);
         assert!(COPY_HOSTS.with_borrow(|hosts| hosts.contains_key(&first.entity_id().as_u64())));
-        // A view that goes keeps no entry, and its rows copy their text.
+        // A view that goes takes its entry with it, with no copy needed to
+        // notice (as when a pop-out closes), and its rows copy their text.
         let gone = second.entity_id().as_u64();
         drop(second);
-        cx.run_until_parked();
-        assert_eq!(source(&second_key, cx), None);
+        // The next effect cycle releases it.
+        cx.update(|_| {});
         assert!(!COPY_HOSTS.with_borrow(|hosts| hosts.contains_key(&gone)));
+        assert_eq!(source(&second_key, cx), None);
     }
 
     /// A copy of a whole message takes its Markdown as written, with each

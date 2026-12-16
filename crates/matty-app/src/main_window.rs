@@ -8575,7 +8575,7 @@ impl MainWindow {
                 DrawerContent::new("main.right-drawer.panel", "Right pane")
                     .w(px(width))
                     .child(crate::selection_scope::pane(
-                        self.right_pane.entity_id(),
+                        &self.right_pane,
                         self.right_pane.clone().into_any_element(),
                     )),
             )
@@ -12713,7 +12713,7 @@ impl Render for MainWindow {
 /// selection to itself ([`crate::selection_scope`]).
 pub(crate) fn cached_pane<V: Render>(view: &Entity<V>) -> gpui_kit::AnyElement {
     crate::selection_scope::pane(
-        view.entity_id(),
+        view,
         view.clone()
             .cached(gpui_kit::StyleRefinement::default().size_full())
             .into_any_element(),

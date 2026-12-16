@@ -2126,6 +2126,8 @@ impl RightPaneView {
     }
 
     pub fn new(me: impl Into<SharedString>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        // A copy of a whole message looks its post up here.
+        crate::channel::register_copy_host(cx);
         let between = cx.new(crate::search_between::SearchBetween::new);
         cx.subscribe(
             &between,
