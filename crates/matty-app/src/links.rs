@@ -1599,6 +1599,87 @@ mod tests {
         assert_eq!(copied.trim(), "Ship it after the review");
     }
 
+    /// A three-line message, its middle line long enough to wrap, for the
+    /// test below.
+    struct LinesBody;
+
+    impl gpui_kit::Render for LinesBody {
+        fn render(
+            &mut self,
+            _: &mut gpui_kit::Window,
+            cx: &mut gpui_kit::Context<Self>,
+        ) -> impl gpui_kit::IntoElement {
+            use gpui_kit::{InteractiveElement as _, ParentElement as _, Styled as _};
+            crate::ui::markdown::selection_root("root").child(
+                gpui_kit::div()
+                    .w(gpui_kit::px(220.))
+                    .debug_selector(|| "lines".into())
+                    .child(message_body(
+                        "body",
+                        &"First line\nA second line that goes on until it wraps onto more rows\nLast line"
+                            .into(),
+                        &[],
+                        |_, _, _| {},
+                        None,
+                        &OwnMentions::default(),
+                        None,
+                        &ChannelMentions::default(),
+                        INLINE_IMAGE_MAX_WIDTH,
+                        cx,
+                    )),
+            )
+        }
+    }
+
+    /// A triple click selects the line under the pointer, between the
+    /// message's line breaks and across the rows it wraps to, not the whole
+    /// message, as Mattermost's web app does.
+    #[gpui_kit::test]
+    fn a_triple_click_selects_one_line_of_a_message(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::{MouseButton, MouseDownEvent, MouseUpEvent};
+        cx.update(|cx| {
+            crate::ui::theme::init(cx);
+            crate::settings::SettingsStore::init(None, cx);
+        });
+        let window = cx.add_window(|_, _| LinesBody);
+        let mut cx = gpui_kit::VisualTestContext::from_window(window.into(), cx);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let body = cx.debug_bounds("lines").expect("the message is drawn");
+        let mut triple_click = |at: gpui_kit::Point<gpui_kit::Pixels>| {
+            for click_count in 1..=3 {
+                cx.simulate_event(MouseDownEvent {
+                    position: at,
+                    modifiers: Default::default(),
+                    button: MouseButton::Left,
+                    click_count,
+                    first_mouse: false,
+                });
+                cx.simulate_event(MouseUpEvent {
+                    position: at,
+                    modifiers: Default::default(),
+                    button: MouseButton::Left,
+                    click_count,
+                });
+            }
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            cx.update(crate::channel::selected_text).trim().to_string()
+        };
+        let x = body.left() + gpui_kit::px(20.);
+        assert_eq!(
+            triple_click(gpui_kit::point(x, body.top() + gpui_kit::px(6.))),
+            "First line"
+        );
+        // The middle of the body is on the wrapped line, whatever its rows.
+        assert_eq!(
+            triple_click(gpui_kit::point(x, body.center().y)),
+            "A second line that goes on until it wraps onto more rows"
+        );
+        assert_eq!(
+            triple_click(gpui_kit::point(x, body.bottom() - gpui_kit::px(6.))),
+            "Last line"
+        );
+    }
+
     /// #159: under "Load remote images: Ask" an inline image is a
     /// click-to-load placeholder in the box the server measured, and a
     /// click loads it.
