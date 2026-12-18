@@ -1,6 +1,8 @@
-//! PDF attachments in the lightbox: each page is one of the lightbox's
-//! images, so previous and next turn pages, "3 of 12" counts them and the
-//! lightbox's zoom zooms the page.
+//! PDF attachments in the lightbox: the pages are the images of a strip
+//! (`LightboxLayout::Strip`), one column to scroll through as in any PDF
+//! viewer, fitted to the window's width; Ctrl or Cmd with the wheel and the
+//! zoom buttons zoom, Left and Right go to the previous and next page, and
+//! "3 of 12" follows the page most in view.
 //!
 //! hayro (pure Rust, no `unsafe`) parses and renders on a worker thread of
 //! the document's own, which holds the parsed file and its font caches.
@@ -29,7 +31,7 @@ pub const MAX_PAGES: usize = 2000;
 const MAX_PIXELS: f32 = 12_000_000.;
 /// The longest side of a rendered page, in pixels.
 const MAX_SIDE: f32 = 8192.;
-/// Pages either side of the one shown that render ahead and stay rendered.
+/// Pages either side of those on screen that render ahead and stay rendered.
 pub const AROUND: usize = 1;
 /// Logical pixels per PDF point: a page shows at its printed size at 100%.
 pub const PX_PER_PT: f32 = 96. / 72.;
@@ -293,6 +295,13 @@ impl PdfDocument {
             .collect()
     }
 
+    /// The pages rendered now, in order.
+    pub fn rendered(&self) -> Vec<usize> {
+        let mut pages: Vec<usize> = self.rendered.keys().copied().collect();
+        pages.sort_unstable();
+        pages
+    }
+
     /// Page `page`'s size in points.
     pub fn page_size(&self, page: usize) -> Option<(f32, f32)> {
         self.sizes.as_ref()?.get(page).copied()
@@ -318,19 +327,13 @@ impl PdfDocument {
     }
 }
 
-/// The density, in pixels per point, that page `size` (points) needs to
-/// look sharp at `zoom` in a lightbox stage of `stage` logical pixels on a
-/// display of `scale`: rounded up to a power of two of its printed size so
-/// small zoom steps don't render again.
-pub fn density_for(size: (f32, f32), stage: (f32, f32), zoom: f32, scale: f32) -> f32 {
-    let natural = (size.0 * PX_PER_PT, size.1 * PX_PER_PT);
-    // As the lightbox fits it: within the stage, never above its natural
-    // size.
-    let fit = (stage.0 / natural.0)
-        .min(stage.1 / natural.1)
-        .clamp(0.05, 1.);
-    let needed = (fit * zoom.max(1.)).max(0.25);
-    let step = 2f32.powf(needed.log2().ceil());
+/// The density, in pixels per point, that a page `page_width` points wide
+/// needs to look sharp drawn `drawn_width` logical pixels wide on a display
+/// of `scale`: rounded up to a step of √2 so small zoom steps don't render
+/// again.
+pub fn density_for(drawn_width: f32, page_width: f32, scale: f32) -> f32 {
+    let needed = (drawn_width / (page_width * PX_PER_PT).max(1.)).max(0.25);
+    let step = 2f32.powf((needed.log2() * 2.).ceil() / 2.);
     PX_PER_PT * scale * step
 }
 
@@ -478,14 +481,15 @@ mod tests {
     #[test]
     fn density_steps_up_with_the_zoom_and_stays_within_the_cap() {
         let letter = (612., 792.);
-        // A Letter page fitted in an 800 by 700 stage at 1x needs less than
-        // its printed size, so it renders at it.
-        let fitted = density_for(letter, (800., 700.), 1., 1.);
-        assert_eq!(fitted, PX_PER_PT);
-        // At 2x on a 2x display, four times its printed size.
-        assert_eq!(density_for(letter, (800., 700.), 2., 2.), PX_PER_PT * 4.);
+        // A Letter page drawn at its printed size (816 px) renders at it.
+        assert_eq!(density_for(816., 612., 1.), PX_PER_PT);
+        // Fitted to a 1152 px column, a step of √2 up: 1154 px, not 1632.
+        let column = density_for(1152., 612., 1.);
+        assert!((column / PX_PER_PT - 2f32.sqrt()).abs() < 1e-4);
+        // Twice its printed size on a 2x display, four times.
+        assert!((density_for(1632., 612., 2.) - PX_PER_PT * 4.).abs() < 1e-3);
         // The cap holds a page at 8x within the pixel budget.
-        let huge = capped(letter, density_for(letter, (800., 700.), 8., 2.));
+        let huge = capped(letter, density_for(816. * 8., 612., 2.));
         assert!(612. * 792. * huge * huge <= MAX_PIXELS + 1.);
     }
 
