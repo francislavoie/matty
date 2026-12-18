@@ -1750,6 +1750,9 @@ impl PopOutView {
             }
             ChannelEvent::Remind { post, at } => return self.remind(post, *at, cx),
             ChannelEvent::OpenFile(id) => return self.download_file(id, cx),
+            // A popped-out channel downloads and opens; it keeps no quiet
+            // download of its own.
+            ChannelEvent::SaveFile(id) => return self.download_file(id, cx),
             ChannelEvent::CopyPublicLink(id) => return self.copy_public_link(id, cx),
             ChannelEvent::CopyImage { file, .. } => return self.copy_file_image(file, cx),
             ChannelEvent::CopyLoadedImage(image) => return self.copy_image(image, cx),

@@ -41,6 +41,11 @@ pub fn supported() -> bool {
     cfg!(not(target_family = "wasm"))
 }
 
+/// Whether the viewer opens a file of this name and size in this build.
+pub fn opens(name: &str, size: u64) -> bool {
+    supported() && is_pdf(name) && size <= MAX_BYTES
+}
+
 /// Whether a file, by its name, is one the viewer opens.
 pub fn is_pdf(name: &str) -> bool {
     std::path::Path::new(name)

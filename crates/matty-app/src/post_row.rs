@@ -97,6 +97,14 @@ pub(crate) trait PostHost: Sized + 'static {
     );
     /// Opens or downloads one of a post's files.
     fn open_post_file(&mut self, file: SharedString, cx: &mut Context<Self>);
+    /// Whether a click on a file card can preview the file here (a PDF in
+    /// the viewer), so the card gets a Download button of its own.
+    const PREVIEWS_FILES: bool = false;
+    /// The Download button on a card that previews: saves the file without
+    /// opening it.
+    fn save_post_file(&mut self, file: SharedString, cx: &mut Context<Self>) {
+        self.open_post_file(file, cx);
+    }
     /// A click on one of a post's file cards: a view that can show the
     /// file itself (a PDF in the viewer) does; else it opens or downloads.
     fn view_post_file(&mut self, file: SharedString, _window: &mut Window, cx: &mut Context<Self>) {
@@ -594,7 +602,7 @@ pub(crate) fn post_message<H: PostHost>(
     // While editing, the files are in the edit box, where they can go.
     if !post.files.is_empty() && parts.editor.is_none() {
         let (image_view, image_post) = (view.clone(), post.clone());
-        let file_view = view.clone();
+        let (file_view, download_view) = (view.clone(), view.clone());
         let (menu_view, menu_post) = (view.clone(), id.clone());
         let menu: Rc<crate::attachments::FileMenu> = Rc::new(move |file, at, window, cx| {
             with(&menu_view, cx, |this, cx| {
@@ -615,6 +623,12 @@ pub(crate) fn post_message<H: PostHost>(
                     .ok();
             },
             Some(menu),
+            H::PREVIEWS_FILES.then(|| {
+                let view = download_view.clone();
+                Rc::new(move |file: SharedString, _: &mut Window, cx: &mut App| {
+                    with(&view, cx, |this, cx| this.save_post_file(file, cx))
+                }) as Rc<crate::attachments::FileHandler>
+            }),
             cx,
         ));
     }

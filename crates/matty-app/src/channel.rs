@@ -3988,6 +3988,12 @@ impl PostHost for ChannelView {
         cx.emit(ChannelEvent::OpenFile(file));
     }
 
+    const PREVIEWS_FILES: bool = true;
+
+    fn save_post_file(&mut self, file: SharedString, cx: &mut Context<Self>) {
+        cx.emit(ChannelEvent::SaveFile(file));
+    }
+
     fn view_post_file(&mut self, file: SharedString, window: &mut Window, cx: &mut Context<Self>) {
         if !self.open_pdf(&file, window, cx) {
             self.open_post_file(file, cx);
@@ -6894,7 +6900,7 @@ impl ChannelView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        use crate::pdf_viewer::{MAX_BYTES, PdfDocument, is_pdf, supported};
+        use crate::pdf_viewer::PdfDocument;
         let Some((post, file)) = self.model.as_ref().and_then(|model| {
             model.posts.iter().find_map(|post| {
                 post.files
@@ -6905,7 +6911,7 @@ impl ChannelView {
         }) else {
             return false;
         };
-        if !supported() || !is_pdf(&file.name) || file.size > MAX_BYTES {
+        if !crate::pdf_viewer::opens(&file.name, file.size) {
             return false;
         }
         let caption: SharedString = format!(
