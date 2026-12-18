@@ -43,6 +43,8 @@ skrifa.workspace = true
 # Syntax-highlighted code blocks; gpuicn has no highlighter on the web.
 gpuicn = { workspace = true, features = ["syntect"] }
 matty-spell.workspace = true
+# The PDF viewer; the web build opens PDFs in the browser instead.
+hayro.workspace = true
 tracing-appender.workspace = true
 sys-locale.workspace = true
 keyring.workspace = true

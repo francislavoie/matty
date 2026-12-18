@@ -97,6 +97,11 @@ pub(crate) trait PostHost: Sized + 'static {
     );
     /// Opens or downloads one of a post's files.
     fn open_post_file(&mut self, file: SharedString, cx: &mut Context<Self>);
+    /// A click on one of a post's file cards: a view that can show the
+    /// file itself (a PDF in the viewer) does; else it opens or downloads.
+    fn view_post_file(&mut self, file: SharedString, _window: &mut Window, cx: &mut Context<Self>) {
+        self.open_post_file(file, cx);
+    }
     /// Copies a public link to one of a post's files.
     fn copy_post_file_link(&mut self, file: SharedString, cx: &mut Context<Self>);
     /// Copies one of a post's images at full resolution (`copy_image`
@@ -604,7 +609,11 @@ pub(crate) fn post_message<H: PostHost>(
                     this.open_post_image(&image_post, index, window, cx)
                 })
             },
-            move |file, _, cx| with(&file_view, cx, |this, cx| this.open_post_file(file, cx)),
+            move |file, window, cx| {
+                file_view
+                    .update(cx, |this, cx| this.view_post_file(file, window, cx))
+                    .ok();
+            },
             Some(menu),
             cx,
         ));

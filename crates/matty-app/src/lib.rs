@@ -78,6 +78,7 @@ pub mod offline;
 pub mod online_watch;
 pub mod palette;
 pub mod paused_summary;
+pub mod pdf_viewer;
 pub mod perf;
 mod pointer_menu;
 pub mod popout;

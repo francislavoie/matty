@@ -60,6 +60,8 @@ regex = "1"
 # Decodes message images scaled down, with the formats GPUI already builds.
 image = { version = "0.25", default-features = false }
 async-channel = "2"
+# Renders PDF attachments to pages for the viewer; pure Rust, no unsafe.
+hayro = { version = "0.10", default-features = false, features = ["embed-fonts", "embed-cmaps"] }
 async-executor = "1.14"
 futures-lite = "2.6"
 getrandom = "0.3"
@@ -128,6 +130,13 @@ debug = 1
 [profile.dev.package]
 harfrust = { opt-level = 3 }
 cosmic-text = { opt-level = 3 }
+# The PDF viewer's renderer: unoptimized, a page takes seconds.
+hayro = { opt-level = 3 }
+hayro-interpret = { opt-level = 3 }
+hayro-syntax = { opt-level = 3 }
+hayro-font = { opt-level = 3 }
+vello_cpu = { opt-level = 3 }
+vello_common = { opt-level = 3 }
 
 [profile.release]
 opt-level = "s"

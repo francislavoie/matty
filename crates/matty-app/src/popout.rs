@@ -1900,6 +1900,11 @@ impl PopOutView {
                 file_ids: live.file_ids(&save.files),
             },
             ChannelEvent::CancelUpload(id) => return live.cancel_upload(id),
+            // A popped-out channel doesn't fetch PDFs yet: the viewer gives
+            // way and the file opens.
+            ChannelEvent::ViewPdf(id) => {
+                return view.update(cx, |view, cx| view.pdf_unavailable(id, window, cx));
+            }
             ChannelEvent::ViewImages(ids) => {
                 for (id, image) in live.full_images(ids) {
                     view.update(cx, |view, cx| view.set_full_image(id, image, cx));

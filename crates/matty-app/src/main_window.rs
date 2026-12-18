@@ -1897,6 +1897,7 @@ impl MainWindow {
                         this.copy_file_image(file, preview.clone(), cx)
                     }
                     ChannelEvent::CopyLoadedImage(image) => this.copy_image(image, cx),
+                    ChannelEvent::ViewPdf(id) => this.load_pdf(id, window, cx),
                     ChannelEvent::ViewImages(ids) => {
                         let here = this
                             .live
@@ -3283,6 +3284,24 @@ impl MainWindow {
                 self.download_file(file_id, cx);
             }
         }
+    }
+
+    /// Fetches a PDF for the channel's viewer through sync's authenticated
+    /// file path (as the lightbox's full-size images come); the preview
+    /// hands over its fixture.
+    fn load_pdf(&mut self, file_id: &SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(live) = &mut self.live else {
+            match crate::preview::pdf(file_id) {
+                Some(bytes) => self
+                    .channel
+                    .update(cx, |view, cx| view.set_pdf_bytes(file_id, bytes, cx)),
+                None => self
+                    .channel
+                    .update(cx, |view, cx| view.pdf_unavailable(file_id, window, cx)),
+            }
+            return;
+        };
+        live.load_pdf(file_id);
     }
 
     fn download_file(&mut self, file_id: &SharedString, cx: &mut Context<Self>) {
@@ -5465,6 +5484,12 @@ impl MainWindow {
                 .update(cx, |pane, cx| pane.set_full_image(&id, image.clone(), cx));
             self.channel
                 .update(cx, |view, cx| view.set_full_image(id, image, cx));
+        }
+        if let Some((file_id, bytes)) = update.pdf.take() {
+            self.channel.update(cx, |view, cx| match bytes {
+                Some(bytes) => view.set_pdf_bytes(&file_id, bytes, cx),
+                None => view.pdf_unavailable(&file_id, window, cx),
+            });
         }
         if let Some((file_id, state)) = update.download {
             self.on_download(file_id, state, cx);

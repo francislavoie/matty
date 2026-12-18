@@ -271,6 +271,8 @@ pub struct Live {
     /// image waits for (its original is on its way).
     originals: HashMap<String, Arc<gpui_kit::Image>>,
     copying: std::collections::HashSet<String>,
+    /// PDF files the viewer waits for.
+    pdfs: std::collections::HashSet<String>,
     /// Roles' permissions as the server sent them, by role name, and the
     /// names already asked for (#208).
     roles: HashMap<String, Vec<String>>,
@@ -631,6 +633,8 @@ pub struct Update {
     /// that it couldn't be had.
     pub copy_image: Option<Arc<gpui_kit::Image>>,
     pub copy_failed: bool,
+    /// A PDF's bytes for the viewer, or `None` when they can't be had.
+    pub pdf: Option<(SharedString, Option<Arc<[u8]>>)>,
     /// A download's progress, where it was saved, or the failure, by file id.
     pub download: Option<(SharedString, matty_sync::DownloadState)>,
     /// A tray file's progress, by the tray's id.
@@ -1317,6 +1321,7 @@ impl Live {
                 missing_images: std::collections::HashSet::new(),
                 originals: HashMap::new(),
                 copying: std::collections::HashSet::new(),
+                pdfs: std::collections::HashSet::new(),
                 roles: HashMap::new(),
                 asked_roles: std::collections::HashSet::new(),
                 team_roles: None,
@@ -1947,6 +1952,17 @@ impl Live {
                 });
             }
         }
+    }
+
+    /// Fetches PDF file `file_id` for the viewer, through the media cache
+    /// or the server as an original file image is; it comes as
+    /// [`Update::pdf`].
+    pub fn load_pdf(&mut self, file_id: &str) {
+        self.pdfs.insert(file_id.to_owned());
+        self.sync.send(Command::LoadImage {
+            file_id: file_id.to_owned(),
+            size: ImageSize::Original,
+        });
     }
 
     /// The full-size images already here for `file_ids`; sync is asked
@@ -4526,6 +4542,10 @@ impl Live {
                 bytes,
                 content_type,
             } => {
+                if *size == ImageSize::Original && self.pdfs.remove(file_id) {
+                    update.pdf = Some((file_id.as_str().into(), Some(bytes.clone())));
+                    return update;
+                }
                 let Some(format) = image_format(bytes, content_type) else {
                     // Not a picture Matty can read: the tile says so rather
                     // than waiting for ever.
@@ -4587,6 +4607,11 @@ impl Live {
                 self.thumbnails.insert(file_id.clone(), image);
                 self.missing_images.remove(file_id);
                 self.file_image_changed(file_id, &mut update);
+            }
+            ChangeSet::ImageMissing { file_id, size }
+                if *size == ImageSize::Original && self.pdfs.remove(file_id) =>
+            {
+                update.pdf = Some((file_id.as_str().into(), None));
             }
             ChangeSet::ImageMissing { file_id, size } => {
                 self.copy_failed(file_id, *size, &mut update);

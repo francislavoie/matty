@@ -178,6 +178,7 @@ impl Live {
             missing_images: self.missing_images.clone(),
             originals: self.originals.clone(),
             copying: std::collections::HashSet::new(),
+            pdfs: Default::default(),
             roles: self.roles.clone(),
             asked_roles: self.asked_roles.clone(),
             team_roles: self.team_roles.clone(),

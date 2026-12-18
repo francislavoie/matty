@@ -3152,6 +3152,9 @@ pub enum ChannelEvent {
     /// The lightbox opened on these image files; sync fetches their full
     /// size and the window hands them back through `set_full_image`.
     ViewImages(Vec<SharedString>),
+    /// The PDF viewer opened on this file; the window fetches its bytes
+    /// and hands them back through `set_pdf_bytes`, or `pdf_unavailable`.
+    ViewPdf(SharedString),
     /// The user asked to reply to this post in a thread.
     OpenThread(SharedString),
     /// "Reply with a saved reply" (#1727): the thread under `root`, with
@@ -3544,6 +3547,18 @@ enum LightboxItem {
     Link(SharedString),
     /// A file in the composer's tray, by its upload's id.
     Upload(SharedString),
+    /// A page of a PDF file on the post, by the file's id.
+    Pdf(SharedString),
+}
+
+/// A PDF attachment open in the lightbox: the document rendering its
+/// pages, what the lightbox shows for it, and the subscriptions that turn
+/// pages and render sharper as it zooms.
+struct PdfView {
+    doc: Entity<crate::pdf_viewer::PdfDocument>,
+    name: SharedString,
+    caption: SharedString,
+    _subscriptions: Vec<gpui_kit::Subscription>,
 }
 
 pub struct ChannelView {
@@ -3721,6 +3736,8 @@ pub struct ChannelView {
     /// they come; until then the lightbox shows the thumbnail.
     lightbox_post: Option<SharedString>,
     full_images: HashMap<SharedString, Arc<gpui_kit::Image>>,
+    /// The PDF the lightbox shows, when it shows one.
+    pdf: Option<PdfView>,
     /// The post whose body is a composer right now (PLAN §4.3 edit).
     editing: Option<Editing>,
     /// Posts that arrived while the reader was scrolled up; the jump pill
@@ -3969,6 +3986,12 @@ impl PostHost for ChannelView {
 
     fn open_post_file(&mut self, file: SharedString, cx: &mut Context<Self>) {
         cx.emit(ChannelEvent::OpenFile(file));
+    }
+
+    fn view_post_file(&mut self, file: SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.open_pdf(&file, window, cx) {
+            self.open_post_file(file, cx);
+        }
     }
 
     fn copy_post_file_link(&mut self, file: SharedString, cx: &mut Context<Self>) {
@@ -4630,6 +4653,7 @@ impl ChannelView {
             lightbox_items: Vec::new(),
             lightbox_post: None,
             full_images: HashMap::new(),
+            pdf: None,
             editing: None,
             unseen: 0,
             list_width: Rc::default(),
@@ -6652,15 +6676,18 @@ impl ChannelView {
             .as_ref()
             .and_then(|id| self.shown_post(id));
         let menu = match self.lightbox_items.get(index) {
-            Some(LightboxItem::File(file)) => {
+            Some(item @ (LightboxItem::File(file) | LightboxItem::Pdf(file))) => {
                 let action = |run: fn(&mut Self, SharedString, &mut Context<Self>)| {
                     let (view, file) = (view.clone(), file.clone());
                     Rc::new(move |cx: &mut App| {
                         view.update(cx, |this, cx| run(this, file.clone(), cx)).ok();
                     }) as crate::post_row::MenuAction
                 };
+                // A PDF's pages are no image to copy: Download and the
+                // public link only.
+                let image = matches!(item, LightboxItem::File(_));
                 crate::post_row::LightboxMenu {
-                    copy: Some(action(Self::copy_post_image)),
+                    copy: image.then(|| action(Self::copy_post_image)),
                     download: Some(action(Self::open_post_file)),
                     public_link: crate::priority::Features::read(cx)
                         .public_links
@@ -6711,12 +6738,13 @@ impl ChannelView {
             .iter()
             .filter_map(|item| match item {
                 LightboxItem::File(id) => Some(id.clone()),
-                LightboxItem::Link(_) | LightboxItem::Upload(_) => None,
+                LightboxItem::Link(_) | LightboxItem::Upload(_) | LightboxItem::Pdf(_) => None,
             })
             .collect::<Vec<_>>();
         // Only this post's full-size images stay; the app still has the
         // others' bytes should their post open again.
         self.full_images.retain(|id, _| files.contains(id));
+        self.close_pdf(cx);
         self._tray_preview = None;
         self.lightbox_items = items;
         self.lightbox_post = Some(post);
@@ -6857,6 +6885,201 @@ impl ChannelView {
         cx.notify();
     }
 
+    /// Opens the PDF viewer on post file `file_id` when it is a PDF this
+    /// build can show; returns whether it did. Its bytes come through the
+    /// window ([`ChannelEvent::ViewPdf`], then `set_pdf_bytes`).
+    fn open_pdf(
+        &mut self,
+        file_id: &SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        use crate::pdf_viewer::{MAX_BYTES, PdfDocument, is_pdf, supported};
+        let Some((post, file)) = self.model.as_ref().and_then(|model| {
+            model.posts.iter().find_map(|post| {
+                post.files
+                    .iter()
+                    .find(|file| &file.id == file_id)
+                    .map(|file| (post, file))
+            })
+        }) else {
+            return false;
+        };
+        if !supported() || !is_pdf(&file.name) || file.size > MAX_BYTES {
+            return false;
+        }
+        let caption: SharedString = format!(
+            "{} · {}",
+            post.author,
+            ClockFormat::current(cx).format(post.time)
+        )
+        .into();
+        let (post_id, name) = (post.id.clone(), file.name.clone());
+        self.close_pdf(cx);
+        self._tray_preview = None;
+        let doc = cx.new(|_| PdfDocument::new(file_id.clone()));
+        let subscriptions = vec![
+            cx.subscribe_in(&doc, window, |this, _, event, window, cx| {
+                this.on_pdf_event(event, window, cx)
+            }),
+            cx.subscribe_in(
+                &self.lightbox,
+                window,
+                |this, _, _: &gpuicn::lightbox::LightboxEvent, window, cx| {
+                    this.render_pdf_pages(window, cx);
+                    this.refresh_pdf(cx);
+                },
+            ),
+            // Zooming in renders the page sharper.
+            cx.observe_in(&self.lightbox, window, |this, _, window, cx| {
+                this.render_pdf_pages(window, cx)
+            }),
+        ];
+        self.pdf = Some(PdfView {
+            doc,
+            name,
+            caption,
+            _subscriptions: subscriptions,
+        });
+        self.lightbox_post = Some(post_id);
+        self.lightbox_items = vec![LightboxItem::Pdf(file_id.clone())];
+        self.refresh_pdf(cx);
+        self.lightbox_handle.open(window, cx);
+        cx.emit(ChannelEvent::ViewPdf(file_id.clone()));
+        cx.notify();
+        true
+    }
+
+    /// The bytes of the PDF the viewer waits for.
+    pub fn set_pdf_bytes(
+        &mut self,
+        file_id: &SharedString,
+        bytes: Arc<[u8]>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(pdf) = &self.pdf
+            && pdf.doc.read(cx).file_id() == file_id
+        {
+            pdf.doc.update(cx, |doc, cx| doc.load(bytes, cx));
+        }
+    }
+
+    /// The PDF the viewer waits for can't be had: it downloads and opens
+    /// as any other file instead.
+    pub fn pdf_unavailable(
+        &mut self,
+        file_id: &SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .pdf
+            .as_ref()
+            .is_some_and(|pdf| pdf.doc.read(cx).file_id() == file_id)
+        {
+            self.fall_back_from_pdf(window, cx);
+        }
+    }
+
+    fn fall_back_from_pdf(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pdf) = &self.pdf else {
+            return;
+        };
+        let file = pdf.doc.read(cx).file_id().clone();
+        self.close_pdf(cx);
+        self.lightbox_handle.close(window, cx);
+        cx.emit(ChannelEvent::OpenFile(file));
+    }
+
+    fn on_pdf_event(
+        &mut self,
+        event: &crate::pdf_viewer::PdfEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::pdf_viewer::PdfEvent;
+        match event {
+            PdfEvent::Opened => {
+                let Some(pdf) = &self.pdf else { return };
+                let doc = pdf.doc.read(cx);
+                let pages = doc.page_count().unwrap_or(1);
+                self.lightbox_items = vec![LightboxItem::Pdf(doc.file_id().clone()); pages];
+                self.refresh_pdf(cx);
+                self.render_pdf_pages(window, cx);
+            }
+            PdfEvent::Page(_) => self.refresh_pdf(cx),
+            PdfEvent::Failed(failure) => {
+                tracing::info!(
+                    ?failure,
+                    "the PDF can't show in the viewer; opening it instead"
+                );
+                self.fall_back_from_pdf(window, cx);
+            }
+        }
+    }
+
+    /// Asks for the page shown, sharp enough for the zoom, and its
+    /// neighbours; lets go of pages further away.
+    fn render_pdf_pages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::pdf_viewer::{AROUND, density_for};
+        let Some(pdf) = &self.pdf else { return };
+        let (index, zoom) = {
+            let lightbox = self.lightbox.read(cx);
+            (lightbox.index(), lightbox.zoom())
+        };
+        let viewport = window.viewport_size();
+        // The lightbox's stage: the window less its bar and margins.
+        let stage = (
+            f32::from(viewport.width) - 144.,
+            f32::from(viewport.height) - 56. - 48.,
+        );
+        let scale = window.scale_factor();
+        pdf.doc.update(cx, |doc, cx| {
+            let Some(count) = doc.page_count() else {
+                return;
+            };
+            let keep = index.saturating_sub(AROUND)..=(index + AROUND).min(count - 1);
+            doc.keep(keep.clone(), cx);
+            // The worker renders the last request first: the neighbours go
+            // in before the page shown.
+            let mut wants: Vec<(usize, f32)> = keep
+                .filter(|page| *page != index)
+                .filter_map(|page| {
+                    let size = doc.page_size(page)?;
+                    Some((page, density_for(size, stage, 1., scale)))
+                })
+                .collect();
+            if let Some(size) = doc.page_size(index) {
+                wants.push((index, density_for(size, stage, zoom, scale)));
+            }
+            doc.want(wants);
+        });
+    }
+
+    /// Puts the PDF's pages as they are now in the lightbox, keeping its
+    /// page, zoom and pan.
+    fn refresh_pdf(&mut self, cx: &mut Context<Self>) {
+        let Some(pdf) = &self.pdf else { return };
+        let (name, caption) = (pdf.name.clone(), pdf.caption.clone());
+        let images = pdf.doc.update(cx, |doc, _| doc.images(&name, &caption));
+        self.lightbox.update(cx, |lightbox, cx| {
+            let (index, zoom, pan) = (lightbox.index(), lightbox.zoom(), lightbox.pan());
+            lightbox.set_images(images, index, cx);
+            // set_images fits the page again; a sharper render of the
+            // same page must not undo the reader's zoom.
+            lightbox.set_zoom(zoom, cx);
+            let now = lightbox.pan();
+            lightbox.pan_by(pan - now, cx);
+        });
+    }
+
+    /// Lets go of the PDF the viewer showed.
+    fn close_pdf(&mut self, cx: &mut Context<Self>) {
+        if let Some(pdf) = self.pdf.take() {
+            pdf.doc.update(cx, |doc, cx| doc.close(cx));
+        }
+    }
+
     /// The lightbox, with Download for a file and Copy link and Open in
     /// browser for an image the message links to.
     fn lightbox(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -6885,7 +7108,7 @@ impl ChannelView {
         };
         let index = self.lightbox.read(cx).index();
         let actions: Vec<gpui_kit::AnyElement> = match self.lightbox_items.get(index).cloned() {
-            Some(LightboxItem::File(id)) => {
+            Some(LightboxItem::File(id) | LightboxItem::Pdf(id)) => {
                 let link = id.clone();
                 let mut actions = Vec::new();
                 if crate::priority::Features::read(cx).public_links {
@@ -7009,6 +7232,7 @@ impl ChannelView {
             .collect();
         self.lightbox_items = items;
         self.lightbox_post = None;
+        self.close_pdf(cx);
         self._tray_preview = Some(
             self.tray
                 .preview(index, &self.lightbox, |view| &view.tray, cx),
@@ -13512,6 +13736,11 @@ impl Render for ChannelView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.composer_cap = style::composer_cap(window, self.previewing);
         self.watch_relative_times(cx);
+        // A closed viewer lets go of its PDF: the worker stops and the
+        // pages leave the GPU.
+        if self.pdf.is_some() && !self.lightbox_handle.is_open() {
+            self.close_pdf(cx);
+        }
         let theme = UiTheme::read(cx).clone();
         let root = div()
             .key_context(actions::CHANNEL_VIEW)
