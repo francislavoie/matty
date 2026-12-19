@@ -110,6 +110,16 @@ gpui_scheduler = { path = "vendor/gpui/crates/gpui_scheduler" }
 gpui_shared_string = { path = "vendor/gpui/crates/gpui_shared_string" }
 gpui_sum_tree = { path = "vendor/gpui/crates/sum_tree" }
 gpui_util = { path = "vendor/gpui/crates/gpui_util" }
+# Until gpuicn and GPUI Kit release them: the transcript selection changes
+# (karyalabs/gpuicn#277, on a branch on gpuicn 0.15.6) and the GPUI Kit text selection changes they
+# build on (longbridge/gpui-kit#4805, #4806, #4825, #4826 and #4882), from GPUI Kit main at the
+# merge of #4882.
+gpuicn = { git = "https://github.com/francislavoie/gpuicn", branch = "matty/selection-0.15.6" }
+gpui-kit = { git = "https://github.com/longbridge/gpui-kit", rev = "638956c74a9d2bb2c1a65542a58cf256be295728" }
+gpui-base = { git = "https://github.com/longbridge/gpui-kit", rev = "638956c74a9d2bb2c1a65542a58cf256be295728" }
+gpui-component = { git = "https://github.com/longbridge/gpui-kit", rev = "638956c74a9d2bb2c1a65542a58cf256be295728" }
+gpui-component-macros = { git = "https://github.com/longbridge/gpui-kit", rev = "638956c74a9d2bb2c1a65542a58cf256be295728" }
+gpui-kit-assets = { git = "https://github.com/longbridge/gpui-kit", rev = "638956c74a9d2bb2c1a65542a58cf256be295728" }
 
 [workspace.lints.rust]
 missing_docs = "warn"

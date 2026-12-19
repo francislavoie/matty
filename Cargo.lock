@@ -1975,7 +1975,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2677,8 +2677,7 @@ dependencies = [
 [[package]]
 name = "gpui-base"
 version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4c7a05a747520b5773fdb405b8b22aec17148831864905274dae850125d58783"
+source = "git+https://github.com/longbridge/gpui-kit?rev=638956c74a9d2bb2c1a65542a58cf256be295728#638956c74a9d2bb2c1a65542a58cf256be295728"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -2704,6 +2703,7 @@ dependencies = [
  "raw-window-handle",
  "regex",
  "ropey",
+ "rustc-hash 2.1.3",
  "schemars",
  "serde",
  "serde_json",
@@ -2721,8 +2721,7 @@ dependencies = [
 [[package]]
 name = "gpui-component"
 version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9f7120d6584a1008974c4cd47085dc7e3a418db22dc499fa2fac062961300339"
+source = "git+https://github.com/longbridge/gpui-kit?rev=638956c74a9d2bb2c1a65542a58cf256be295728#638956c74a9d2bb2c1a65542a58cf256be295728"
 dependencies = [
  "anyhow",
  "core-text",
@@ -2772,8 +2771,7 @@ dependencies = [
 [[package]]
 name = "gpui-component-macros"
 version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d066f0c6accbee54fb11fa742c88aee45b5dc5ecbb7e02b6f7a272f48377e009"
+source = "git+https://github.com/longbridge/gpui-kit?rev=638956c74a9d2bb2c1a65542a58cf256be295728#638956c74a9d2bb2c1a65542a58cf256be295728"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -3163,8 +3161,7 @@ dependencies = [
 [[package]]
 name = "gpui-kit"
 version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2b2797e88b77e930850d93578ae78d0d650e77a0a586bb05e0b8a275aeb9ab31"
+source = "git+https://github.com/longbridge/gpui-kit?rev=638956c74a9d2bb2c1a65542a58cf256be295728#638956c74a9d2bb2c1a65542a58cf256be295728"
 dependencies = [
  "gpui",
  "gpui-base",
@@ -3180,8 +3177,7 @@ dependencies = [
 [[package]]
 name = "gpui-kit-assets"
 version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7bf6f23ad9a0092be888e41ae8d9b7f4eba4d269353c0e26490ed9e4aba0a874"
+source = "git+https://github.com/longbridge/gpui-kit?rev=638956c74a9d2bb2c1a65542a58cf256be295728#638956c74a9d2bb2c1a65542a58cf256be295728"
 dependencies = [
  "gpui",
 ]
@@ -3548,8 +3544,7 @@ dependencies = [
 [[package]]
 name = "gpuicn"
 version = "0.15.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f5a090804a5b8f55623ac2d554521e06444b0adaa0ccbb7a5b95d1bb244321b3"
+source = "git+https://github.com/francislavoie/gpuicn?branch=matty%2Fselection-0.15.6#149e2e1a06198bee96a485223082b4ffa2ebc31a"
 dependencies = [
  "gpui-icons",
  "gpui-kit",
@@ -6557,7 +6552,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -7155,7 +7150,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -7212,7 +7207,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -7394,7 +7389,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b8050abb251097357e24aff63ba2c52a6309ecb7d23a5474023df960a02694d8"
 dependencies = [
  "annotate-snippets",
- "base64 0.23.1",
+ "base64 0.22.1",
  "encoding_rs_io",
  "granit-parser",
  "nohash-hasher",
@@ -8006,7 +8001,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -9287,7 +9282,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
