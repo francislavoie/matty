@@ -4,14 +4,14 @@
 //! "is typing" text while a link is hovered. A link anywhere else (a
 //! dialog's preview, a pane without a composer) keeps its tooltip.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
 use gpui_kit::{
     AnyView, App, AppContext as _, Context, Entity, Global, Hitbox, HitboxBehavior,
-    InteractiveElement as _, IntoElement, MouseExitEvent, ParentElement as _, Pixels, Render,
-    SharedString, Styled as _, Window, WindowId, canvas, div, relative,
+    InteractiveElement as _, IntoElement, MouseExitEvent, MouseMoveEvent, ParentElement as _,
+    Pixels, Render, SharedString, Styled as _, Window, WindowId, canvas, div, relative,
 };
 
 use crate::style::{metrics, scaled};
@@ -119,17 +119,31 @@ impl Render for NoTooltip {
 
 /// A pane's link line, drawn over the line under its composer, which must
 /// be positioned. It redraws only when the hovered link changes.
+///
+/// The line goes once the pointer is off every transcript of its window,
+/// whatever tells: a move elsewhere, a mouse exit where the platform sends
+/// one, the window losing the pointer (on Windows, GPUI's only sign that
+/// it left), or the window going to the background.
 pub(crate) struct LinkStatus {
     /// The pane's transcript: the line shows only for a link there.
     area: Rc<Area>,
     /// The window the pane is in, whose hovered link the line shows.
     window: WindowId,
+    /// Whether the pointer was in the window at the last render, to tell
+    /// when it leaves.
+    pointer_in: Cell<bool>,
     _observe: gpui_kit::Subscription,
+    _activation: gpui_kit::Subscription,
     _release: gpui_kit::Subscription,
 }
 
 impl LinkStatus {
-    pub(crate) fn new(window: &Window, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let activation = cx.observe_window_activation(window, |this, window, cx| {
+            if !window.is_window_active() {
+                set(this.window, None, cx);
+            }
+        });
         let window = window.window_handle().window_id();
         let area = Rc::new(Area::default());
         cx.default_global::<Areas>()
@@ -140,7 +154,9 @@ impl LinkStatus {
         Self {
             area,
             window,
+            pointer_in: Cell::new(false),
             _observe: cx.observe_global::<Hovered>(|_, cx| cx.notify()),
+            _activation: activation,
             // A closed pop-out's link, and its transcripts, go with it.
             _release: cx.on_release(move |this, cx| {
                 set(window, None, cx);
@@ -164,7 +180,16 @@ impl LinkStatus {
         let area = self.area.clone();
         canvas(
             |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
-            move |_, hitbox, _, _| *area.0.borrow_mut() = Some(hitbox),
+            move |_, hitbox, window, _| {
+                *area.0.borrow_mut() = Some(hitbox);
+                // A move off every transcript, out of the window included,
+                // ends the link, though the link's text sees no last move.
+                window.on_mouse_event(|_: &MouseMoveEvent, phase, window, cx| {
+                    if phase.bubble() && !on_a_line(window, cx) {
+                        hover(None, window, cx);
+                    }
+                });
+            },
         )
         .absolute()
         .top_0()
@@ -189,6 +214,14 @@ pub(crate) fn over_line(status: &Entity<LinkStatus>, inset: Pixels, cx: &App) ->
 
 impl Render for LinkStatus {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The pointer left the window: GPUI redraws it then, with no mouse
+        // exit on Windows, and still hit-tests where the pointer was.
+        let pointer_in = window.is_window_hovered();
+        if self.pointer_in.replace(pointer_in) && !pointer_in {
+            let id = self.window;
+            cx.defer(move |cx| set(id, None, cx));
+            return div().absolute().into_any_element();
+        }
         let url = cx
             .try_global::<Hovered>()
             .and_then(|hovered| hovered.0.get(&self.window).cloned())
@@ -299,5 +332,48 @@ mod tests {
                 .is_none_or(|h| h.0.is_empty())),
             "it went with its window"
         );
+    }
+
+    /// The line goes once the pointer leaves the window, though no mouse
+    /// exit comes (Windows sends none): on a move outside the window, and
+    /// when the window goes to the background.
+    #[gpui_kit::test]
+    fn the_line_goes_without_a_mouse_exit(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(crate::ui::theme::init);
+        let a = pane(cx);
+        let link = |cx: &mut gpui_kit::TestAppContext| {
+            a.update(cx, |_, window, cx| {
+                window.activate_window();
+                super::hover(Some(&"https://example.com/a".into()), window, cx)
+            })
+            .unwrap();
+        };
+        link(cx);
+        assert!(shows(a, cx));
+        let cx = &mut VisualTestContext::from_window(a.into(), cx);
+        cx.simulate_mouse_move(point(px(-40.), px(-40.)), None, Default::default());
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(
+            cx.debug_bounds("link-status").is_none(),
+            "a move out of the window"
+        );
+        assert!(cx.update(|window, cx| super::hovered(window, cx)).is_none());
+
+        cx.update(|window, cx| {
+            window.activate_window();
+            super::hover(Some(&"https://example.com/a".into()), window, cx)
+        });
+        cx.simulate_mouse_move(point(px(20.), px(20.)), None, Default::default());
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(cx.debug_bounds("link-status").is_some(), "back on the link");
+        cx.deactivate_window();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(
+            cx.debug_bounds("link-status").is_none(),
+            "the window went behind"
+        );
+        assert!(cx.update(|window, cx| super::hovered(window, cx)).is_none());
     }
 }
