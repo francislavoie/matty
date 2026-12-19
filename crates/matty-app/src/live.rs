@@ -633,8 +633,9 @@ pub struct Update {
     /// that it couldn't be had.
     pub copy_image: Option<Arc<gpui_kit::Image>>,
     pub copy_failed: bool,
-    /// A PDF's bytes for the viewer, or `None` when they can't be had.
-    pub pdf: Option<(SharedString, Option<Arc<[u8]>>)>,
+    /// PDFs' bytes for the viewer, or `None` when they can't be had, by
+    /// file id.
+    pub pdfs: Vec<(SharedString, Option<Arc<[u8]>>)>,
     /// A download's progress, where it was saved, or the failure, by file id.
     pub download: Option<(SharedString, matty_sync::DownloadState)>,
     /// A tray file's progress, by the tray's id.
@@ -4543,7 +4544,9 @@ impl Live {
                 content_type,
             } => {
                 if *size == ImageSize::Original && self.pdfs.remove(file_id) {
-                    update.pdf = Some((file_id.as_str().into(), Some(bytes.clone())));
+                    update
+                        .pdfs
+                        .push((file_id.as_str().into(), Some(bytes.clone())));
                     return update;
                 }
                 let Some(format) = image_format(bytes, content_type) else {
@@ -4611,7 +4614,7 @@ impl Live {
             ChangeSet::ImageMissing { file_id, size }
                 if *size == ImageSize::Original && self.pdfs.remove(file_id) =>
             {
-                update.pdf = Some((file_id.as_str().into(), None));
+                update.pdfs.push((file_id.as_str().into(), None));
             }
             ChangeSet::ImageMissing { file_id, size } => {
                 self.copy_failed(file_id, *size, &mut update);

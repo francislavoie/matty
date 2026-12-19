@@ -66,6 +66,8 @@ pub enum PdfFailure {
     Empty,
     /// More than [`MAX_PAGES`] pages.
     TooLong,
+    /// More than [`MAX_BYTES`], whatever size the server said.
+    TooLarge,
     /// The bytes could not be had, or this build renders no PDFs.
     Unavailable,
 }
@@ -119,6 +121,8 @@ pub struct PdfDocument {
     /// Blank pages to show until a page renders, by aspect ratio.
     blanks: HashMap<(u32, u32), Arc<RenderImage>>,
     requests: Option<std::sync::mpsc::Sender<Vec<Request>>>,
+    /// Tells the worker to stop before its next page.
+    cancelled: Arc<std::sync::atomic::AtomicBool>,
     _pump: Option<Task<()>>,
     /// When the bytes came, for the time to the first page in the log.
     started: Option<web_time::Instant>,
@@ -135,6 +139,7 @@ impl PdfDocument {
             asked: HashMap::new(),
             blanks: HashMap::new(),
             requests: None,
+            cancelled: Arc::default(),
             _pump: None,
             started: None,
         }
@@ -156,7 +161,13 @@ impl PdfDocument {
             return;
         }
         self.started = Some(web_time::Instant::now());
-        let Some((requests, replies)) = spawn_worker(bytes) else {
+        // The server's size picked the viewer; the bytes that came decide.
+        if bytes.len() as u64 > MAX_BYTES {
+            cx.emit(PdfEvent::Failed(PdfFailure::TooLarge));
+            return;
+        }
+        let Some((requests, replies)) = spawn_worker(bytes, self.cancelled.clone(), Fault::None)
+        else {
             cx.emit(PdfEvent::Failed(PdfFailure::Unavailable));
             return;
         };
@@ -266,6 +277,10 @@ impl PdfDocument {
 
     /// Lets go of everything: the worker stops and the pages leave the GPU.
     pub fn close(&mut self, cx: &mut App) {
+        // A page rendering now finishes, but no other starts; the worker
+        // then ends and the parsed file goes with it.
+        self.cancelled
+            .store(true, std::sync::atomic::Ordering::Relaxed);
         self.requests = None;
         self._pump = None;
         for (_, rendered) in self.rendered.drain() {
@@ -352,9 +367,45 @@ fn capped(size: (f32, f32), density: f32) -> f32 {
         .min(MAX_SIDE / size.0.max(size.1).max(1.))
 }
 
+/// A failure the tests make the worker meet, where hayro could.
+#[derive(Clone, Copy, Debug, Default)]
+enum Fault {
+    #[default]
+    None,
+    /// Panics while reading the pages, after the file parsed.
+    #[cfg(test)]
+    Setup,
+    /// Panics rendering a page.
+    #[cfg(test)]
+    Render,
+    /// Takes this many milliseconds to render a page.
+    #[cfg(test)]
+    SlowRender(u64),
+}
+
+impl Fault {
+    /// Meets the fault at `point` ("setup" or "render"), if it is there.
+    #[cfg_attr(not(test), allow(clippy::unused_self))]
+    fn at(self, point: &str) {
+        #[cfg(test)]
+        match (self, point) {
+            (Self::Setup, "setup") => panic!("injected setup panic"),
+            (Self::Render, "render") => panic!("injected render panic"),
+            (Self::SlowRender(ms), "render") => {
+                std::thread::sleep(std::time::Duration::from_millis(ms))
+            }
+            _ => {}
+        }
+        #[cfg(not(test))]
+        let _ = point;
+    }
+}
+
 #[cfg(not(target_family = "wasm"))]
 fn spawn_worker(
     bytes: Arc<[u8]>,
+    cancelled: Arc<std::sync::atomic::AtomicBool>,
+    fault: Fault,
 ) -> Option<(
     std::sync::mpsc::Sender<Vec<Request>>,
     async_channel::Receiver<Reply>,
@@ -363,7 +414,7 @@ fn spawn_worker(
     let (outbox, replies) = async_channel::unbounded();
     std::thread::Builder::new()
         .name("pdf".into())
-        .spawn(move || worker(bytes, inbox, outbox))
+        .spawn(move || worker(bytes, inbox, outbox, &cancelled, fault))
         .ok()?;
     Some((requests, replies))
 }
@@ -371,6 +422,8 @@ fn spawn_worker(
 #[cfg(target_family = "wasm")]
 fn spawn_worker(
     _bytes: Arc<[u8]>,
+    _cancelled: Arc<std::sync::atomic::AtomicBool>,
+    _fault: Fault,
 ) -> Option<(
     std::sync::mpsc::Sender<Vec<Request>>,
     async_channel::Receiver<Reply>,
@@ -379,20 +432,25 @@ fn spawn_worker(
 }
 
 /// Parses the file, then renders pages as they are asked for, the newest
-/// request first, until the view lets go of the document.
+/// request first, until the view lets go of the document or cancels.
+/// Every call into hayro is caught: a panic on a malformed file becomes a
+/// failure the viewer falls back from, with no crash report.
 #[cfg(not(target_family = "wasm"))]
 fn worker(
     bytes: Arc<[u8]>,
     inbox: std::sync::mpsc::Receiver<Vec<Request>>,
     outbox: async_channel::Sender<Reply>,
+    cancelled: &std::sync::atomic::AtomicBool,
+    fault: Fault,
 ) {
+    use crate::crash::caught;
     use hayro::hayro_interpret::InterpreterSettings;
     use hayro::hayro_syntax::{LoadPdfError, Pdf};
     use hayro::vello_cpu::color::palette::css::WHITE;
     use hayro::{PixmapSettings, RenderCache, RenderSettings, render};
-    use std::panic::{AssertUnwindSafe, catch_unwind};
+    use std::sync::atomic::Ordering;
 
-    let pdf = match catch_unwind(|| Pdf::new(Arc::new(bytes))) {
+    let pdf = match caught(|| Pdf::new(Arc::new(bytes))) {
         Ok(Ok(pdf)) => pdf,
         Ok(Err(LoadPdfError::Decryption(_))) => {
             let _ = outbox.send_blocking(Reply::Failed(PdfFailure::Encrypted));
@@ -403,8 +461,16 @@ fn worker(
             return;
         }
     };
-    let pages = pdf.pages();
-    let sizes: Vec<(f32, f32)> = pages.iter().map(|page| page.render_dimensions()).collect();
+    let read = caught(|| {
+        fault.at("setup");
+        let pages = pdf.pages();
+        let sizes: Vec<(f32, f32)> = pages.iter().map(|page| page.render_dimensions()).collect();
+        (pages, sizes)
+    });
+    let Ok((pages, sizes)) = read else {
+        let _ = outbox.send_blocking(Reply::Failed(PdfFailure::Broken));
+        return;
+    };
     let failure = match sizes.len() {
         0 => Some(PdfFailure::Empty),
         n if n > MAX_PAGES => Some(PdfFailure::TooLong),
@@ -430,13 +496,17 @@ fn worker(
         queue.extend(inbox.try_iter().flatten());
         // The newest request is the page on screen; older ones for the
         // same page are stale.
+        if cancelled.load(Ordering::Relaxed) {
+            return;
+        }
         let Some(request) = queue.pop() else { continue };
         queue.retain(|queued| queued.page != request.page);
         let Some(page) = pages.get(request.page) else {
             continue;
         };
         let density = capped(sizes[request.page], request.density);
-        let pixmap = catch_unwind(AssertUnwindSafe(|| {
+        let pixmap = caught(|| {
+            fault.at("render");
             render(
                 page,
                 &cache,
@@ -448,7 +518,7 @@ fn worker(
                     bg_color: WHITE,
                 },
             )
-        }));
+        });
         let image = pixmap.ok().and_then(|pixmap| {
             let (width, height) = (u32::from(pixmap.width()), u32::from(pixmap.height()));
             // Opaque on white, so premultiplied is straight; GPUI wants BGRA.
@@ -501,7 +571,8 @@ mod tests {
     #[test]
     fn the_fixture_renders_every_page() {
         let bytes: Arc<[u8]> = Arc::from(crate::preview::PDF_FIXTURE);
-        let (requests, replies) = spawn_worker(bytes).expect("a worker");
+        let (requests, replies) =
+            spawn_worker(bytes, Arc::default(), Fault::None).expect("a worker");
         let Ok(Reply::Opened(sizes)) = replies.recv_blocking() else {
             panic!("the fixture did not open");
         };
@@ -521,7 +592,8 @@ mod tests {
     #[test]
     fn a_broken_or_locked_pdf_says_so() {
         let open = |bytes: &[u8]| {
-            let (_requests, replies) = spawn_worker(Arc::from(bytes)).unwrap();
+            let (_requests, replies) =
+                spawn_worker(Arc::from(bytes), Arc::default(), Fault::None).unwrap();
             match replies.recv_blocking() {
                 Ok(Reply::Failed(failure)) => Some(failure),
                 _ => None,
@@ -533,5 +605,129 @@ mod tests {
         // A user password, made with Ghostscript's -sUserPassword.
         let locked = include_bytes!("pdf_viewer/locked.pdf");
         assert_eq!(open(locked), Some(PdfFailure::Encrypted));
+    }
+
+    fn fixture() -> Arc<[u8]> {
+        Arc::from(crate::preview::PDF_FIXTURE)
+    }
+
+    /// A panic while reading the pages, after the file parsed, says the
+    /// file is broken, so the viewer falls back to downloading it.
+    #[test]
+    fn a_panic_while_opening_says_broken() {
+        let (_requests, replies) = spawn_worker(fixture(), Arc::default(), Fault::Setup).unwrap();
+        assert!(matches!(
+            replies.recv_blocking(),
+            Ok(Reply::Failed(PdfFailure::Broken))
+        ));
+        assert!(replies.recv_blocking().is_err(), "the worker ends");
+    }
+
+    /// A panic rendering a page says so, and the worker stops.
+    #[test]
+    fn a_panicking_page_says_so_and_the_worker_stops() {
+        let (requests, replies) = spawn_worker(fixture(), Arc::default(), Fault::Render).unwrap();
+        assert!(matches!(replies.recv_blocking(), Ok(Reply::Opened(_))));
+        requests
+            .send(vec![Request {
+                page: 0,
+                density: 1.,
+            }])
+            .unwrap();
+        assert!(matches!(
+            replies.recv_blocking(),
+            Ok(Reply::Page { image: None, .. })
+        ));
+        assert!(replies.recv_blocking().is_err(), "the worker ends");
+    }
+
+    /// Cancelled while a page renders, the worker starts no other page and
+    /// ends, letting go of the parsed file.
+    #[test]
+    fn a_cancelled_worker_renders_no_more_pages() {
+        let cancelled: Arc<std::sync::atomic::AtomicBool> = Arc::default();
+        let (requests, replies) =
+            spawn_worker(fixture(), cancelled.clone(), Fault::SlowRender(200)).unwrap();
+        assert!(matches!(replies.recv_blocking(), Ok(Reply::Opened(_))));
+        let pages = (0..4).map(|page| Request { page, density: 1. }).collect();
+        requests.send(pages).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
+        let mut rendered = 0;
+        while let Ok(reply) = replies.recv_blocking() {
+            assert!(matches!(reply, Reply::Page { .. }));
+            rendered += 1;
+        }
+        assert!(
+            rendered <= 1,
+            "only the page under way finished: {rendered}"
+        );
+    }
+
+    /// The server's size let the viewer open it, but the bytes that came
+    /// are over the limit: it falls back to downloading.
+    #[gpui_kit::test]
+    fn bytes_over_the_limit_fall_back(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::AppContext as _;
+        let doc = cx.new(|_| PdfDocument::new("f".into()));
+        let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        cx.update(|cx| {
+            let events = events.clone();
+            cx.subscribe(&doc, move |_, event: &PdfEvent, _| {
+                events.borrow_mut().push(event.clone())
+            })
+            .detach();
+        });
+        let huge: Arc<[u8]> = Arc::from(vec![0u8; usize::try_from(MAX_BYTES).unwrap() + 1]);
+        doc.update(cx, |doc, cx| doc.load(huge, cx));
+        cx.run_until_parked();
+        assert_eq!(*events.borrow(), [PdfEvent::Failed(PdfFailure::TooLarge)]);
+    }
+
+    /// A panic rendering a page is caught without a crash report, so the
+    /// next launch asks about none. A separate process keeps the global
+    /// panic hook and log folder out of the other tests.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_caught_render_panic_writes_no_crash_report() {
+        const INJECT: &str = "MATTY_TEST_PDF_PANIC";
+        if std::env::var_os(INJECT).is_some() {
+            let _logs =
+                crate::logging::init(crate::logging::default_dir().as_deref(), Default::default());
+            crate::crash::install();
+            let (requests, replies) =
+                spawn_worker(fixture(), Arc::default(), Fault::Render).unwrap();
+            assert!(matches!(replies.recv_blocking(), Ok(Reply::Opened(_))));
+            requests
+                .send(vec![Request {
+                    page: 0,
+                    density: 1.,
+                }])
+                .unwrap();
+            assert!(matches!(
+                replies.recv_blocking(),
+                Ok(Reply::Page { image: None, .. })
+            ));
+            return;
+        }
+        let state = tempfile::tempdir().unwrap();
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("--exact")
+            .arg("pdf_viewer::tests::a_caught_render_panic_writes_no_crash_report")
+            .env(INJECT, "1")
+            .env("XDG_STATE_HOME", state.path())
+            .output()
+            .unwrap();
+        assert!(
+            child.status.success(),
+            "{}",
+            String::from_utf8_lossy(&child.stderr)
+        );
+        let logs = state.path().join("matty/logs");
+        assert!(logs.exists(), "the child logged there");
+        assert!(
+            crate::crash::take_pending_in(&logs).is_none(),
+            "no crash report for the next launch"
+        );
     }
 }

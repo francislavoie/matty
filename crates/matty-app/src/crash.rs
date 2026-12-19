@@ -54,6 +54,22 @@ const LOG_HEADING: &str = "--- log ---"; // i18n-ignore: not UI text
 /// window, looks for crashes to ask about.
 static INSTALLED: AtomicBool = AtomicBool::new(false);
 
+std::thread_local! {
+    /// Set while [`caught`] runs its closure on this thread.
+    static CATCHING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `f` and catches a panic in it, as `catch_unwind` does, without a
+/// crash report: for code expected to fail on bad input, such as the PDF
+/// renderer on a malformed file, where the caller recovers. The panic still
+/// reaches stderr and the log.
+pub fn caught<T>(f: impl FnOnce() -> T) -> std::thread::Result<T> {
+    let was = CATCHING.replace(true);
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    CATCHING.set(was);
+    result
+}
+
 /// Whether this is the app itself, which installs the hook, rather than a
 /// test or tool that builds its windows.
 pub fn in_app() -> bool {
@@ -67,6 +83,14 @@ pub fn install() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         previous(info);
+        if CATCHING.get() {
+            // The caller catches it and carries on: no crash to report.
+            tracing::warn!(
+                place = info.location().map(ToString::to_string),
+                "a caught panic; no crash report"
+            );
+            return;
+        }
         let message = info
             .payload()
             .downcast_ref::<&str>()
@@ -238,7 +262,7 @@ pub fn take_pending() -> Option<Pending> {
 }
 
 #[cfg(not(target_family = "wasm"))]
-fn take_pending_in(dir: &std::path::Path) -> Option<Pending> {
+pub(crate) fn take_pending_in(dir: &std::path::Path) -> Option<Pending> {
     let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(dir)
         .ok()?
         .flatten()

@@ -5485,7 +5485,7 @@ impl MainWindow {
             self.channel
                 .update(cx, |view, cx| view.set_full_image(id, image, cx));
         }
-        if let Some((file_id, bytes)) = update.pdf.take() {
+        for (file_id, bytes) in std::mem::take(&mut update.pdfs) {
             self.channel.update(cx, |view, cx| match bytes {
                 Some(bytes) => view.set_pdf_bytes(&file_id, bytes, cx),
                 None => view.pdf_unavailable(&file_id, window, cx),
