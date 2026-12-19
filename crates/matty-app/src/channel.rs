@@ -3738,6 +3738,9 @@ pub struct ChannelView {
     full_images: HashMap<SharedString, Arc<gpui_kit::Image>>,
     /// The PDF the lightbox shows, when it shows one.
     pdf: Option<PdfView>,
+    /// PDFs whose worker ran out of time: their worker may still be busy,
+    /// so they download instead of opening another (#2087).
+    slow_pdfs: std::collections::HashSet<SharedString>,
     /// The post whose body is a composer right now (PLAN §4.3 edit).
     editing: Option<Editing>,
     /// Posts that arrived while the reader was scrolled up; the jump pill
@@ -4660,6 +4663,7 @@ impl ChannelView {
             lightbox_post: None,
             full_images: HashMap::new(),
             pdf: None,
+            slow_pdfs: Default::default(),
             editing: None,
             unseen: 0,
             list_width: Rc::default(),
@@ -6911,7 +6915,7 @@ impl ChannelView {
         }) else {
             return false;
         };
-        if !crate::pdf_viewer::opens(&file.name, file.size) {
+        if !crate::pdf_viewer::opens(&file.name, file.size) || self.slow_pdfs.contains(file_id) {
             return false;
         }
         let caption: SharedString = format!(
@@ -7011,6 +7015,11 @@ impl ChannelView {
             }
             PdfEvent::Page(_) => self.refresh_pdf(cx),
             PdfEvent::Failed(failure) => {
+                if *failure == crate::pdf_viewer::PdfFailure::TooSlow
+                    && let Some(pdf) = &self.pdf
+                {
+                    self.slow_pdfs.insert(pdf.doc.read(cx).file_id().clone());
+                }
                 tracing::info!(
                     ?failure,
                     "the PDF can't show in the viewer; opening it instead"
@@ -7051,7 +7060,7 @@ impl ChannelView {
                 })
                 .collect();
             wants.sort_by_key(|(page, _)| (*page == index, visible.contains(page)));
-            doc.want(wants);
+            doc.want(wants, cx);
         });
     }
 

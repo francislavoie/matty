@@ -31,6 +31,14 @@ pub const MAX_PAGES: usize = 2000;
 const MAX_PIXELS: f32 = 12_000_000.;
 /// The longest side of a rendered page, in pixels.
 const MAX_SIDE: f32 = 8192.;
+/// How long the worker may take to open the file, or to answer while pages
+/// are asked for, before the viewer gives up on it: a malicious file
+/// (a decompression bomb, a pathological content stream) can keep hayro
+/// busy for ever, and a thread can't be killed, so the worker is abandoned
+/// and the file downloads instead.
+pub const BUDGET: std::time::Duration = std::time::Duration::from_secs(10);
+/// How often the viewer checks the budget.
+const BUDGET_CHECK: std::time::Duration = std::time::Duration::from_millis(250);
 /// Pages either side of those on screen that render ahead and stay rendered.
 pub const AROUND: usize = 1;
 /// Logical pixels per PDF point: a page shows at its printed size at 100%.
@@ -68,6 +76,8 @@ pub enum PdfFailure {
     TooLong,
     /// More than [`MAX_BYTES`], whatever size the server said.
     TooLarge,
+    /// The worker took longer than [`BUDGET`] to open it or render a page.
+    TooSlow,
     /// The bytes could not be had, or this build renders no PDFs.
     Unavailable,
 }
@@ -126,6 +136,12 @@ pub struct PdfDocument {
     _pump: Option<Task<()>>,
     /// When the bytes came, for the time to the first page in the log.
     started: Option<web_time::Instant>,
+    /// Since when the viewer has waited on the worker (opening, or a page
+    /// it asked for), on the executor's clock; `None` while nothing is due.
+    waiting_since: Option<std::time::Instant>,
+    _watchdog: Option<Task<()>>,
+    #[cfg(test)]
+    fault: Fault,
 }
 
 impl EventEmitter<PdfEvent> for PdfDocument {}
@@ -142,6 +158,10 @@ impl PdfDocument {
             cancelled: Arc::default(),
             _pump: None,
             started: None,
+            waiting_since: None,
+            _watchdog: None,
+            #[cfg(test)]
+            fault: Fault::None,
         }
     }
 
@@ -166,12 +186,24 @@ impl PdfDocument {
             cx.emit(PdfEvent::Failed(PdfFailure::TooLarge));
             return;
         }
-        let Some((requests, replies)) = spawn_worker(bytes, self.cancelled.clone(), Fault::None)
-        else {
+        #[cfg(test)]
+        let fault = self.fault;
+        #[cfg(not(test))]
+        let fault = Fault::None;
+        let Some((requests, replies)) = spawn_worker(bytes, self.cancelled.clone(), fault) else {
             cx.emit(PdfEvent::Failed(PdfFailure::Unavailable));
             return;
         };
         self.requests = Some(requests);
+        self.waiting_since = Some(cx.background_executor().now());
+        self._watchdog = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(BUDGET_CHECK).await;
+                if this.update(cx, |this, cx| this.check_budget(cx)).is_err() {
+                    break;
+                }
+            }
+        }));
         self._pump = Some(cx.spawn(async move |this, cx| {
             while let Ok(reply) = replies.recv().await {
                 if this
@@ -184,7 +216,37 @@ impl PdfDocument {
         }));
     }
 
+    /// Gives up on a worker that took longer than [`BUDGET`]: it is told to
+    /// stop and left to finish on its own, and the viewer falls back.
+    fn check_budget(&mut self, cx: &mut Context<Self>) {
+        let Some(since) = self.waiting_since else {
+            return;
+        };
+        if self.requests.is_none() || cx.background_executor().now() - since < BUDGET {
+            return;
+        }
+        tracing::warn!("a PDF took too long to open or render; giving up on it");
+        self.cancelled
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        self.requests = None;
+        self._pump = None;
+        self.waiting_since = None;
+        cx.emit(PdfEvent::Failed(PdfFailure::TooSlow));
+    }
+
+    /// Whether a page asked for hasn't come yet.
+    fn pages_due(&self) -> bool {
+        self.asked.iter().any(|(page, density)| {
+            self.rendered
+                .get(page)
+                .is_none_or(|rendered| rendered.density < *density)
+        })
+    }
+
     fn take_reply(&mut self, reply: Reply, cx: &mut Context<Self>) {
+        // An answer restarts the clock while more pages are due.
+        let now = cx.background_executor().now();
+        self.waiting_since = None;
         match reply {
             Reply::Opened(sizes) => {
                 tracing::info!(
@@ -216,6 +278,9 @@ impl PdfDocument {
                 if let Some(old) = self.rendered.insert(page, Rendered { density, image }) {
                     cx.drop_image(old.image, None);
                 }
+                if self.pages_due() {
+                    self.waiting_since = Some(now);
+                }
                 cx.emit(PdfEvent::Page(page));
             }
             Reply::Page { image: None, .. } => {
@@ -235,7 +300,7 @@ impl PdfDocument {
     /// Renders each `(page, density)` (pixels per point) not rendered or
     /// asked for at that or sharper already. They go to the worker
     /// together, and it renders the last first: put the page shown last.
-    pub fn want(&mut self, wants: impl IntoIterator<Item = (usize, f32)>) {
+    pub fn want(&mut self, wants: impl IntoIterator<Item = (usize, f32)>, cx: &App) {
         let Some(requests) = &self.requests else {
             return;
         };
@@ -256,6 +321,8 @@ impl PdfDocument {
         }
         if !batch.is_empty() {
             let _ = requests.send(batch);
+            self.waiting_since
+                .get_or_insert(cx.background_executor().now());
         }
     }
 
@@ -729,5 +796,50 @@ mod tests {
             crate::crash::take_pending_in(&logs).is_none(),
             "no crash report for the next launch"
         );
+    }
+
+    /// A page that takes longer than the budget (a malicious file keeping
+    /// hayro busy) fails the document, and the worker is told to stop.
+    #[gpui_kit::test]
+    fn a_page_past_the_budget_gives_up(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::AppContext as _;
+        cx.executor().allow_parking();
+        let doc = cx.new(|_| {
+            let mut doc = PdfDocument::new("f".into());
+            doc.fault = Fault::SlowRender(1500);
+            doc
+        });
+        let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        cx.update(|cx| {
+            let events = events.clone();
+            cx.subscribe(&doc, move |_, event: &PdfEvent, _| {
+                events.borrow_mut().push(event.clone())
+            })
+            .detach();
+        });
+        doc.update(cx, |doc, cx| doc.load(fixture(), cx));
+        for _ in 0..400 {
+            cx.run_until_parked();
+            if doc.read_with(cx, |doc, _| doc.page_count().is_some()) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(*events.borrow(), [PdfEvent::Opened]);
+        doc.update(cx, |doc, cx| doc.want([(0, 1.)], cx));
+        // Within the budget, nothing gives up.
+        cx.executor().advance_clock(BUDGET / 2);
+        cx.run_until_parked();
+        assert_eq!(events.borrow().len(), 1);
+        // Past it, while the page still renders, the document fails.
+        cx.executor().advance_clock(BUDGET);
+        cx.run_until_parked();
+        assert_eq!(
+            events.borrow().last(),
+            Some(&PdfEvent::Failed(PdfFailure::TooSlow))
+        );
+        assert!(doc.read_with(cx, |doc, _| {
+            doc.cancelled.load(std::sync::atomic::Ordering::Relaxed)
+        }));
     }
 }
