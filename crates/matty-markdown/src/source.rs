@@ -440,6 +440,24 @@ fn next_glyph<'a>(
     None
 }
 
+/// `text` as literal inline Markdown: each character that could start or
+/// end emphasis, code, a link, strikethrough, math, an entity or HTML is
+/// escaped with a backslash, so a name written inside `**…**` stays that
+/// name, in bold.
+pub fn escape_inline(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if matches!(
+            c,
+            '\\' | '*' | '_' | '`' | '[' | ']' | '~' | '<' | '&' | '$'
+        ) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
 /// `text` with the characters that would end or mark up a link's label
 /// escaped.
 fn escaped(text: &str) -> String {
@@ -1046,6 +1064,36 @@ mod tests {
             rewrite("@first_last"),
             r"[@first\_last](matty://user/first_last)"
         );
+    }
+
+    /// A name with Markdown's special characters in it, escaped, reads as
+    /// itself, and in `**…**` is one bold run of it.
+    #[test]
+    fn escaped_inline_text_reads_as_written() {
+        for name in [
+            "Ada *the* Countess",
+            "snake_case_name",
+            "a`b`",
+            "[x](https://example.com)",
+            "back\\slash",
+            "~~gone~~",
+            "$x^2$",
+            "<b>bold</b>",
+            "Tom &amp; Jerry",
+            "**",
+        ] {
+            let escaped = escape_inline(name);
+            let doc = crate::parse(&format!("**{escaped}**"));
+            assert!(
+                matches!(
+                    doc.blocks.as_slice(),
+                    [crate::Block::Paragraph(inlines)]
+                        if matches!(inlines.as_slice(), [crate::Inline::Strong(_)])
+                ),
+                "{name:?} is one bold run: {doc:?}"
+            );
+            assert_eq!(crate::to_plain(&doc).trim(), name, "{name:?}");
+        }
     }
 
     #[test]

@@ -2800,9 +2800,12 @@ pub(crate) fn install_copy_sources(cx: &mut App) {
 fn copy_source(body: &str, quoted: &[crate::embeds::QuotedPost], cx: &App) -> String {
     let mut text = body.trim_end().to_string();
     for quoted in quoted {
+        // A display name is plain text: `*`, `_` and the like in it are
+        // part of the name, not Markdown that would break the bold.
+        let author = matty_markdown::escape_inline(&quoted.author);
         let header = match crate::embeds::quoted_time(quoted, cx) {
-            Some(time) => format!("> **{}** [{time}]:", quoted.author),
-            None => format!("> **{}**:", quoted.author),
+            Some(time) => format!("> **{author}** [{time}]:"),
+            None => format!("> **{author}**:"),
         };
         if !text.is_empty() {
             text.push_str("\n\n");
@@ -14999,6 +15002,48 @@ mod tests {
                  > **Lena Fischer** [{time}]:\n> Mockups are up.\n>\n> - light\n> - dark"
             )
         );
+    }
+
+    /// A quoted author whose display name has Markdown's special characters
+    /// in it copies as that name, in bold, not as markup.
+    #[gpui_kit::test]
+    fn a_quoted_authors_name_is_escaped_in_the_copy(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(|cx| crate::settings::SettingsStore::init(None, cx));
+        for name in [
+            "Ada *the* Countess",
+            "snake_case_name",
+            "[Ops] Sam `dev`",
+            "~Lena~ \\o/",
+        ] {
+            let quoted = crate::embeds::QuotedPost {
+                post_id: "q1".into(),
+                channel_id: "town-square".into(),
+                channel_name: "~Town Square".into(),
+                author_id: "lena".into(),
+                author: name.into(),
+                message: "Mockups are up.".into(),
+                create_at: 0,
+                time: 9 * 60 + 12,
+                day: "Today".into(),
+                files: Vec::new(),
+            };
+            let copied = cx.update(|cx| copy_source("", std::slice::from_ref(&quoted), cx));
+            let header = copied.lines().next().unwrap();
+            let doc = matty_markdown::parse(header);
+            let matty_markdown::Block::BlockQuote(blocks) = &doc.blocks[0] else {
+                panic!("{header:?} is a quote");
+            };
+            let [matty_markdown::Block::Paragraph(inlines)] = blocks.as_slice() else {
+                panic!("{header:?} is one paragraph");
+            };
+            let matty_markdown::Inline::Strong(bold) = &inlines[0] else {
+                panic!("{header:?} starts in bold");
+            };
+            let bold = matty_markdown::Document {
+                blocks: vec![matty_markdown::Block::Paragraph(bold.clone())],
+            };
+            assert_eq!(matty_markdown::to_plain(&bold).trim(), name, "{header:?}");
+        }
     }
 
     #[test]
