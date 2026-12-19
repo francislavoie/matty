@@ -12,7 +12,7 @@ use gpui_kit::base::{ElementExt as _, TextSelection, TextSelectionScopeId};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, DispatchPhase, Entity, EntityId, InteractiveElement as _, IntoElement, MouseButton,
-    MouseDownEvent, ParentElement as _, Styled as _, canvas, div,
+    MouseDownEvent, ParentElement as _, Pixels, Point, Styled as _, Window, WindowId, canvas, div,
 };
 
 /// A pane's scope, and whether it goes when the pane's view is released.
@@ -25,8 +25,33 @@ struct Scope {
 thread_local! {
     /// Each pane's scope, by the view it shows, until that view is released.
     static SCOPES: RefCell<HashMap<EntityId, Scope>> = RefCell::default();
-    /// The innermost pane under the press being dispatched.
-    static PRESSED: Cell<Option<TextSelectionScopeId>> = const { Cell::new(None) };
+    /// The innermost pane under the press being dispatched, with the
+    /// window and position of that press.
+    static PRESSED: Cell<Option<Pressed>> = const { Cell::new(None) };
+}
+
+/// A press a pane heard, for [`outside_panes`] to match to the press it
+/// hears: a pane drawn in a window without it (a pop-out) leaves its press
+/// here, and that press must not pick the scope of a later one.
+#[derive(Clone, Copy)]
+struct Pressed {
+    scope: TextSelectionScopeId,
+    window: WindowId,
+    position: Point<Pixels>,
+}
+
+/// The scope of the pane under `event`: the innermost pane that heard this
+/// same press, or the window's own scope. Whatever a pane left from another
+/// press is dropped.
+fn scope_for_press(event: &MouseDownEvent, window: &Window) -> TextSelectionScopeId {
+    PRESSED
+        .take()
+        .filter(|pressed| {
+            pressed.window == window.window_handle().window_id()
+                && pressed.position == event.position
+        })
+        .map(|pressed| pressed.scope)
+        .unwrap_or_default()
 }
 
 fn scope_of(view: EntityId) -> Scope {
@@ -47,9 +72,13 @@ pub(crate) fn pane<V: 'static>(view: &Entity<V>, pane: AnyElement) -> AnyElement
     div()
         .size_full()
         // An inner pane hears the press after the panes around it.
-        .capture_any_mouse_down(move |event, _, _| {
+        .capture_any_mouse_down(move |event, window, _| {
             if event.button == MouseButton::Left {
-                PRESSED.set(Some(scope.id));
+                PRESSED.set(Some(Pressed {
+                    scope: scope.id,
+                    window: window.window_handle().window_id(),
+                    position: event.position,
+                }));
             }
         })
         .child(pane)
@@ -94,7 +123,9 @@ pub(crate) fn outside_panes() -> impl IntoElement {
         |_, _, window, _| {
             window.on_mouse_event(|event: &MouseDownEvent, phase, window, cx| {
                 if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
-                    let scope = PRESSED.take().unwrap_or_default();
+                    let scope = scope_for_press(event, window);
+                    #[cfg(test)]
+                    ACTIVATED.set(Some(scope));
                     TextSelection::activate_scope(scope, window, cx);
                 }
             });
@@ -102,6 +133,12 @@ pub(crate) fn outside_panes() -> impl IntoElement {
     )
     .absolute()
     .size_0()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The scope [`outside_panes`] last made active.
+    static ACTIVATED: Cell<Option<TextSelectionScopeId>> = const { Cell::new(None) };
 }
 
 #[cfg(test)]
@@ -127,6 +164,68 @@ mod tests {
                 .map(|pane| super::pane(pane, pane.clone().into_any_element()));
             div().size_full().children(pane)
         }
+    }
+
+    /// A window with panes and [`super::outside_panes`], as the main window.
+    struct Main(gpui_kit::Entity<Pane>);
+
+    impl Render for Main {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            use gpui_kit::{ParentElement as _, Styled as _};
+            div()
+                .size_full()
+                .child(
+                    div()
+                        .w(gpui_kit::px(100.))
+                        .h(gpui_kit::px(100.))
+                        .child(super::pane(&self.0, self.0.clone().into_any_element())),
+                )
+                .child(super::outside_panes())
+        }
+    }
+
+    /// A press on a pane drawn in a window without `outside_panes` (a
+    /// pop-out) leaves no scope behind for the next press elsewhere: a press
+    /// outside the main window's panes makes the window's own scope active,
+    /// and a press on one of its panes makes that pane's active.
+    #[gpui_kit::test]
+    fn a_press_in_a_pop_out_pane_does_not_carry_its_scope_over(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::{Modifiers, MouseButton, point, px};
+        let (_, popout) = cx.add_window_view(|_, cx| Host(Some(cx.new(|_| Pane))));
+        popout.update(|window, cx| window.draw(cx).clear(cx));
+        popout.simulate_mouse_down(
+            point(px(10.), px(10.)),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
+        popout.simulate_mouse_up(
+            point(px(10.), px(10.)),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
+        assert!(
+            super::PRESSED.get().is_some(),
+            "the pop-out's pane heard its press"
+        );
+
+        let (main, cx) = cx.add_window_view(|_, cx| Main(cx.new(|_| Pane)));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let press = |at, cx: &mut gpui_kit::VisualTestContext| {
+            cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+            cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+            super::ACTIVATED.take()
+        };
+        assert_eq!(
+            press(point(px(300.), px(300.)), cx),
+            Some(Default::default()),
+            "outside the panes: the window's own scope"
+        );
+        let pane = main.read_with(cx, |main, _| main.0.entity_id());
+        assert_eq!(
+            press(point(px(50.), px(50.)), cx),
+            Some(super::scope_of(pane).id),
+            "on the pane: its scope"
+        );
     }
 
     /// A pane's scope goes as its view is released, with nothing else to
