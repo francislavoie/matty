@@ -33,6 +33,9 @@ pub enum ChangeSet {
         /// How the count moves.
         delta: i64,
     },
+    /// The server's calls changed. Only after
+    /// [`CallsCommand::Follow`](crate::CallsCommand::Follow).
+    Calls(Arc<crate::ServerCalls>),
     /// An open channel's posts changed.
     Posts {
         /// The channel.

@@ -92,6 +92,8 @@ pub enum Command {
     Bookmark(crate::BookmarkCommand),
     /// Asks installed Apps for a channel's bindings, or runs one (#226).
     App(crate::AppCommand),
+    /// Watches the server's calls, or joins one.
+    Calls(crate::CallsCommand),
     /// Signs out: the session ends here at once, then on the server.
     /// [`Connection::SignedOut`](crate::Connection::SignedOut) follows.
     SignOut,
@@ -693,6 +695,12 @@ pub(crate) struct Dirty {
     pub(crate) scheduled: Vec<ScheduledChange>,
 }
 
+/// Whether a channel is a direct or group message.
+fn is_direct(conn: &Db, channel_id: &str) -> bool {
+    let channel = sidebar::channel(conn, channel_id).ok().flatten();
+    channel.is_some_and(|channel| matches!(channel.kind.as_str(), "D" | "G"))
+}
+
 impl Dirty {
     /// Tells the app where the connection stands.
     fn connection(&mut self, connection: Connection) {
@@ -879,6 +887,8 @@ pub(crate) struct Engine {
     thread_list_pages: HashMap<String, ListPages>,
     /// The user's scheduled messages (#220).
     scheduled: Scheduled,
+    /// The calls going on.
+    calls: crate::calls::Watch,
 }
 
 impl Engine {
@@ -928,6 +938,7 @@ impl Engine {
             thread_pages: HashMap::new(),
             thread_list_pages: HashMap::new(),
             scheduled: Scheduled::default(),
+            calls: crate::calls::Watch::default(),
         }
     }
 
@@ -1030,6 +1041,7 @@ impl Engine {
         let mut fetches = Vec::new();
         let mut sends = Vec::new();
         let mut writes = Vec::new();
+        let mut ask_for_calls = false;
         let mut held_deletes_changed = false;
         let mut clear_media = false;
         let mut evict_now = false;
@@ -1042,6 +1054,7 @@ impl Engine {
                     // The new subscriber has seen no one yet.
                     self.sent_users.clear();
                     self.sent_channels.clear();
+                    self.calls.show_again();
                     if !self.scheduled.is_empty() {
                         dirty
                             .direct
@@ -1067,6 +1080,7 @@ impl Engine {
                         })
                     };
                     self.statuses.clear();
+                    self.calls.clear();
                     // Publish the cache before the first round trip ends.
                     dirty.all_teams = true;
                     dirty.emoji = true;
@@ -1174,6 +1188,7 @@ impl Engine {
                         .into_iter()
                         .map(|(post_id, _)| post_id)
                         .collect();
+                    self.calls.clear();
                     match self.session.take() {
                         Some(old) => {
                             old.load.abort();
@@ -1212,6 +1227,22 @@ impl Engine {
                     if let Some(session) = &self.session {
                         let client = session.client.clone();
                         crate::apps::command(client, command, self.loaded.clone(), dirty);
+                    }
+                }
+                Command::Calls(command) => {
+                    let session = self.session.as_ref().filter(|s| !s.user_id.is_empty());
+                    let client = session.map(|session| session.client.clone());
+                    match command {
+                        // Before the account loads, its end asks.
+                        crate::CallsCommand::Follow => {
+                            self.calls.follow();
+                            ask_for_calls = true;
+                        }
+                        crate::CallsCommand::Client(answer) => {
+                            if let Some(client) = client {
+                                answer.try_send(client).ok();
+                            }
+                        }
                     }
                 }
                 Command::OpenChannel { channel_id } => {
@@ -1356,7 +1387,11 @@ impl Engine {
                     self.open_thread_lists.remove(&team_id);
                 }
                 Command::Event(event) => {
-                    events::apply(&tx, *event, self.me.as_deref(), dirty, &mut fetches)?;
+                    if let WsEvent::Calls(event) = *event {
+                        ask_for_calls |= self.calls.apply(event, |id| is_direct(&tx, id));
+                    } else {
+                        events::apply(&tx, *event, self.me.as_deref(), dirty, &mut fetches)?;
+                    }
                 }
                 Command::Resync => dirty.resync = true,
                 Command::Reconnect => {
@@ -2120,6 +2155,9 @@ impl Engine {
         fetches.dedup();
         for what in fetches {
             self.fetch(what);
+        }
+        if ask_for_calls {
+            self.fetch_calls();
         }
         for (file_id, folder, name) in downloads {
             self.download(file_id, folder, name, dirty);
@@ -2977,7 +3015,12 @@ impl Engine {
             }
         }
         let tx = self.store.write()?;
+        let mut ask_for_calls = false;
         for event in events {
+            if let WsEvent::Calls(event) = event {
+                ask_for_calls |= self.calls.apply(event, |id| is_direct(&tx, id));
+                continue;
+            }
             events::apply(&tx, event, self.me.as_deref(), dirty, &mut fetches)?;
         }
         tx.commit()?;
@@ -2985,7 +3028,18 @@ impl Engine {
         for what in fetches {
             self.fetch(what);
         }
+        if ask_for_calls {
+            self.fetch_calls();
+        }
         Ok(())
+    }
+
+    /// Asks the server for its calls, if the app follows them.
+    fn fetch_calls(&mut self) {
+        let session = self.session.as_ref();
+        if let Some(session) = session.filter(|session| !session.user_id.is_empty()) {
+            self.calls.fetch(&session.client, &self.loaded);
+        }
     }
 
     /// Starts a catch-up, or queues one behind the running one. Needs the
@@ -3392,6 +3446,7 @@ impl Engine {
                     self.drain(&channel_id, dirty)?;
                 }
                 self.send_held_deletes(dirty)?;
+                self.fetch_calls();
                 // Holds from an earlier run show as held from the start.
                 publish_held_deletes(self.store.conn(), dirty)?;
                 dirty.connection(Connection::Loaded);
@@ -3602,6 +3657,19 @@ impl Engine {
                 tx.commit()?;
             }
             Loaded::Changes(changes) => dirty.direct.extend(changes),
+            Loaded::Calls(fetched) => {
+                // An answer that crossed a sign out is nobody's.
+                let session = self.session.as_ref().filter(|s| !s.user_id.is_empty());
+                if let Some(user_id) = session.map(|session| session.user_id.clone()) {
+                    let conn = self.store.conn();
+                    let again = self
+                        .calls
+                        .fetched(fetched, &user_id, |id| is_direct(conn, id));
+                    if again {
+                        self.fetch_calls();
+                    }
+                }
+            }
             Loaded::Search {
                 terms,
                 page,
@@ -4114,6 +4182,7 @@ impl Engine {
             }
             Loaded::Resynced => {
                 dirty.connection(Connection::Resynced);
+                self.fetch_calls();
                 if let Some(session) = &mut self.session {
                     session.resyncing = false;
                     if std::mem::take(&mut session.resync_again) {
@@ -4162,6 +4231,9 @@ impl Engine {
             dirty
                 .direct
                 .push(ChangeSet::Scheduled(self.scheduled.snapshot()));
+        }
+        if let Some(calls) = self.calls.take_change() {
+            dirty.direct.push(ChangeSet::Calls(calls));
         }
         let mut changes = dirty.direct;
         if let Some(channel_id) = self.peeking.take() {

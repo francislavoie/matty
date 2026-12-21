@@ -13,6 +13,7 @@
 mod apps;
 mod bookmarks;
 mod bridge;
+mod calls;
 mod change;
 mod commands;
 mod download;
@@ -37,6 +38,7 @@ mod web;
 pub use apps::{AppAnswer, AppCommand, DIALOG_URL as APP_DIALOG_URL, DYNAMIC as APP_LOOKUP_SOURCE};
 pub use bookmarks::{BookmarkCommand, MAX_BOOKMARKS};
 pub use bridge::{SyncHandle, spawn, spawn_at, spawn_demo};
+pub use calls::{CallsCommand, ChannelCall, ServerCalls};
 pub use change::{
     Arrived, ChangeSet, CommandError, Connection, DownloadState, ImageSize, Integrations,
     LinkAnswer, LinkQuery, Listing, POSTS_WINDOW, Picture, Reacted, UploadState,

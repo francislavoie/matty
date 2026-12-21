@@ -890,6 +890,11 @@ pub enum Request {
         /// Private instead of public.
         private: bool,
     },
+    /// Stops a channel's call ringing on all the user's devices.
+    IgnoreCall {
+        /// Whose call.
+        channel_id: String,
+    },
 }
 
 impl From<Request> for Command {
@@ -1002,6 +1007,7 @@ impl Request {
             Self::AddTeamMembers { .. } => "add people to the team",
             Self::InviteByEmail { .. } => "send email invites",
             Self::SuggestPeople { .. } => "suggest people",
+            Self::IgnoreCall { .. } => "ignore a call",
         }
     }
 
@@ -1070,6 +1076,7 @@ impl Request {
             | Self::PatchChannel { channel_id, .. }
             | Self::SetChannelNotifications { channel_id, .. }
             | Self::AddMembers { channel_id, .. }
+            | Self::IgnoreCall { channel_id }
             | Self::SuggestCommands { channel_id, .. }
             | Self::ExecuteCommand { channel_id, .. } => channel_id.clone(),
             Self::SetAccessTokenActive { token_id: id, .. }
@@ -1124,6 +1131,14 @@ impl Request {
                     }
                 };
                 Some(Loaded::Suggested { term, users })
+            }
+            Self::IgnoreCall { channel_id } => {
+                // It has stopped here; the other devices ring on until they
+                // give up, which is not worth an error.
+                if let Err(error) = client.calls_dismiss(&channel_id).await {
+                    tracing::warn!(%error, "could not ignore a call");
+                }
+                None
             }
             Self::RemoveLinkPreview { post_id } => {
                 // The patch replaces every prop, so it starts from the
