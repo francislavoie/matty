@@ -43,6 +43,25 @@ Set in `docker/compose.yml` through `MM_*` environment variables:
 
 Data lives in the `matty-dev_db` and `matty-dev_data` Docker volumes.
 
+## Calls
+
+`MATTY_CALLS=1` sets up the Calls plugin that comes with the server
+(`docker/compose.calls.yml`). Set it for every command of the run:
+
+```sh
+export MATTY_CALLS=1
+scripts/dev-server up
+```
+
+Its media server listens on `MATTY_CALLS_PORT` (default 18443, UDP and TCP)
+at `MATTY_CALLS_HOST`, by default this machine's own address, since browsers
+do not connect to `127.0.0.1`. Calls outside direct messages work without a
+license here, which only a development server allows. `docs/calls.md` says how
+to try them.
+
+To run beside another development server, give it a project and port of its
+own: `COMPOSE_PROJECT_NAME=matty-calls MATTY_MM_PORT=18065`.
+
 ## Seed data
 
 ```sh

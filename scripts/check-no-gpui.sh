@@ -4,7 +4,7 @@
 set -euo pipefail
 
 status=0
-for crate in matty-api matty-model matty-store matty-sync matty-markdown matty-update matty-mobile; do
+for crate in matty-api matty-model matty-store matty-sync matty-markdown matty-update matty-mobile matty-calls; do
     tree="$(cargo tree --locked -p "$crate" -e normal,build --prefix none)"
     if gpui="$(grep -E '^gpui(cn|[-_][^ ]*)? ' <<<"$tree" | sort -u)"; then
         echo "error: $crate depends on GPUI:" >&2

@@ -1,0 +1,28 @@
+# Calls on the development server: `MATTY_CALLS=1 scripts/dev-server up` layers
+# this over compose.yml. See docs/dev-server.md.
+#
+# The media server built into the Calls plugin listens on one UDP and one TCP
+# port and tells clients to reach it at MATTY_CALLS_HOST and that same port, so
+# the published port must equal the one it listens on.
+
+services:
+  mattermost:
+    ports:
+      - "${MATTY_CALLS_PORT:-18443}:${MATTY_CALLS_PORT:-18443}/udp"
+      - "${MATTY_CALLS_PORT:-18443}:${MATTY_CALLS_PORT:-18443}/tcp"
+    environment:
+      # Plugin settings come from the environment as MM_CALLS_ and the
+      # setting's name in upper snake case.
+      MM_CALLS_UDP_SERVER_PORT: ${MATTY_CALLS_PORT:-18443}
+      MM_CALLS_TCP_SERVER_PORT: ${MATTY_CALLS_PORT:-18443}
+      MM_CALLS_ICE_HOST_OVERRIDE: ${MATTY_CALLS_HOST:?run through scripts/dev-server}
+      # No third-party STUN server: the default is Mattermost's.
+      MM_CALLS_ICE_SERVERS_CONFIGS: "[]"
+      # Calls for everyone, not only admins ("test mode").
+      MM_CALLS_DEFAULT_ENABLED: "true"
+      MM_CALLS_ENABLE_RINGING: "true"
+      # The license check reads this one itself: calls outside direct
+      # messages without a license. Development only.
+      MM_CALLS_GROUP_CALLS_ALLOWED: "true"
+      # Lets `mmctl plugin add` install another Calls version for a test.
+      MM_PLUGINSETTINGS_ENABLEUPLOADS: ${MATTY_CALLS_PLUGIN_UPLOADS:-false}
