@@ -522,3 +522,32 @@ async fn a_refused_status_batch_stops_the_refresh() {
     connection.close();
     server.await.unwrap();
 }
+
+/// Bytes go in a msgpack binary frame, checked byte for byte since the
+/// server decodes them by these names and types.
+#[tokio::test]
+async fn bytes_go_as_msgpack_in_a_binary_frame() {
+    let (client, server) = mock(|mut socket| async move {
+        handshake(&mut socket).await;
+        let Message::Binary(frame) = socket.next().await.unwrap().unwrap() else {
+            panic!("expected a binary frame");
+        };
+        let mut expected = vec![0x83];
+        expected.extend(b"\xd9\x03seq\xd3\0\0\0\0\0\0\0\x02");
+        expected.extend(b"\xd9\x06action\xd9\x08calls_xy");
+        expected.extend(b"\xd9\x04data\x81\xd9\x04data\xc6\0\0\0\x03\x01\x02\xff");
+        assert_eq!(frame.as_ref(), expected);
+    })
+    .await;
+
+    let (connection, _events) = WsConnection::connect(&client).await.unwrap();
+    connection
+        .queue_bytes("calls_xy", vec![1, 2, 0xff])
+        .unwrap();
+    let too_big = connection.queue_bytes("calls_xy", vec![0; 8192]);
+    assert!(
+        matches!(too_big, Err(ApiError::Decode(_))),
+        "the server would close the connection over it"
+    );
+    server.await.unwrap();
+}

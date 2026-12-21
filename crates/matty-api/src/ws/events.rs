@@ -11,7 +11,7 @@ use super::{Broadcast, Hello, RawEvent};
 use crate::{
     capabilities::OldFormat,
     models::{
-        BookmarkUpdate, Channel, ChannelBookmark, ChannelMember, Draft, Emoji, Post,
+        BookmarkUpdate, CallEvent, Channel, ChannelBookmark, ChannelMember, Draft, Emoji, Post,
         PostAcknowledgement, Preference, Reaction, ScheduledPost, SidebarCategory, Team, User,
         UserThread,
     },
@@ -361,6 +361,8 @@ pub enum WsEvent {
     /// `group_member_add`, `group_member_delete` and the team and channel
     /// association events. Sync reloads the groups.
     GroupsChanged,
+    /// Any of the Calls plugin's events.
+    Calls(CallEvent),
     /// An event Matty does not know. Not an error: servers add events.
     Unknown(RawEvent),
     /// A known event whose data did not decode. The sync engine treats it
@@ -634,7 +636,9 @@ fn decode_known(raw: &RawEvent) -> Result<Option<WsEvent>, String> {
         | "received_group_not_associated_to_channel"
         | "group_member_add"
         | "group_member_delete" => WsEvent::GroupsChanged,
-        _ => return Ok(None),
+        name => {
+            return Ok(CallEvent::decode(name, data, &b.channel_id).map(WsEvent::Calls));
+        }
     };
     Ok(Some(event))
 }

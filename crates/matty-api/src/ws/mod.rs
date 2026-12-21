@@ -52,6 +52,9 @@ pub struct Resume {
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// How a socket the server closed before its `hello` reads.
 const CLOSED_EARLY: &str = "the server closed the WebSocket";
+/// The largest message Mattermost takes from a client; it closes the
+/// connection (1009) over a larger one.
+pub const MAX_CLIENT_MESSAGE: usize = 8 * 1024;
 /// How long [`WsConnection::send`] waits for a reply.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -192,10 +195,54 @@ pub struct Hello {
     pub server_version: String,
 }
 
+/// A request's `data`.
+enum Payload {
+    Json(Value),
+    /// Bytes, which go as `{"data": bytes}` in a binary frame.
+    Bytes(Vec<u8>),
+}
+
+impl Payload {
+    fn into_frame(self, seq: u64, action: &str) -> Message {
+        match self {
+            Self::Json(data) => {
+                Message::text(json!({ "seq": seq, "action": action, "data": data }).to_string())
+            }
+            Self::Bytes(bytes) => Message::binary(msgpack_request(seq, action, &bytes)),
+        }
+    }
+}
+
+/// `{"seq": seq, "action": action, "data": {"data": bytes}}` in msgpack,
+/// which Mattermost reads from a binary frame. JSON has no bytes, and Calls
+/// compresses its session descriptions to fit [`MAX_CLIENT_MESSAGE`].
+fn msgpack_request(seq: u64, action: &str, bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len() + action.len() + 40);
+    let text = |out: &mut Vec<u8>, text: &str| {
+        // str 8: every key and action is under 256 bytes.
+        let length = u8::try_from(text.len()).unwrap_or(u8::MAX);
+        out.extend([0xd9, length]);
+        out.extend(&text.as_bytes()[..usize::from(length)]);
+    };
+    out.push(0x83); // a map of three
+    text(&mut out, "seq");
+    out.push(0xd3); // int 64
+    out.extend(i64::try_from(seq).unwrap_or(i64::MAX).to_be_bytes());
+    text(&mut out, "action");
+    text(&mut out, action);
+    text(&mut out, "data");
+    out.push(0x81); // a map of one
+    text(&mut out, "data");
+    out.push(0xc6); // bin 32
+    out.extend(u32::try_from(bytes.len()).unwrap_or(u32::MAX).to_be_bytes());
+    out.extend(bytes);
+    out
+}
+
 enum Command {
     Send {
         action: String,
-        data: Value,
+        data: Payload,
         reply: oneshot::Sender<Result<WsReply, ApiError>>,
     },
     Close,
@@ -366,6 +413,38 @@ impl WsConnection {
 
     /// Sends `action` with `data` and waits for the server's reply.
     pub async fn send(&self, action: &str, data: Value) -> Result<WsReply, ApiError> {
+        let answer = self.request(action, Payload::Json(data))?;
+        crate::rt::timeout(REPLY_TIMEOUT, answer)
+            .await
+            .map_err(|_| ApiError::Timeout)?
+            .map_err(|_| closed())?
+    }
+
+    /// Queues `action` with `data` in order with every other request,
+    /// without waiting for the reply.
+    pub fn queue(&self, action: &str, data: Value) -> Result<(), ApiError> {
+        self.request(action, Payload::Json(data)).map(drop)
+    }
+
+    /// [`WsConnection::queue`] with `bytes` as the `data.data` of a binary
+    /// frame. Refuses what the server would close the connection over
+    /// ([`MAX_CLIENT_MESSAGE`]).
+    pub fn queue_bytes(&self, action: &str, bytes: Vec<u8>) -> Result<(), ApiError> {
+        // The envelope around the bytes, with room to spare.
+        if bytes.len() + action.len() + 64 > MAX_CLIENT_MESSAGE {
+            return Err(ApiError::Decode(format!(
+                "a {} byte message is over the server's limit",
+                bytes.len()
+            )));
+        }
+        self.request(action, Payload::Bytes(bytes)).map(drop)
+    }
+
+    fn request(
+        &self,
+        action: &str,
+        data: Payload,
+    ) -> Result<oneshot::Receiver<Result<WsReply, ApiError>>, ApiError> {
         let (reply, answer) = oneshot::channel();
         self.commands
             .send(Command::Send {
@@ -374,10 +453,7 @@ impl WsConnection {
                 reply,
             })
             .map_err(|_| closed())?;
-        crate::rt::timeout(REPLY_TIMEOUT, answer)
-            .await
-            .map_err(|_| ApiError::Timeout)?
-            .map_err(|_| closed())?
+        Ok(answer)
     }
 
     /// Tells the channel's members the user is typing; `parent_id` is the
@@ -540,8 +616,7 @@ async fn run(
                 Some(Command::Send { action, data, reply }) => {
                     let seq = next_seq;
                     next_seq += 1;
-                    let request = json!({ "seq": seq, "action": action, "data": data });
-                    match socket.send(Message::text(request.to_string())).await {
+                    match socket.send(data.into_frame(seq, &action)).await {
                         Ok(()) => {
                             pending.insert(seq, reply);
                         }

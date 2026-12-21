@@ -19,6 +19,7 @@ macro_rules! endpoints {
 pub(crate) mod apps;
 mod bookmarks;
 pub(crate) mod browse;
+mod calls;
 mod commands;
 pub(crate) mod files;
 mod initial_load;
