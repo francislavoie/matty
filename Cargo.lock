@@ -5419,6 +5419,7 @@ dependencies = [
  "keyring",
  "keyring-core",
  "matty-api",
+ "matty-calls",
  "matty-markdown",
  "matty-model",
  "matty-notify",

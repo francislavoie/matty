@@ -95,6 +95,8 @@ pub(crate) enum Section {
     Links,
     /// Desktop notifications and what counts as a mention.
     Notifications,
+    /// Calls' sound devices and ringing.
+    Calls,
     /// Saved servers and the teams on this one.
     Servers,
     /// Every keyboard shortcut.
@@ -107,22 +109,24 @@ impl Section {
     /// The sections in list order. Links is macOS's: only there does the
     /// system hand Matty links from other apps.
     #[cfg(target_os = "macos")]
-    pub(crate) const ALL: [Self; 8] = [
+    pub(crate) const ALL: [Self; 9] = [
         Self::General,
         Self::Appearance,
         Self::Messages,
         Self::Links,
         Self::Notifications,
+        Self::Calls,
         Self::Servers,
         Self::Keyboard,
         Self::Advanced,
     ];
     #[cfg(not(target_os = "macos"))]
-    pub(crate) const ALL: [Self; 7] = [
+    pub(crate) const ALL: [Self; 8] = [
         Self::General,
         Self::Appearance,
         Self::Messages,
         Self::Notifications,
+        Self::Calls,
         Self::Servers,
         Self::Keyboard,
         Self::Advanced,
@@ -130,10 +134,12 @@ impl Section {
 
     /// The sections this build lists. Links is left out of one that takes
     /// no links from other apps: there is nothing to choose on it (#2458).
+    /// So is Calls of one without them.
     pub(crate) fn shown() -> impl Iterator<Item = Self> {
         Self::ALL
             .into_iter()
             .filter(|section| *section != Self::Links || crate::browser::matty_takes_web_links())
+            .filter(|section| *section != Self::Calls || crate::calls::AVAILABLE)
     }
 
     pub(crate) fn label(self) -> SharedString {
@@ -143,6 +149,7 @@ impl Section {
             Self::Messages => t!("prefs-section-messages"),
             Self::Links => t!("prefs-section-links"),
             Self::Notifications => t!("prefs-section-notifications"),
+            Self::Calls => t!("prefs-section-calls"),
             Self::Servers => t!("prefs-section-servers"),
             Self::Keyboard => t!("prefs-section-keyboard"),
             Self::Advanced => t!("prefs-section-advanced"),
@@ -163,6 +170,7 @@ impl Section {
             }
             Self::Links => t!("prefs-summary-links"),
             Self::Notifications => t!("prefs-summary-notifications"),
+            Self::Calls => t!("prefs-summary-calls"),
             Self::Servers => t!("prefs-summary-servers"),
             Self::Keyboard => t!("prefs-summary-keyboard"),
             Self::Advanced => t!("prefs-summary-advanced"),
@@ -181,6 +189,7 @@ impl Section {
             Self::Messages => "preferences.section.messages",
             Self::Links => "preferences.section.links",
             Self::Notifications => "preferences.section.notifications",
+            Self::Calls => "preferences.section.calls",
             Self::Servers => "preferences.section.servers",
             Self::Keyboard => "preferences.section.keyboard",
             Self::Advanced => "preferences.section.advanced",
@@ -194,6 +203,7 @@ impl Section {
             Self::Messages => LucideIcon::MessageSquare,
             Self::Links => LucideIcon::Link,
             Self::Notifications => LucideIcon::Bell,
+            Self::Calls => LucideIcon::Phone,
             Self::Servers => LucideIcon::Server,
             Self::Keyboard => LucideIcon::Keyboard,
             Self::Advanced => LucideIcon::Wrench,
@@ -406,7 +416,7 @@ impl Row {
     }
 
     /// Folds the row, counted as changed when its switch is.
-    fn fold(mut self) -> Self {
+    pub(super) fn fold(mut self) -> Self {
         self.rare = true;
         self
     }
@@ -483,6 +493,13 @@ impl Row {
         self.select = Some(Box::new(move |selects, window, cx| {
             selects.get(id, &options, &value, on_change, window, cx)
         }));
+        self
+    }
+
+    /// The row's setting as the select `state`, which the page keeps.
+    #[cfg(not(target_family = "wasm"))]
+    pub(super) fn select_from(mut self, state: gpui_kit::Entity<SelectState>) -> Self {
+        self.select = Some(Box::new(move |_, _, _| state));
         self
     }
 
@@ -1026,7 +1043,7 @@ synced! {
 type Flag = (bool, fn(&mut Settings, bool), bool);
 
 /// What a setting is when nobody touched it.
-static USUAL: LazyLock<Settings> = LazyLock::new(Settings::default);
+pub(super) static USUAL: LazyLock<Settings> = LazyLock::new(Settings::default);
 
 /// A local switch's [`Flag`]: `flag!(settings.tint_own)`.
 macro_rules! flag {
@@ -1039,8 +1056,16 @@ macro_rules! flag {
     };
 }
 
+#[cfg(not(target_family = "wasm"))]
+pub(super) use flag;
+
 /// A row with a switch for a local setting.
-fn local_row(id: &'static str, title: SharedString, detail: SharedString, flag: Flag) -> Row {
+pub(super) fn local_row(
+    id: &'static str,
+    title: SharedString,
+    detail: SharedString,
+    flag: Flag,
+) -> Row {
     let changed = flag.2;
     let row = Row::new(id, title.clone()).description(detail).local();
     Row {
@@ -1071,7 +1096,8 @@ fn synced_row(
     }
 }
 
-fn local_switch(
+/// A switch for a local setting.
+pub(super) fn local_switch(
     id: impl Into<gpui_kit::ElementId>,
     label: SharedString,
     (checked, write, _): Flag,
@@ -1599,6 +1625,10 @@ impl MainWindow {
             Section::Messages => self.messages(selects, window, cx),
             Section::Links => self.links(selects, window, cx),
             Section::Notifications => self.notifications(selects, window, cx),
+            #[cfg(not(target_family = "wasm"))]
+            Section::Calls => self.calls_page(window, cx),
+            #[cfg(target_family = "wasm")]
+            Section::Calls => Vec::new(),
             Section::Servers => self.servers_page(selects, cx),
             Section::Keyboard => keyboard(settings::get(cx), cx),
             Section::Advanced => self.advanced(selects, cx),
@@ -6128,7 +6158,8 @@ mod tests {
                 .update(cx, |main, window, cx| {
                     let selects = &mut PageSelects::default();
                     Section::ALL
-                        .into_iter()
+                        .iter()
+                        .copied()
                         .flat_map(|section| main.settings_groups(section, selects, window, cx))
                         .flat_map(|group| group.rows)
                         .filter(|row| row.rare && row.changed)
@@ -6282,6 +6313,7 @@ mod tests {
             "Messages",
             "Links",
             "Notifications",
+            "Calls",
             "Servers",
             "Keyboard",
             "Advanced",
@@ -6294,6 +6326,7 @@ mod tests {
             "Appearance",
             "Messages",
             "Notifications",
+            "Calls",
             "Servers",
             "Keyboard",
             "Advanced",

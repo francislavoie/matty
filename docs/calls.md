@@ -24,6 +24,12 @@ any plugin's does. The web build never has calls: `calls_web.rs` stands in.
 | `matty-sync` | Which channels have a call, kept from the WebSocket's events. Only after the app asks (`CallsCommand::Follow`). |
 | `matty-app` | `calls.rs`: the call bar, people, header button, a call's post. `main_window/calls.rs`: ringing, how a call ended, Settings. |
 
+The call bar changes all the time: the clock every second, and whoever starts
+or stops talking. A view that draws again takes with it every view it is in,
+so the sidebar (or the header, while the sidebar is hidden) only keeps a
+`calls::Room` free and the window draws the bar over it.
+`main_window/redraw_tests.rs` checks that nothing else draws.
+
 A call has a thread of its own ("matty-call") with its own runtime,
 WebSocket and media engine, all gone when it ends. With no call there is no
 audio thread, socket or timer; following the calls costs three requests per
@@ -60,12 +66,36 @@ around Google's WebRTC (BSD-3-Clause).
   the server away for a few seconds.
 - `MATTY_CALLS_AUDIO=synthetic` makes Matty itself send the tone and play
   nothing.
-- `MATTY_PREVIEW=call`, `call-share`, `call-offer` and `call-ring` show the interface with
-  sample people, without a server.
+- `MATTY_PREVIEW=call`, `call-share`, `call-offer` and `call-ring` show the
+  interface with sample people, without a server. More words can follow, in
+  any order: `quiet`, `two` or `three` people talking, `many` (eight people),
+  `long` (names), `unmuted`, `notice` (told of talking while muted), and `own`
+  with `share` (the user shares, from another device). So
+  `call-offer-many` is a call of eight in the channel.
 
 The other side can be Mattermost's web app in a browser. The SFU decides who
 is talking from how the level varies, so a steady tone never counts as talk;
 the test tone comes and goes for that reason.
+
+## Talking while muted
+
+Muting disables the track: libwebrtc goes on capturing and sends silence, or
+nothing. So while the user is muted, `speech.rs` can look five times a second
+at how loud the microphone is, from the connection's own statistics, and say
+when they seem to talk. It reads loudness only. No audio is kept, none leaves
+libwebrtc, and none is sent, which
+`a_muted_voice_is_measured_here_and_never_sent` checks between two real
+connections.
+
+- About half a second of sound counts, 10 dB over the room and louder than
+  -40 dBFS. A click or a cough is too short.
+- Nothing counts while someone else is heard, whose voice may come back from
+  the speakers, or just after a key is pressed in Matty.
+- It is said at most every 30 seconds, and Settings can turn it off.
+- Loudness cannot tell a voice from steady typing in another app.
+
+The microphone stays open while muted, so the system's own microphone light
+stays on, and unmuting is instant.
 
 ## The protocol (Calls 1.x)
 
@@ -108,7 +138,7 @@ call five seconds later. `signal::keep_ice_role` marks those offers
 **Screen sharing.** `user_screen_on` and `user_screen_off` name the
 connection that shares, and the call's state has it as
 `screen_sharing_session_id`. The web app joins by itself when a channel's
-address ends in `?join_call=true`. After "Open in browser", Matty stays in
+address ends in `?join_call=true`. After "View" or "Open in browser", Matty stays in
 the call until another connection of the user's joins, then leaves, so
 nobody hears everything twice; it stops waiting after two minutes.
 

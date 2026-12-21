@@ -22,6 +22,8 @@ windows = { version = "0.62", features = ["Win32_System_Console"] }
 embed-resource.workspace = true
 
 [features]
+# Calls: links WebRTC, so it needs clang 21 to build (docs/calls.md).
+calls = ["matty-app/calls"]
 runtime_shaders = ["matty-app/runtime_shaders"]
 gpui-profiler = ["matty-app/gpui-profiler"]
 bench-session-file = ["matty-app/bench-session-file"]
