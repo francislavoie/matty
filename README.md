@@ -195,7 +195,8 @@ the [changelog](CHANGELOG.md) lists what every release added.
 For these, Matty hands you over to Mattermost's own web interface on your
 server:
 
-- **Calls.** A call post opens the call in your browser.
+- **Calls.** A call post opens the call in your browser. Audio calls are in
+  the source behind a build option ([docs/calls.md](docs/calls.md)).
 - **Plugin screens** such as Boards and Playbooks. Their posts show a card
   with "Open in browser".
 - **The System Console.** Matty has no admin screens.
@@ -331,6 +332,7 @@ The workspace is split into crates under `crates/`:
 | `matty-store` | SQLite cache. |
 | `matty-markdown` | Mattermost's Markdown flavor, parsed for the view. |
 | `matty-notify` | Notifications, badges and sounds per platform. |
+| `matty-calls` | Joins audio calls; in builds with the `calls` feature. |
 | `matty-spell` | Spell checking for the composer. |
 | `matty-update` | The in-app updater and the usage count. |
 | `matty-web` | Matty in the browser. |

@@ -88,6 +88,7 @@ matty-notify = { path = "crates/matty-notify" }
 matty-app = { path = "crates/matty-app" }
 matty-update = { path = "crates/matty-update" }
 matty-spell = { path = "crates/matty-spell" }
+matty-calls = { path = "crates/matty-calls" }
 
 # Run scripts/prepare-gpui.py before Cargo. Keep the whole runtime on one
 # source so sibling path dependencies all share the same Rust types.
@@ -232,6 +233,7 @@ matty-api = { opt-level = "z" }
 matty-store = { opt-level = "z" }
 matty-markdown = { opt-level = "z" }
 matty-spell = { opt-level = "z" }
+matty-calls = { opt-level = "z" }
 matty-notify = { opt-level = "z" }
 matty-update = { opt-level = "z" }
 # Libraries those crates and the dialogs use, never in a frame: parsing

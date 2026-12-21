@@ -292,8 +292,9 @@ starts early.
 - **Webapp plugins** (Boards, Playbooks, third-party UI plugins) run JavaScript
   inside the web app and cannot run in a native client. Post types we do not
   render show a compact card with "Open in browser".
-- **Calls** needs WebRTC and a plugin protocol; revisit after M3 only if users
-  ask. Show incoming call posts with an "Open in browser" action.
+- **Calls** in released builds: show call posts with an "Open in browser"
+  action. Audio calls exist behind the `calls` build feature
+  ([calls.md](calls.md)) until the media library's license is settled.
 - **Admin console and System Console.** Link out to the web app.
 
 ### Phones

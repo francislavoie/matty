@@ -12,11 +12,24 @@
 # Environment: MATTY_MM_IMAGE (default mattermost/mattermost-enterprise-edition),
 # MATTY_MM_VERSION (image tag, default 10.5), MATTY_MM_PORT
 # (default 8065), MATTY_CRT (collapsed threads mode, default default_on).
+#
+# MATTY_CALLS=1 also sets up the bundled Calls plugin (docker/compose.calls.yml):
+# its media server listens on MATTY_CALLS_PORT (default 18443) at
+# MATTY_CALLS_HOST, by default this machine's address on its default route,
+# since browsers never connect to 127.0.0.1. Set it for every command of a run.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 compose=(docker compose -f "$root/docker/compose.yml")
 port="${MATTY_MM_PORT:-8065}"
+if [ -n "${MATTY_CALLS:-}" ]; then
+    compose+=(-f "$root/docker/compose.calls.yml")
+    if [ -z "${MATTY_CALLS_HOST:-}" ]; then
+        MATTY_CALLS_HOST="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')"
+        [ -n "$MATTY_CALLS_HOST" ] || MATTY_CALLS_HOST="$(ipconfig getifaddr en0 2>/dev/null || true)"
+        export MATTY_CALLS_HOST="${MATTY_CALLS_HOST:-127.0.0.1}"
+    fi
+fi
 
 wait_for_ping() {
     local deadline=$((SECONDS + 180))
@@ -61,7 +74,7 @@ case "${1:-}" in
         "${compose[@]}" cp "$2" "mattermost:$3"
         ;;
     *)
-        sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
         exit 2
         ;;
 esac
