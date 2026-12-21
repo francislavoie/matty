@@ -636,12 +636,14 @@ pub struct UserAutocomplete {
 
 mod apps;
 mod bookmarks;
+mod calls;
 mod commands;
 mod dialogs;
 mod names;
 mod posts;
 pub use apps::*;
 pub use bookmarks::*;
+pub use calls::*;
 pub use commands::*;
 pub use dialogs::*;
 pub use names::*;

@@ -10,6 +10,7 @@ mod common;
 
 mod bookmarks_apps;
 mod browse;
+mod calls;
 mod commands;
 mod files;
 mod fixtures;

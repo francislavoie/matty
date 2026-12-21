@@ -486,6 +486,8 @@ pub(crate) fn apply(
         WsEvent::NewUser { .. }
         | WsEvent::UserRoleUpdated { .. }
         | WsEvent::ChannelSchemeUpdated { .. }
+        // The engine keeps the calls itself, outside the store.
+        | WsEvent::Calls(_)
         | WsEvent::Unknown(_) => {}
     }
     Ok(())
