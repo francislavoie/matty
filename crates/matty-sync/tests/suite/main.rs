@@ -9,6 +9,7 @@ mod account_preferences;
 mod authors;
 mod bookmarks;
 mod bridge;
+mod calls;
 mod catch_up;
 mod channel_info;
 mod commands;
