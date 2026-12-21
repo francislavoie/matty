@@ -187,6 +187,47 @@ impl ServerWatch {
         channels
     }
 
+    /// Someone the engine has said anything about.
+    pub fn user(&self, id: &str) -> Option<&User> {
+        let me = || self.me_user().filter(|me| me.id == id);
+        self.users.get(id).or_else(me)
+    }
+
+    /// The signed-in user, once the engine has said who that is.
+    fn me_user(&self) -> Option<&User> {
+        self.said.values().find_map(|said| match said {
+            ChangeSet::Me(user) => Some(&**user),
+            _ => None,
+        })
+    }
+
+    /// What to call a channel in the server's sidebars: a direct message by
+    /// the other person.
+    pub fn channel_name(
+        &self,
+        channel_id: &str,
+        format: crate::settings::NameFormat,
+    ) -> Option<gpui_kit::SharedString> {
+        let channel = self
+            .sections
+            .values()
+            .flat_map(|sections| sections.iter())
+            .flat_map(|section| section.channels.iter())
+            .find(|channel| channel.id == channel_id)?;
+        Some(match &channel.dm_user {
+            Some(user) => crate::transcript::display_name_as(user, format).into(),
+            None => channel.display_name.clone().into(),
+        })
+    }
+
+    /// Whether calls ring aloud, as the account's notification preferences
+    /// say.
+    pub fn calls_sound(&self) -> bool {
+        self.me_user()
+            .and_then(|me| me.notify_props.get("calls_desktop_sound"))
+            .is_none_or(|sound| sound != "false")
+    }
+
     /// The user's own status on this server: whether Do not disturb holds
     /// now, or they are out of office, for its notifications.
     pub fn dnd(&self, now: i64) -> bool {

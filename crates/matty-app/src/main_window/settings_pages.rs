@@ -92,6 +92,9 @@ pub(crate) enum Section {
     Messages,
     /// Desktop notifications and what counts as a mention.
     Notifications,
+    /// Calls' sound devices and ringing.
+    #[cfg_attr(target_family = "wasm", allow(dead_code))]
+    Calls,
     /// Saved servers and the teams on this one.
     Servers,
     /// Every keyboard shortcut.
@@ -101,16 +104,29 @@ pub(crate) enum Section {
 }
 
 impl Section {
-    /// The sections in list order.
-    pub(crate) const ALL: [Self; 7] = [
-        Self::General,
-        Self::Appearance,
-        Self::Messages,
-        Self::Notifications,
-        Self::Servers,
-        Self::Keyboard,
-        Self::Advanced,
-    ];
+    /// The sections in list order; Calls where this build has them.
+    pub(crate) const ALL: &[Self] = if crate::calls::AVAILABLE {
+        &[
+            Self::General,
+            Self::Appearance,
+            Self::Messages,
+            Self::Notifications,
+            Self::Calls,
+            Self::Servers,
+            Self::Keyboard,
+            Self::Advanced,
+        ]
+    } else {
+        &[
+            Self::General,
+            Self::Appearance,
+            Self::Messages,
+            Self::Notifications,
+            Self::Servers,
+            Self::Keyboard,
+            Self::Advanced,
+        ]
+    };
 
     pub(crate) fn label(self) -> SharedString {
         match self {
@@ -118,6 +134,7 @@ impl Section {
             Self::Appearance => t!("prefs-section-appearance"),
             Self::Messages => t!("prefs-section-messages"),
             Self::Notifications => t!("prefs-section-notifications"),
+            Self::Calls => t!("prefs-section-calls"),
             Self::Servers => t!("prefs-section-servers"),
             Self::Keyboard => t!("prefs-section-keyboard"),
             Self::Advanced => t!("prefs-section-advanced"),
@@ -132,6 +149,7 @@ impl Section {
             Self::Appearance => t!("prefs-summary-appearance"),
             Self::Messages => t!("prefs-summary-messages"),
             Self::Notifications => t!("prefs-summary-notifications"),
+            Self::Calls => t!("prefs-summary-calls"),
             Self::Servers => t!("prefs-summary-servers"),
             Self::Keyboard => t!("prefs-summary-keyboard"),
             Self::Advanced => t!("prefs-summary-advanced"),
@@ -149,6 +167,7 @@ impl Section {
             Self::Appearance => "preferences.section.appearance",
             Self::Messages => "preferences.section.messages",
             Self::Notifications => "preferences.section.notifications",
+            Self::Calls => "preferences.section.calls",
             Self::Servers => "preferences.section.servers",
             Self::Keyboard => "preferences.section.keyboard",
             Self::Advanced => "preferences.section.advanced",
@@ -161,6 +180,7 @@ impl Section {
             Self::Appearance => LucideIcon::Palette,
             Self::Messages => LucideIcon::MessageSquare,
             Self::Notifications => LucideIcon::Bell,
+            Self::Calls => LucideIcon::Phone,
             Self::Servers => LucideIcon::Server,
             Self::Keyboard => LucideIcon::Keyboard,
             Self::Advanced => LucideIcon::Wrench,
@@ -182,7 +202,7 @@ pub(crate) fn section_list(
     let mut list = Sidebar::new("preferences.sections", t!("prefs-sections"))
         .roving_focus(true)
         .surface(true);
-    for section in Section::ALL {
+    for &section in Section::ALL {
         let on_select = on_select.clone();
         let current = section == selected && !dimmed;
         let color = if current {
@@ -375,7 +395,7 @@ impl Row {
     }
 
     /// Folds the row, counted as changed when its switch is.
-    fn fold(mut self) -> Self {
+    pub(super) fn fold(mut self) -> Self {
         self.rare = true;
         self
     }
@@ -456,6 +476,13 @@ impl Row {
         self.select = Some(Box::new(move |selects, window, cx| {
             selects.get(id, &options, &value, on_change, window, cx)
         }));
+        self
+    }
+
+    /// The row's setting as the select `state`, which the page keeps.
+    #[cfg(not(target_family = "wasm"))]
+    pub(super) fn select_from(mut self, state: gpui_kit::Entity<SelectState>) -> Self {
+        self.select = Some(Box::new(move |_, _, _| state));
         self
     }
 
@@ -1004,7 +1031,7 @@ synced! {
 type Flag = (bool, fn(&mut Settings, bool), bool);
 
 /// What a setting is when nobody touched it.
-static USUAL: LazyLock<Settings> = LazyLock::new(Settings::default);
+pub(super) static USUAL: LazyLock<Settings> = LazyLock::new(Settings::default);
 
 /// A local switch's [`Flag`]: `flag!(settings.tint_own)`.
 macro_rules! flag {
@@ -1017,8 +1044,16 @@ macro_rules! flag {
     };
 }
 
+#[cfg(not(target_family = "wasm"))]
+pub(super) use flag;
+
 /// A row with a switch for a local setting.
-fn local_row(id: &'static str, title: SharedString, detail: SharedString, flag: Flag) -> Row {
+pub(super) fn local_row(
+    id: &'static str,
+    title: SharedString,
+    detail: SharedString,
+    flag: Flag,
+) -> Row {
     let changed = flag.2;
     let row = Row::new(id, title.clone()).description(detail).local();
     Row {
@@ -1050,7 +1085,7 @@ fn synced_row(
 }
 
 /// A switch for a local setting.
-fn local_switch(
+pub(super) fn local_switch(
     id: impl Into<gpui_kit::ElementId>,
     label: SharedString,
     (checked, write, _): Flag,
@@ -1519,7 +1554,7 @@ impl MainWindow {
         cx: &mut Context<Self>,
     ) -> Vec<(Section, Group)> {
         let mut found = Vec::new();
-        for section in Section::ALL {
+        for &section in Section::ALL {
             let whole = section.label().to_lowercase().contains(query);
             for mut group in self.settings_groups(section, selects, window, cx) {
                 // A card that matches shows whole, with what is under it,
@@ -1549,7 +1584,7 @@ impl MainWindow {
     ) -> (usize, usize, Vec<String>) {
         let selects = &mut PageSelects::default();
         let (mut rows, mut folded, mut unfound) = (0, 0, Vec::new());
-        for section in Section::ALL {
+        for &section in Section::ALL {
             let titles: Vec<(SharedString, SharedString, bool)> = self
                 .settings_groups(section, selects, window, cx)
                 .into_iter()
@@ -1583,6 +1618,10 @@ impl MainWindow {
             Section::Appearance => self.appearance(selects, window, cx),
             Section::Messages => self.messages(selects, window, cx),
             Section::Notifications => self.notifications(selects, window, cx),
+            #[cfg(not(target_family = "wasm"))]
+            Section::Calls => self.calls_page(window, cx),
+            #[cfg(target_family = "wasm")]
+            Section::Calls => Vec::new(),
             Section::Servers => self.servers_page(selects, cx),
             Section::Keyboard => keyboard(),
             Section::Advanced => self.advanced(selects, cx),
@@ -5917,7 +5956,8 @@ mod tests {
                 .update(cx, |main, window, cx| {
                     let selects = &mut PageSelects::default();
                     Section::ALL
-                        .into_iter()
+                        .iter()
+                        .copied()
                         .flat_map(|section| main.settings_groups(section, selects, window, cx))
                         .flat_map(|group| group.rows)
                         .filter(|row| row.rare && row.changed)
@@ -5951,7 +5991,8 @@ mod tests {
 
     #[test]
     fn the_sections_are_the_specs_seven_in_order() {
-        let labels: Vec<_> = Section::ALL.iter().map(|s| s.label()).collect();
+        let sections = Section::ALL.iter().filter(|s| **s != Section::Calls);
+        let labels: Vec<_> = sections.map(|s| s.label()).collect();
         assert_eq!(
             labels,
             [

@@ -163,6 +163,12 @@ gpui_kit::actions!(
         /// Close split view's focused pane; the other fills the window.
         /// (Matty, #222)
         ClosePane,
+        /// Mute or unmute in a call, from any window. (MM)
+        ToggleCallMute,
+        /// Start a call in the channel, or join the one in it. (MM)
+        StartOrJoinCall,
+        /// Leave the call. (MM)
+        LeaveCall,
     ]
 );
 
@@ -534,6 +540,8 @@ const PALETTE_ICONS: &[(&str, LucideIcon)] = &[
     ("Paste as plain text", LucideIcon::ClipboardPaste),
     ("Paste as quote", LucideIcon::TextQuote),
     ("Quote", LucideIcon::TextQuote),
+    ("Mute in a call", LucideIcon::Mic),
+    ("Start or join a call", LucideIcon::Phone),
     ("Link", LucideIcon::Link),
     ("Inline code", LucideIcon::Code),
     ("Code block", LucideIcon::SquareCode),
@@ -1129,6 +1137,25 @@ pub fn bindings() -> Vec<Binding> {
     // Quits even while "Keep running when closed" keeps Matty running
     // after its window closes; Ctrl+Q as in the Mattermost desktop app.
     // A browser tab has nothing to quit.
+    if crate::calls::AVAILABLE {
+        rows.extend([
+            // In every window, as a call outlives what is on screen.
+            row!(
+                "Mute in a call",
+                ToggleCallMute,
+                None,
+                "cmd-shift-space",
+                "ctrl-shift-space"
+            ),
+            row!(
+                "Start or join a call",
+                StartOrJoinCall,
+                main,
+                "cmd-alt-s",
+                "ctrl-alt-s"
+            ),
+        ]);
+    }
     if !cfg!(target_family = "wasm") {
         use crate::menu::Quit;
         rows.push(row!("Quit Matty", Quit, None, "cmd-q", "ctrl-q"));
@@ -1526,7 +1553,9 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), count, "an action appears in two rows");
-        assert_eq!(count, 72 + usize::from(!cfg!(target_family = "wasm")));
+        let calls = if crate::calls::AVAILABLE { 2 } else { 0 };
+        let quit = usize::from(!cfg!(target_family = "wasm"));
+        assert_eq!(count, 72 + calls + quit);
     }
 
     #[test]

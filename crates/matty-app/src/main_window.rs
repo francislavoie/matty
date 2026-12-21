@@ -6,7 +6,7 @@
 //! empty state until sync lands.
 
 use gpui_icons::LucideIcon;
-use gpui_kit::base::v_flex;
+use gpui_kit::base::{ElementExt as _, v_flex};
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, FocusHandle,
     InteractiveElement as _, IntoElement, MouseButton, NavigationDirection, ParentElement as _,
@@ -14,7 +14,7 @@ use gpui_kit::{
     WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
 use std::borrow::Cow;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -383,6 +383,8 @@ type SaveField = fn(&mut MainWindow, &mut Window, &mut Context<MainWindow>);
 
 mod app_badge;
 mod background;
+#[cfg(not(target_family = "wasm"))]
+mod calls;
 pub(crate) use background::start_early;
 mod drafts;
 mod font_menus;
@@ -631,6 +633,8 @@ pub struct MainWindow {
     /// The notification queue, mounted once above the page (PLAN §4.5:
     /// results and failures of background work are toasts, never dialogs).
     toasts: Entity<ToastState>,
+    /// Where those at the top of the window start.
+    toasts_top: Rc<Cell<Pixels>>,
     /// An integration's interactive dialog (#211).
     interactive_dialog: Entity<InteractiveDialogView>,
     /// Update checks and the "Restart to update" toast (#180).
@@ -698,6 +702,9 @@ pub struct MainWindow {
     _paused_task: Task<()>,
     /// Every saved server's sync, the shown one's included (#206).
     watches: background::Watches,
+    /// Settings' menus of this computer's sound devices.
+    #[cfg(not(target_family = "wasm"))]
+    call_devices: calls::DeviceMenus,
     /// The signed-out account's database and media folder, deleted once
     /// sync has ended the session (#160).
     forget: Option<(PathBuf, Option<PathBuf>)>,
@@ -1009,6 +1016,8 @@ impl MainWindow {
             cx.set_global(Scheduled(preview::scheduled()));
             cx.set_global(preview::avatars());
             preview::share_pictures(cx);
+            #[cfg(not(target_family = "wasm"))]
+            preview::seed_calls(cx);
             cx.set_global(preview::downloads());
         }
         let account = cx.new(|cx| AccountView::new(preview::account(), window, cx));
@@ -1576,6 +1585,7 @@ impl MainWindow {
             sidebar_drawer_shown: false,
             threads,
             toasts,
+            toasts_top: Default::default(),
             updater,
             threads_open: false,
             drafts,
@@ -1610,6 +1620,8 @@ impl MainWindow {
             long_idle: false,
             _paused_task: Self::watch_paused(cx),
             watches: Default::default(),
+            #[cfg(not(target_family = "wasm"))]
+            call_devices: Default::default(),
             forget: None,
             _typing_task: None,
             _view_task: None,
@@ -1697,6 +1709,7 @@ impl MainWindow {
         #[cfg(not(target_family = "wasm"))]
         cx.on_app_quit(|this: &mut Self, cx| this.save_drafts_on_quit(cx))
             .detach();
+        Self::follow_calls(window, cx);
         this.restore_split(window, cx);
         // `matty --offline` opens the last account's cache without a session;
         // otherwise a saved session opens it and connects (PLAN §6.6).
@@ -3094,6 +3107,8 @@ impl MainWindow {
             label: t!("about-label"),
             run,
         });
+        #[cfg(not(target_family = "wasm"))]
+        commands.extend(calls::commands(cx));
         Some((group, commands))
     }
 
@@ -3175,7 +3190,7 @@ impl MainWindow {
         }
         let mut commands = self.account.read(cx).commands().to_vec();
         commands.extend_from_slice(self.teams_model.read(cx).commands());
-        commands.extend(settings_pages::Section::ALL.map(|section| {
+        commands.extend(settings_pages::Section::ALL.iter().map(|&section| {
             let label = t!("palette-settings-page", page = section.label().to_string());
             Self::command(cx, section.id(), label, move |this, window, cx| {
                 this.open_settings(section, window, cx)
@@ -6387,13 +6402,14 @@ impl MainWindow {
 
     /// The sidebar as a drawer from the left edge, mounted always and shown
     /// only in a narrow window (PLAN §4.1).
-    fn sidebar_drawer(&self, width: f32) -> impl IntoElement + use<> {
+    fn sidebar_drawer(&self, width: f32, cx: &App) -> impl IntoElement + use<> {
         Drawer::new("main.sidebar-drawer", &self.sidebar_drawer)
             .direction(DrawerSide::Left)
             .content(
                 DrawerContent::new("main.sidebar-drawer.panel", "Sidebar")
                     .w(px(width))
-                    .child(self.sidebar.clone()),
+                    .child(self.sidebar.clone())
+                    .children(crate::calls::bar(cx)),
             )
     }
 
@@ -6609,6 +6625,7 @@ impl MainWindow {
                     this.peek_hover(PeekPart::Panel, *hovered, cx)
                 }))
                 .child(cached_pane(&self.sidebar))
+                .children(crate::calls::bar(cx))
         });
         Some(
             div()
@@ -6726,6 +6743,9 @@ impl MainWindow {
         if crate::demo() {
             crate::set_demo(false);
             self.leave_demo(cx);
+        }
+        if let Some(account) = &account {
+            self.leave_calls_of(&account.data_key(), cx);
         }
         match &self.live {
             Some(live) => live.send(Command::SignOut),
@@ -9671,7 +9691,12 @@ impl Render for MainWindow {
         let content = self.content(layout, cx);
         let frame = if self.sidebar_shown() && !narrow_sidebar {
             Resizable::new("main.sidebar-split", "Resize sidebar", sidebar_width)
-                .first(cached_pane(&self.sidebar))
+                .first(
+                    div()
+                        .size_full()
+                        .child(cached_pane(&self.sidebar))
+                        .children(crate::calls::bar(cx)),
+                )
                 .second(content)
                 .first_limits(PaneLimits::new(px(SIDEBAR_MIN), px(SIDEBAR_MAX)))
                 .second_limits(PaneLimits::new(px(layout.body_min), px(100_000.)))
@@ -9683,6 +9708,10 @@ impl Render for MainWindow {
         } else {
             content
         };
+        // The header of the first pane has the call while no sidebar does.
+        let hidden = !self.sidebar_shown() || narrow_sidebar;
+        let room = self.call_room(layout, cx).filter(|_| hidden);
+        let pill = room.and_then(|room| crate::calls::pill(!room, cx));
         let peek = self.sidebar_peek_overlay(narrow_sidebar, sidebar_width, window, cx);
         let switcher_element = self.switcher.update(cx, |switcher, cx| {
             switcher.element(window, cx).into_any_element()
@@ -9696,6 +9725,7 @@ impl Render for MainWindow {
             .map(|root| Self::on_server_actions(root, cx))
             .map(|root| Self::on_team_actions(root, cx))
             .map(|root| Self::on_split_actions(root, cx))
+            .on_action(cx.listener(Self::start_or_join_call))
             .on_action(cx.listener(|this, _: &actions::ReopenThread, window, cx| {
                 this.reopen_thread(window, cx)
             }))
@@ -9973,16 +10003,26 @@ impl Render for MainWindow {
                     .fill_h()
                     .w_full()
                     .relative()
+                    // A phone's toasts all have their place already.
+                    .when(
+                        (crate::calls::AVAILABLE || crate::preview::call())
+                            && !gpui_kit::is_mobile(),
+                        |content| {
+                            let top = self.toasts_top.clone();
+                            content.on_prepaint(toasts_below_header(&self.toasts, top, &theme))
+                        },
+                    )
                     .child(
                         selection_root("window.selection")
                             .flex()
                             .child(div().fill_w().h_full().child(frame)),
                     )
+                    .children(pill)
                     .children(peek)
                     .into_any_element(),
             })
             .child(self.right_drawer(layout.panel))
-            .child(self.sidebar_drawer(layout.sidebar))
+            .child(self.sidebar_drawer(layout.sidebar, cx))
             .child(self.settings_dialog(window, cx))
             .child({
                 let was_open = self.any_dialog_open(cx);
@@ -10024,6 +10064,31 @@ pub(crate) fn cached_pane<V: Render>(view: &Entity<V>) -> AnyElement {
             .cached(gpui_kit::StyleRefinement::default().size_full())
             .into_any_element(),
     )
+}
+
+/// Keeps notices at the top of the window under the headers, which start
+/// below the banners, so that they never cover the window's buttons and what
+/// drags it.
+fn toasts_below_header(
+    toasts: &Entity<ToastState>,
+    known: Rc<Cell<Pixels>>,
+    theme: &UiTheme,
+) -> impl FnOnce(gpui_kit::Bounds<Pixels>, &mut Window, &mut App) + use<> {
+    let toasts = toasts.downgrade();
+    let (header, gap) = (scaled(theme, metrics::HEADER_HEIGHT), theme.space(2.));
+    move |content, window, cx| {
+        let (side, top) = (gap * 2., content.top() + header + gap);
+        if known.replace(top) == top {
+            return;
+        }
+        window.defer(cx, move |_, cx| {
+            toasts
+                .update(cx, |toasts, cx| {
+                    toasts.set_placement_inset(ToastPlacement::TopCenter, side, top, cx);
+                })
+                .ok();
+        });
+    }
 }
 
 /// The channel view, cached like the other panes. Its messages are also a

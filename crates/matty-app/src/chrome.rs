@@ -28,6 +28,9 @@ pub struct PaneChrome {
     pub leading: bool,
     /// Put navigation above the title when the two cannot share a row.
     pub stacked: bool,
+    /// The user is in a call, which shows here while the sidebar is hidden:
+    /// whether there is room for its name or speaker (`calls::pill`).
+    pub call_room: Option<bool>,
     pub navigation_width: u16,
     /// Space for macOS controls only when navigation shares their row.
     pub navigation_inset: gpui_kit::Pixels,
@@ -630,6 +633,13 @@ fn frame_inner(
         panels(chrome, separated, cx)
     }
     .map(|group| edge(exclude_from_drag(div())).child(group));
+    // The sidebar has the call's bar; without it the call is here, drawn by
+    // the window.
+    let call = chrome
+        .call_room
+        .filter(|_| chrome.leading && chrome.sidebar_hidden)
+        .and_then(|_| crate::calls::pill_room(cx))
+        .map(|call| edge(exclude_from_drag(div())).child(call));
     let trailing =
         trailing(chrome, window).map(|controls| edge(exclude_from_drag(div())).child(controls));
     if leading.is_none() && panels.is_none() && trailing.is_none() && !chrome.drag {
@@ -648,6 +658,7 @@ fn frame_inner(
         .min_w_0()
         .children(leading)
         .child(middle)
+        .children(call)
         .children(panels)
         .children(trailing);
     let row = drag(id!("{id}.drag"), row, chrome, window, cx);

@@ -5264,6 +5264,7 @@ dependencies = [
  "js-sys",
  "keyring",
  "matty-api",
+ "matty-calls",
  "matty-markdown",
  "matty-notify",
  "matty-spell",

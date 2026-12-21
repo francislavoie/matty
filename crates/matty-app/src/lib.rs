@@ -17,6 +17,11 @@ pub mod bookmarks;
 #[cfg(target_family = "wasm")]
 mod browser_decode;
 pub mod burn;
+#[cfg(not(target_family = "wasm"))]
+mod calls;
+#[cfg(target_family = "wasm")]
+#[path = "calls_web.rs"]
+mod calls;
 pub mod categories;
 pub mod channel;
 pub mod channel_settings;
@@ -379,6 +384,7 @@ fn launch(links: async_channel::Receiver<String>, cx: &mut App) {
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     follow_close_to_tray(&settings, cx);
     actions::bind(cx);
+    calls::init(cx);
     report::init(cx);
     // Before the main window records this version as the last to run.
     if site::allows_usage_count() {
@@ -564,6 +570,7 @@ pub mod test_support {
         crate::fonts::load(cx);
         crate::settings::SettingsStore::init(None, cx);
         crate::actions::bind(cx);
+        crate::calls::init(cx);
     }
 
     /// The main window's root view, for a test window to draw.

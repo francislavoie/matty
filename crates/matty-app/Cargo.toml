@@ -44,6 +44,7 @@ skrifa.workspace = true
 # (its grammars cost megabytes); gpuicn's own small highlighter covers the
 # common languages there (#2155).
 gpuicn = { workspace = true, features = ["syntect"] }
+matty-calls.workspace = true
 matty-spell.workspace = true
 tracing-appender.workspace = true
 sys-locale.workspace = true
@@ -134,6 +135,8 @@ matty-store.workspace = true
 tempfile.workspace = true
 
 [features]
+# Calls: links WebRTC, so it needs clang 21 to build (docs/calls.md).
+calls = ["matty-calls/webrtc"]
 # Compiles Metal shaders at runtime so macOS builds need no Xcode Metal toolchain.
 runtime_shaders = ["gpui_platform/runtime_shaders"]
 # Perf runs: GPUI's own frame and input-latency histograms (perf.rs).

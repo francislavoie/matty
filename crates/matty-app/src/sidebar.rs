@@ -3700,7 +3700,12 @@ impl Render for SidebarView {
             .footer_padding(px(0.))
             .header(top)
             .overlay(self.edges(unread, cx))
-            .footer(self.footer(cx));
+            .footer(
+                div()
+                    // The call's bar goes here, drawn by the window.
+                    .children(crate::calls::bar_room(cx))
+                    .child(self.footer(cx)),
+            );
         if self.model.loading {
             for (label, rows) in [
                 (t!("sidebar-favorites"), 2),

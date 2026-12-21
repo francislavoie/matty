@@ -97,6 +97,148 @@ pub fn enabled() -> bool {
     value().is_some_and(|value| !value.is_empty() && value != "0")
 }
 
+/// `MATTY_PREVIEW=call`: the user is in a call in #general.
+/// `MATTY_PREVIEW=call-share`: and Sam shares a screen.
+/// `MATTY_PREVIEW=call-ring`: Priya calls in a direct message.
+/// `MATTY_PREVIEW=call-offer`: a call goes on in #general without the user.
+///
+/// More words, in any order and together with those: `quiet`, `two` and
+/// `three` are how many talk, `many` has eight people, `long` has long
+/// names, `unmuted` starts so, `notice` tells of talking while muted, and
+/// with `share`, `own` has the user share from another device.
+#[cfg_attr(target_family = "wasm", allow(dead_code))]
+pub(crate) fn call() -> bool {
+    value().is_some_and(|value| value.starts_with("call"))
+}
+
+/// Whether the call preview was asked for with `word`.
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn call_mode(word: &str) -> bool {
+    call() && value().is_some_and(|value| value.split('-').skip(1).any(|mode| mode == word))
+}
+
+/// How many of the previewed call's others talk.
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn call_talking() -> usize {
+    [("quiet", 0), ("two", 2), ("three", 3)]
+        .into_iter()
+        .find_map(|(word, talking)| call_mode(word).then_some(talking))
+        .unwrap_or(1)
+}
+
+/// The calls of [`call`].
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn seed_calls(cx: &mut gpui_kit::App) {
+    use matty_api::models::{CallSession, CallState};
+    let Some(calls) = crate::calls::entity(cx).filter(|_| call()) else {
+        return;
+    };
+    let names = [
+        ("u-arya", "Arya"),
+        ("u-priya", "Priya Nair"),
+        ("u-sam", "Sam Okafor"),
+        ("u-lena", "Lena Fischer"),
+        ("u-noor", "Noor Haddad"),
+        ("u-mateo", "Mateo Rossi"),
+        ("u-aiko", "Aiko Tanaka"),
+        ("u-tom", "Tom Becker"),
+        ("u-ines", "Inês Duarte"),
+    ];
+    let long = [
+        ("u-sam", "Maximiliana Konstantinopoulos-Featherstone"),
+        ("u-priya", "Bartholomew Wolfeschlegelstein"),
+    ];
+    let long = long.into_iter().filter(|_| call_mode("long"));
+    let session = |person: &str, unmuted: bool| CallSession {
+        session_id: format!("s-{person}"),
+        user_id: format!("u-{person}"),
+        unmuted,
+        raised_hand: 0,
+    };
+    let ringing = call_mode("ring");
+    let (channel, sessions) = if ringing {
+        ("priya", vec![session("priya", true)])
+    } else {
+        (
+            "general",
+            vec![
+                session("sam", true),
+                session("priya", true),
+                session("lena", call_mode("three")),
+            ]
+            .into_iter()
+            .chain(
+                ["noor", "mateo", "aiko", "tom", "ines"]
+                    .into_iter()
+                    .filter(|_| call_mode("many"))
+                    .map(|person| session(person, person == "aiko")),
+            )
+            .chain(call_mode("own").then(|| session("arya", false)))
+            .collect(),
+        )
+    };
+    let started_ago = if ringing { 2_000 } else { 754_000 };
+    let mut server = matty_sync::ServerCalls {
+        me: "u-arya".into(),
+        config: Some(matty_api::models::CallsConfig {
+            default_enabled: true,
+            group_calls_allowed: true,
+            enable_ringing: true,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    server.channels.insert(
+        channel.into(),
+        matty_sync::ChannelCall {
+            enabled: None,
+            began_here: ringing,
+            direct: ringing,
+            call: Some(std::sync::Arc::new(CallState {
+                id: "call".into(),
+                start_at: jiff::Timestamp::now().as_millisecond() - started_ago,
+                owner_id: sessions[0].user_id.clone(),
+                host_id: sessions[0].user_id.clone(),
+                sessions,
+                post_id: "call-post".into(),
+                screen_sharing_session_id: match (call_mode("share"), call_mode("own")) {
+                    (true, true) => "s-arya".into(),
+                    (true, false) => "s-sam".into(),
+                    _ => String::new(),
+                },
+                ..CallState::default()
+            })),
+        },
+    );
+    let joined = !ringing && !call_mode("offer");
+    calls.update(cx, |calls, cx| {
+        calls.seed(
+            server,
+            names
+                .into_iter()
+                .chain(long)
+                .map(|(id, name)| (id.into(), name.into()))
+                .collect(),
+            cx,
+        );
+        if joined {
+            let general = SharedString::from(if call_mode("long") {
+                "quarterly-planning-and-retrospectives"
+            } else {
+                "general"
+            });
+            calls.start_or_join(
+                &crate::calls::Channel {
+                    id: "general",
+                    name: &general,
+                    kind: "O",
+                },
+                cx,
+            );
+        }
+    });
+}
+
 /// `MATTY_PREVIEW=priority` adds an urgent post asking for
 /// acknowledgements and an important one to #general, picks Urgent in its
 /// composer, and schedules two messages there (#220).
@@ -1443,6 +1585,36 @@ pub fn channel(id: &str) -> Option<ChannelModel> {
                 "08:41",
                 "Today",
                 "And the release notes, once it's done.",
+            )
+        });
+    }
+    #[cfg(not(target_family = "wasm"))]
+    if id == "general" && call() {
+        let now = jiff::Timestamp::now().as_millisecond();
+        let card = |id: &str, started_at: i64, ended_at: i64| crate::calls::CallPost {
+            post_id: id.to_owned().into(),
+            channel_id: "general".into(),
+            started_at,
+            ended_at,
+        };
+        posts.push(Post {
+            call: Some(card("call-over", now - 90_000_000, now - 88_753_000)),
+            ..post(
+                "call-over",
+                "Lena Fischer",
+                "09:50",
+                "Today",
+                "Lena Fischer started a call",
+            )
+        });
+        posts.push(Post {
+            call: Some(card("call-post", now - 754_000, 0)),
+            ..post(
+                "call-post",
+                "Sam Okafor",
+                "10:02",
+                "Today",
+                "Sam Okafor started a call",
             )
         });
     }

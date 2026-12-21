@@ -415,6 +415,7 @@ fn display_post(
     };
     Post {
         ai_generated: ai_generated(post),
+        call: crate::calls::CallPost::of(post),
         burn,
         remote: !post.remote_id.is_empty(),
         author_status: known

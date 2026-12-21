@@ -10,6 +10,7 @@ mod accessible_names;
 mod accessible_surfaces;
 mod app_menu;
 mod author_profile;
+mod calls;
 mod close_keeps_running;
 mod code_block_wheel;
 mod common;

@@ -207,6 +207,7 @@ impl MainWindow {
     }
 
     fn follow(&mut self, sync: SyncHandle, account: &SavedAccount, cx: &mut Context<Self>) {
+        self.add_calls_server(&account.data_key(), sync.clone(), cx);
         let (watch, changes) = ServerWatch::new(sync, account);
         let key = account.data_key();
         let task = cx.spawn(async move |this, cx| {
@@ -267,8 +268,17 @@ impl MainWindow {
         self.remember_notification(&notification);
         self.shown_notifications
             .shown(data_key, &notification, arrival.collapsed_threads);
+        self.notified_on(data_key, &notification.post_id);
+    }
+
+    /// Remembers the server a notification about `post_id` came from, for a
+    /// click on it.
+    pub(super) fn notified_on(&mut self, data_key: &str, post_id: &str) {
+        if post_id.is_empty() {
+            return;
+        }
         let notified = &mut self.watches.notified;
-        notified.push_back((notification.post_id, data_key.to_owned()));
+        notified.push_back((post_id.to_owned(), data_key.to_owned()));
         while notified.len() > NOTIFIED {
             notified.pop_front();
         }
@@ -371,7 +381,9 @@ impl MainWindow {
         let Some(watch) = self.watches.get_mut(data_key) else {
             return;
         };
-        match watch.apply(change) {
+        let heard = watch.apply(change);
+        self.heard_calls(data_key, change, cx);
+        match heard {
             Heard::Nothing => {}
             Heard::Arrived(arrival) => {
                 if !self.is_shown(data_key, cx) {

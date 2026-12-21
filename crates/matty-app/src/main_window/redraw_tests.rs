@@ -433,6 +433,61 @@ fn a_server_event_leaves_an_open_thread_alone(cx: &mut TestAppContext) {
     check(&scene.run(), &expected);
 }
 
+/// People start and stop talking all the time in a call, and its clock
+/// ticks every second. Only the window's own view draws for it, with the
+/// call's bar over the sidebar, or in the channel's header without one.
+#[gpui_kit::test]
+fn a_call_redraws_only_its_bar(cx: &mut TestAppContext) {
+    use crate::calls::{self, tests::change_call};
+    use matty_calls::Participant;
+
+    cx.update(calls::install);
+    let mut scene = Scene::new(cx);
+    calls::tests::put_in_call(&["Ada", "Bob"], 0, true, scene.cx);
+    scene.settle();
+    for bar in ["calls.bar", "calls.pill"] {
+        assert!(scene.cx.debug_bounds(bar).is_some(), "{bar}");
+        let mut case = |name: &str, expected: &str, act: &dyn Fn(&mut VisualTestContext)| {
+            crate::perf::take_drawn();
+            act(scene.cx);
+            scene.cx.run_until_parked();
+            let drew = views(&crate::perf::take_drawn());
+            assert_eq!(drew, expected, "{bar}: {name}");
+        };
+        let mut change = |name: &str, expected: &str, change: &dyn Fn(&mut matty_calls::Call)| {
+            case(name, expected, &|cx| {
+                cx.update(|_, cx| change_call(cx, |call| change(call)))
+            });
+        };
+        change("someone talks", "window", &|call| {
+            call.participants[0].talking = true
+        });
+        change("and stops", "window", &|call| {
+            call.participants[0].talking = false
+        });
+        change("someone mutes", "window", &|call| {
+            call.participants[1].muted = true
+        });
+        change("nothing", "window", &|_| {});
+        // The header's button says how many are in it.
+        change("someone joins", "window, channel", &|call| {
+            call.participants.push(Participant {
+                session_id: format!("s{}", call.participants.len()),
+                user_id: "u0".into(),
+                ..Participant::default()
+            })
+        });
+        case("the clock", "window", &|cx| {
+            cx.executor().advance_clock(Duration::from_secs(1))
+        });
+        case("muting", "window", &|cx| {
+            cx.dispatch_action(crate::actions::ToggleCallMute)
+        });
+        scene.cx.dispatch_action(crate::actions::ToggleSidebar);
+        scene.settle();
+    }
+}
+
 /// Nor for a new message while a word is selected, as after copying it.
 #[gpui_kit::test]
 fn a_new_message_leaves_an_open_thread_alone_with_a_word_selected(cx: &mut TestAppContext) {

@@ -1498,6 +1498,9 @@ pub struct Post {
     /// (`props.ai_generated_by`): "AI-generated", or who posted it for the
     /// agent, as in Mattermost 11.
     pub ai_generated: Option<SharedString>,
+    /// The call this post is of, drawn as a card where this build joins
+    /// calls.
+    pub(crate) call: Option<crate::calls::CallPost>,
 }
 
 /// Where a burn-on-read message stands for the viewer.
@@ -4153,6 +4156,8 @@ impl ChannelView {
             this.notify_posts(cx);
         })
         .detach();
+        // The header's button to start or join one.
+        crate::calls::follow(cx, |_, cx| cx.notify());
         cx.subscribe(
             &SettingsStore::global(cx),
             |this, store, _: &SettingsChanged, cx| {
@@ -7600,6 +7605,24 @@ impl ChannelView {
             || (self.chrome.leading && self.chrome.sidebar_hidden && self.chrome.stacked)
     }
 
+    /// The channel in view as calls know it, where one can take place.
+    pub(crate) fn call_channel(&self) -> Option<crate::calls::Channel<'_>> {
+        let channel = self.model.as_ref()?;
+        if channel.archived || channel.deactivated || channel.offline {
+            return None;
+        }
+        Some(crate::calls::Channel {
+            id: &channel.id,
+            name: &channel.name,
+            kind: match channel.kind {
+                ChannelKind::Public => "O",
+                ChannelKind::Private => "P",
+                ChannelKind::Direct { .. } => "D",
+                ChannelKind::Group { .. } => "G",
+            },
+        })
+    }
+
     /// Whether the header has room for its members, pinned and files
     /// buttons. They stay past the compact width, the name truncating
     /// first, and fold into the channel actions only when the header is too
@@ -7985,6 +8008,10 @@ impl ChannelView {
                     .flex_none()
                     .gap(theme.space(1.))
                     .children(guests)
+                    .children(
+                        self.call_channel()
+                            .and_then(|channel| crate::calls::header_button(&channel, compact, cx)),
+                    )
                     .when(self.chrome.folded_split, |row| {
                         row.child(style::tipped(
                             "channel.other-pane.tip",

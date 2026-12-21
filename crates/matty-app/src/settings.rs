@@ -663,6 +663,14 @@ impl Default for HoverButtons {
     }
 }
 
+/// A sound device picked for calls.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SoundDevice {
+    pub id: String,
+    /// What to call it while it is not connected.
+    pub name: String,
+}
+
 /// The settings, each declared once: its type, what a new install starts
 /// with where that isn't the type's own default, and `local` when it
 /// belongs to one computer ([`Settings::take_local`]).
@@ -1139,6 +1147,16 @@ settings! {
     /// The picker's skin tone, 0 the lightest; `None` is the default
     /// yellow (#209).
     skin_tone: Option<usize>;
+    /// Calls' microphone and speakers, by the system's id and with the
+    /// name it had, or `None` for the system's own choice.
+    call_microphone: Option<SoundDevice>, local;
+    call_speaker: Option<SoundDevice>, local;
+    /// Calls start with the microphone off.
+    call_start_muted: bool = true;
+    /// Calls in direct and group messages ring.
+    call_ring: bool = true;
+    /// Say so when the user talks in a call while muted.
+    call_muted_notice: bool = true;
     /// Channels and threads in their own windows (#222).
     popouts: Vec<PopOutPlace>, local;
     /// Split view's second pane, one per server (#222).

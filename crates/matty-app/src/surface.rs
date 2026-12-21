@@ -493,6 +493,12 @@ impl Surface {
         let links_dialog = cx.new(|cx| links_dialog::LinksDialog::new(window, cx));
         let remind_dialog = cx.new(|cx| ScheduleDialog::new(window, cx).for_reminder());
         let composer_input = composer.read(cx).input().clone();
+        // A call's post is a card of who is in it.
+        crate::calls::follow(cx, |this: &mut H, cx| {
+            if this.posts().any(|post| post.call.is_some()) {
+                this.remeasure(cx);
+            }
+        });
         let subscriptions = vec![
             // Hiding someone, or showing one of their posts, changes rows'
             // heights (#1490).

@@ -583,6 +583,8 @@ impl MainWindow {
     /// Closes Settings.
     pub(crate) fn close_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.settings_host.dialog.close(window, cx);
+        #[cfg(not(target_family = "wasm"))]
+        self.forget_call_devices();
         if self.settings_host.view.take().is_some() {
             cx.notify();
         }

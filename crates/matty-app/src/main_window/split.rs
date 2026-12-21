@@ -82,6 +82,10 @@ impl Split {
     }
 }
 
+/// What a channel's title and its buttons take of a header, beside the
+/// navigation.
+const TITLE: f32 = 520.;
+
 impl MainWindow {
     /// The split's second pane when it shows: not over Threads or Drafts.
     pub(super) fn shown_split(&self) -> Option<&Entity<PopOutView>> {
@@ -930,6 +934,14 @@ impl MainWindow {
 }
 
 impl MainWindow {
+    /// Whether the first pane's header has room for a call's name or speaker
+    /// beside the title; `None` without a call.
+    pub(super) fn call_room(&self, layout: Layout, cx: &Context<Self>) -> Option<bool> {
+        let title = layout.sidebar + (TITLE + 340.) * UiTheme::read(cx).text_scale;
+        let room = layout.channels >= title && !layout.split && !self.threads_open;
+        crate::calls::in_call(cx).then_some(room)
+    }
+
     /// Gives each pane its part in the window's chrome (`crate::chrome`):
     /// the view that starts the top row leads with Toggle sidebar, Back and
     /// Forward, the one that ends it carries the window controls, and every
@@ -957,13 +969,15 @@ impl MainWindow {
         } else {
             None
         };
+        // A call takes some of the title's row.
+        let call = if crate::calls::in_call(cx) { 170. } else { 0. };
+        let title = layout.sidebar + (TITLE + call) * UiTheme::read(cx).text_scale;
         let nav = PaneChrome {
             leading: true,
+            call_room: self.call_room(layout, cx),
             navigation_width: layout.sidebar.round() as u16,
             navigation_inset,
-            stacked: layout.channels < layout.sidebar + 520. * UiTheme::read(cx).text_scale
-                || layout.split
-                || self.threads_open,
+            stacked: layout.channels < title || layout.split || self.threads_open,
             folded_split: self.shown_split().is_some() && !layout.split,
             destinations: !self.threads_open,
             back: self.history_at > 0,

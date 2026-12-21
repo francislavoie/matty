@@ -372,6 +372,7 @@ impl MainWindow {
         };
         self.teams_model
             .update(cx, |rail, cx| rail.set_servers(servers, current, cx));
+        self.sync_calls_servers(cx);
     }
 
     pub(super) fn on_teams_event(

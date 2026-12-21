@@ -470,7 +470,9 @@ pub(crate) fn post_message<H: PostHost>(
             ),
         );
     }
-    if let Some((menus, collapsed)) = parts.embeds.filter(|_| !post.embeds.is_empty()) {
+    // A call's attachment says what its card does.
+    let embeds_shown = !post.embeds.is_empty() && call_card::<H>(post, cx).is_none();
+    if let Some((menus, collapsed)) = parts.embeds.filter(|_| embeds_shown) {
         let shown = crate::embeds::shown_embeds(&post.embeds, cx);
         if !shown.is_empty() {
             row = row.child(embeds(view, post, &shown, menus, collapsed, cx));
@@ -700,6 +702,9 @@ fn body<H: PostHost>(
     if let Some(editor) = editor {
         return edit_box(view, post, editor, cx);
     }
+    if let Some(card) = call_card::<H>(post, cx) {
+        return card;
+    }
     if let PostKind::Unsupported(_) = &post.kind {
         return unsupported_card(view, id, cx).into_any_element();
     }
@@ -765,6 +770,18 @@ fn body<H: PostHost>(
         cx,
     )
     .into_any_element()
+}
+
+/// A call's post as a card, where this build joins calls.
+fn call_card<H: PostHost>(post: &Post, cx: &App) -> Option<AnyElement> {
+    let id = &post.id;
+    crate::calls::post_card(
+        element_id::<H>(id, "call"),
+        element_id::<H>(id, "call-action"),
+        format!("{}.{id}.call-people", H::PREFIX).into(),
+        post.call.as_ref()?,
+        cx,
+    )
 }
 
 /// A hidden person's post: a muted line and Show, which shows it for this
