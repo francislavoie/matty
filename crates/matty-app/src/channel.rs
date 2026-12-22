@@ -49,6 +49,7 @@ use crate::ui::{
     alert_dialog::{alert_dialog, alert_dialog_action, alert_dialog_cancel, alert_dialog_with},
     attachment::Attachment,
     avatar::{Avatar, AvatarSize},
+    badge::Badge,
     button::{Button, ButtonSize, ButtonVariant, style_button},
     composer::{ComposerEvent, ComposerState, ComposerSuggestion},
     dialog::{DialogHandle, dialog, dialog_description, dialog_popup, dialog_title},
@@ -11977,6 +11978,28 @@ impl ChannelView {
                 .unwrap_or_else(|| summary.last_reply_label(ClockFormat::current(cx)))
                 .to_string()
         );
+        // A mention can be all that is known to be unread.
+        let new = summary.unread().then(|| {
+            t!(
+                "chan-new-replies",
+                count = summary.unread_replies.max(summary.unread_mentions)
+            )
+        });
+        let mentions = summary.unread_mentions;
+        let name = match &new {
+            Some(new) => t!(
+                "chan-open-thread-new",
+                mentions = mentions,
+                replies = label.to_string(),
+                new = new.to_string(),
+                last = last.to_string()
+            ),
+            None => t!(
+                "chan-open-thread",
+                replies = label.to_string(),
+                last = last.to_string()
+            ),
+        };
         let open_id = id.clone();
         let follow_id = id.clone();
         let quiet = theme.colors.muted_foreground;
@@ -12008,11 +12031,7 @@ impl ChannelView {
             )
             .role(gpui_kit::Role::Button)
             .test_support()
-            .aria_label(t!(
-                "chan-open-thread",
-                replies = label.to_string(),
-                last = last.to_string()
-            ))
+            .aria_label(name)
             .mt(theme.space(1.))
             .ml(px(-6.))
             .px(theme.space(1.5))
@@ -12065,33 +12084,73 @@ impl ChannelView {
                     )
                     .child(label),
             )
-            .when(summary.unread(), |this| {
-                this.child(
-                    div()
-                        .flex_shrink_0()
-                        .size(theme.space(2.))
-                        .rounded_full()
-                        .bg(theme.colors.primary),
-                )
-            })
+            // What is new, as the Threads list says it: a dot, or a count
+            // pill for mentions, and how many.
+            .children(new.map(|new| {
+                // The dot is for new replies, as in Threads; mentions of the user
+                // say so with an @, since a bare number beside "2 new" doesn't.
+                let mark = div()
+                    .size(theme.space(2.))
+                    .rounded_full()
+                    .bg(theme.colors.primary);
+                let mentioned = (mentions > 0).then(|| {
+                    let selector = format!("post.{id}.thread.mentions");
+                    div().debug_selector(move || selector.clone()).child(
+                        Badge::count(mentions, 99)
+                            .icon(LucideIcon::AtSign)
+                            .h(theme.space(4.5))
+                            .px(theme.space(1.5))
+                            .rounded_full()
+                            .text_size(theme.text(11.))
+                            .line_height(theme.text(11.)),
+                    )
+                });
+                let selector = format!("post.{id}.thread.new");
+                div()
+                    .debug_selector(move || selector.clone())
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .gap(theme.space(1.5))
+                    .type_style(style::UI_STRONG, &theme)
+                    .text_color(crate::contrast::new_replies(&theme.colors))
+                    .child(mark)
+                    .child(new)
+                    .children(mentioned)
+            }))
             // Secondary to the count, as Mattermost's timestamps are:
             // smaller, regular and quieter (but 4.5:1), on its baseline. In a
-            // narrow pane it gives way first, so Follow stays on the row.
+            // narrow pane it gives way first, so Follow stays on the row, and
+            // whole rather than as "La…": without the room for it, it wraps
+            // to a second line, which is cut off.
             .child(
                 div()
                     .min_w_0()
-                    .truncate()
-                    .type_style(style::META, &theme)
-                    .line_height(theme.text(style::UI_STRONG.line))
-                    .relative()
-                    .top(baseline_drop(
-                        &theme,
-                        style::UI_STRONG.size,
-                        style::META.size,
-                        cx,
-                    ))
-                    .text_color(crate::contrast::thread_last_reply(&theme.colors))
-                    .child(last),
+                    .h(theme.text(style::UI_STRONG.line))
+                    .overflow_hidden()
+                    .flex()
+                    .flex_wrap()
+                    .child(div().w(px(0.)).h_full())
+                    .child(
+                        div()
+                            .debug_selector({
+                                let selector = format!("post.{id}.thread.last");
+                                move || selector.clone()
+                            })
+                            .flex_shrink_0()
+                            .whitespace_nowrap()
+                            .type_style(style::META, &theme)
+                            .line_height(theme.text(style::UI_STRONG.line))
+                            .relative()
+                            .top(baseline_drop(
+                                &theme,
+                                style::UI_STRONG.size,
+                                style::META.size,
+                                cx,
+                            ))
+                            .text_color(crate::contrast::thread_last_reply(&theme.colors))
+                            .child(last),
+                    ),
             )
             .child(
                 div()
@@ -15001,6 +15060,76 @@ mod tests {
             assert!(view.read(cx).connected);
             window.draw(cx).clear(cx);
         });
+    }
+
+    /// A thread's footer says how many replies are new, to the eye and to a
+    /// screen reader, with the mentions among them; a read one says none.
+    #[gpui_kit::test]
+    fn a_thread_footer_says_what_is_new(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::test::TestQueryExt as _;
+        cx.update(|cx| {
+            crate::ui::theme::init(cx);
+            crate::settings::SettingsStore::init(None, cx);
+        });
+        let mut model = crate::preview::channel("general").expect("a preview channel");
+        model.first_unread = None;
+        let replied = model
+            .posts
+            .iter()
+            .find(|post| post.replies.is_some())
+            .expect("a post with replies")
+            .clone();
+        model.posts = [(0, 0), (1, 0), (11, 2)]
+            .into_iter()
+            .map(|(unread_replies, unread_mentions)| Post {
+                id: format!("new-{unread_replies}").into(),
+                replies: replied.replies.clone().map(|replies| ReplySummary {
+                    count: 16,
+                    unread_replies,
+                    unread_mentions,
+                    ..replies
+                }),
+                ..replied.clone()
+            })
+            .collect();
+        let (_, cx) =
+            cx.add_window_view(|window, cx| ChannelView::new(Some(model), "me", window, cx));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let shown =
+            |cx: &mut gpui_kit::VisualTestContext, id: &'static str| cx.debug_bounds(id).is_some();
+        assert!(!shown(cx, "post.new-0.thread.new"));
+        assert!(shown(cx, "post.new-1.thread.new"));
+        assert!(shown(cx, "post.new-11.thread.new"));
+        assert!(!shown(cx, "post.new-1.thread.mentions"));
+        assert!(shown(cx, "post.new-11.thread.mentions"));
+        let names: Vec<String> = cx.update(|window, _| {
+            window
+                .elements()
+                .into_iter()
+                .filter_map(|element| element.label().map(str::to_owned))
+                .filter(|label| label.starts_with("Open thread, "))
+                .collect()
+        });
+        for said in [
+            "Open thread, 16 replies, Last reply",
+            "Open thread, 16 replies, 1 new, Last reply",
+            "Open thread, 16 replies, 11 new, 2 mentions, Last reply",
+        ] {
+            assert!(
+                names.iter().any(|name| name.starts_with(said)),
+                "{said}: {names:?}"
+            );
+        }
+        // "Last reply" shows whole or not at all.
+        let last_shows = |cx: &mut gpui_kit::VisualTestContext| {
+            let new = cx.debug_bounds("post.new-11.thread.new").unwrap();
+            let last = cx.debug_bounds("post.new-11.thread.last").unwrap();
+            last.top() < new.bottom()
+        };
+        assert!(last_shows(cx));
+        cx.simulate_resize(gpui_kit::size(px(400.), px(700.)));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(!last_shows(cx));
     }
 
     /// Back in a channel left scrolled up, the reader is where they were;

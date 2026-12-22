@@ -1792,7 +1792,7 @@ impl ThreadsView {
                                         &theme,
                                     )
                                     .text_color(if unread {
-                                        theme.colors.primary
+                                        crate::contrast::new_replies(&theme.colors)
                                     } else {
                                         theme.colors.muted_foreground
                                     })

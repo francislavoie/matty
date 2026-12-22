@@ -28,6 +28,8 @@ use crate::sidebar::{Category, ChannelKind, ChannelRow, DEFAULT_CHANNEL, Presenc
 mod extras;
 mod popout;
 mod teams;
+#[cfg(test)]
+mod thread_unread_tests;
 
 use teams::TeamRows;
 
@@ -1952,6 +1954,12 @@ impl Live {
             || self.archived.contains_key(row.id.as_ref()),
             |channel| channel.delete_at != 0,
         );
+        // A post says how many replies it has, not how many are new.
+        for post in &mut model.posts {
+            if let Some(replies) = &mut post.replies {
+                (replies.unread_replies, replies.unread_mentions) = self.unread_in(&post.id);
+            }
+        }
         model.first_unread = self.first_unread(&model.posts);
         self.mark_edited_since_read(&mut model.posts);
         // Below the line a message starts with its author again.
@@ -3463,6 +3471,34 @@ impl Live {
         Some(posts.as_ref()?.first()?.channel_id.clone())
     }
 
+    /// The unread replies of the thread under `root_id` and the mentions
+    /// of the user in them, as the shown team's list has them: none for a
+    /// thread the user does not follow.
+    fn unread_in(&self, root_id: &str) -> (usize, usize) {
+        self.thread_list
+            .as_ref()
+            .and_then(|(threads, ..)| threads.iter().find(|thread| thread.id == root_id))
+            .map_or((0, 0), |thread| {
+                (
+                    usize::try_from(thread.unread_replies).unwrap_or(0),
+                    usize::try_from(thread.unread_mentions).unwrap_or(0),
+                )
+            })
+    }
+
+    /// Redraws the open channel's footers whose thread has other unread
+    /// replies than the one on screen says; most lists change none.
+    fn refresh_reply_footers(&mut self, update: &mut Update) {
+        let stale = self.shown.iter().flatten().any(|post| {
+            post.replies.as_ref().is_some_and(|replies| {
+                self.unread_in(&post.id) != (replies.unread_replies, replies.unread_mentions)
+            })
+        });
+        if stale && update.channel.is_none() {
+            update.channel = self.channel_update();
+        }
+    }
+
     /// [`Self::apply`], in a window where the user sees the thread under
     /// `seen`: its new replies are read as they come, and never show as
     /// unread.
@@ -3479,6 +3515,7 @@ impl Live {
         let mut update = Update::default();
         if self.read_listed(root_id) {
             update.threads = Some(self.threads_model());
+            self.refresh_reply_footers(&mut update);
         }
         update
     }
@@ -5929,6 +5966,7 @@ impl Live {
                     self.read_listed(&seen);
                 }
                 update.threads = Some(self.threads_model());
+                self.refresh_reply_footers(&mut update);
             }
             ChangeSet::Users(users) => {
                 for user in users.iter() {

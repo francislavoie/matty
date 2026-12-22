@@ -123,6 +123,19 @@ pub fn thread_last_reply(c: &UiColors) -> Rgba {
     )
 }
 
+/// "11 new" in a thread's footer and in the Threads list: the accent, a
+/// step or more toward the text color where a style's accent alone would
+/// not read at 4.5:1 on the transcript, a hovered post or the hovered
+/// footer.
+pub fn new_replies(c: &UiColors) -> Rgba {
+    let hovered_post = over(c.muted.opacity(0.5), c.background);
+    let surfaces = [c.background, hovered_post, c.accent];
+    (0..=20)
+        .map(|step| over(c.foreground.opacity(step as f32 * 0.05), c.primary))
+        .find(|color| surfaces.iter().all(|bg| ratio(*color, *bg) >= 4.5))
+        .unwrap_or(c.foreground)
+}
+
 /// Every pair the app draws in `mode`. Translucent fills (hover, mention
 /// and error tints) are composited over the surface they sit on.
 pub fn pairs(mode: ThemeMode) -> Vec<Pair> {
@@ -153,10 +166,14 @@ pub fn pairs_of(c: &UiColors, p: &Palette) -> Vec<Pair> {
         bg,
     };
     let last_reply = thread_last_reply(&c);
+    let new_replies = new_replies(&c);
     vec![
         text("Message text", c.foreground, c.background),
         text("Last reply in a thread footer", last_reply, c.background),
         text("Last reply on a hovered post", last_reply, hover),
+        text("New replies under a post", new_replies, c.background),
+        text("New replies on a hovered post", new_replies, hover),
+        text("New replies on the hovered footer", new_replies, c.accent),
         text(
             "Last reply on a hovered thread footer",
             last_reply,
@@ -311,6 +328,12 @@ mod tests {
                 ] {
                     let ratio = ratio(last, bg);
                     assert!(ratio >= 4.5, "{preset:?} {mode:?} on {surface}: {ratio:.2}");
+                    // "11 new" beside the reply count.
+                    let new = super::ratio(new_replies(&c), bg);
+                    assert!(
+                        new >= 4.5,
+                        "{preset:?} {mode:?} on {surface}: {new:.2} for new"
+                    );
                 }
                 assert!(
                     ratio(last, c.background)

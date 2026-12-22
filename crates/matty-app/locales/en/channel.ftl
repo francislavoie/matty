@@ -243,6 +243,17 @@ chan-replies = { $count ->
     }
 chan-last-reply = Last reply { $when }
 chan-open-thread = Open thread, { $replies }, { $last }
+# After the reply count under a followed thread's root: replies not read yet.
+chan-new-replies = { $count ->
+        [one] { $count } new
+       *[other] { $count } new
+    }
+# $new is chan-new-replies.
+chan-open-thread-new = { $mentions ->
+        [0] Open thread, { $replies }, { $new }, { $last }
+        [one] Open thread, { $replies }, { $new }, { $mentions } mention, { $last }
+       *[other] Open thread, { $replies }, { $new }, { $mentions } mentions, { $last }
+    }
 chan-following = Following
 chan-follow = Follow
 chan-replying-label = Open thread: commented on { $name }'s message: { $excerpt }
