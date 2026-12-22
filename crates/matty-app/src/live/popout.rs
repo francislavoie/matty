@@ -232,6 +232,7 @@ impl Live {
             recent_threads: Vec::new(),
             thread_pages: (false, false),
             thread_read_at: None,
+            thread_looked_up: false,
             seen_thread: None,
             reply_roots: Arc::from([]),
             // The engine follows the list for as long as a view holds it.

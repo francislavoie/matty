@@ -4780,13 +4780,14 @@ impl RightPaneView {
             Some(RightPaneContent::Thread(thread)) => thread.replies.len() + THREAD_HEAD,
             _ => 0,
         };
-        self.list = cx.new(|cx| thread_list(rows, cx));
         let same_thread = match (&self.content, &content) {
             (Some(RightPaneContent::Thread(a)), Some(RightPaneContent::Thread(b))) => {
                 a.root.id == b.root.id
             }
             _ => false,
         };
+        let place = self.reading_place(cx).filter(|_| same_thread);
+        self.list = cx.new(|cx| thread_list(rows, cx));
         if !same_thread {
             self.find = None;
             self.picking = None;
@@ -4872,6 +4873,11 @@ impl RightPaneView {
         // A reply went: the matches follow (#1498).
         if same_thread && self.find.is_some() {
             self.refresh_find_tint();
+        }
+        if !same_thread {
+            self.scroll_to_new_replies(cx);
+        } else if let Some(place) = place {
+            self.back_to_place(place, cx);
         }
         self.apply_pending_jump(cx);
         let key = self.draft_key();
@@ -5016,6 +5022,8 @@ impl RightPaneView {
             return;
         };
         let newer = thread.replies.len() - shown.replies.len() - older;
+        // It showed with its root alone until its replies came.
+        let opening = shown.replies.is_empty() && !thread.replies.is_empty();
         let paged = older > 0 || !thread.older || thread.failed_older;
         // Sync publishes a thread again as it fetches it, mostly unchanged:
         // measuring every row anew would drop their heights and the thread
@@ -5065,6 +5073,9 @@ impl RightPaneView {
         if self.find.is_some() {
             self.refresh_find_tint();
         }
+        if opening {
+            self.scroll_to_new_replies(cx);
+        }
         self.apply_pending_jump(cx);
         self.notify_thread(cx);
     }
@@ -5111,20 +5122,78 @@ impl RightPaneView {
             cx.propagate();
             return;
         };
-        let row = thread.new_from.as_ref().and_then(|first| {
-            thread
-                .replies
-                .iter()
-                .position(|reply| reply.id == *first)
-                .map(|index| index + THREAD_HEAD)
-        });
-        match row {
+        match new_replies_row(thread) {
             Some(row) => {
                 self.list
                     .update(cx, |list, cx| list.scroll_to_item(row, cx));
                 self.notify_thread(cx);
             }
             None => cx.emit(RightPaneEvent::Notice(t!("notice-no-new-replies"))),
+        }
+    }
+
+    /// The post at the top of the thread, and how far into it the pane is
+    /// scrolled; none at the end, which the thread keeps to by itself.
+    fn reading_place(&self, cx: &App) -> Option<(SharedString, gpui_kit::Pixels)> {
+        let list = self.list.read(cx);
+        let top = list.logical_scroll_top();
+        if list.is_following_tail() || top.item_ix >= list.item_count() {
+            return None;
+        }
+        let post = self.row_post(top.item_ix)?;
+        Some((post.id.clone(), top.offset_in_item))
+    }
+
+    /// Scrolls the thread back to a [`Self::reading_place`]. Sync shows a
+    /// long thread whole from the cache, then from the oldest reply the
+    /// server's first page has: the list is another one, and the reader
+    /// stays where they were.
+    fn back_to_place(
+        &mut self,
+        (post, offset): (SharedString, gpui_kit::Pixels),
+        cx: &mut Context<Self>,
+    ) {
+        let Some(RightPaneContent::Thread(thread)) = &self.content else {
+            return;
+        };
+        let row = if thread.root.id == post {
+            Some(0)
+        } else {
+            thread
+                .replies
+                .iter()
+                .position(|reply| reply.id == post)
+                .map(|index| index + THREAD_HEAD)
+        };
+        let Some(item_ix) = row else {
+            return self.scroll_to_new_replies(cx);
+        };
+        self.list.update(cx, |list, cx| {
+            list.scroll_to_offset(
+                gpui_kit::ListOffset {
+                    item_ix,
+                    offset_in_item: offset,
+                },
+                cx,
+            )
+        });
+    }
+
+    /// A thread opens at its "New messages" line, as a channel does, unless
+    /// it is set to open at the newest message (#1773).
+    pub fn scroll_to_new_replies(&mut self, cx: &mut Context<Self>) {
+        let Some(RightPaneContent::Thread(thread)) = &self.content else {
+            return;
+        };
+        let at_end = SettingsStore::try_global(cx).is_some_and(|store| {
+            let settings = store.read(cx).get();
+            settings
+                .opens_at_newest(&thread.channel_id)
+                .unwrap_or(settings.open_at_newest)
+        });
+        if let Some(row) = new_replies_row(thread).filter(|_| !at_end) {
+            self.list
+                .update(cx, |list, cx| list.scroll_to_item(row, cx));
         }
     }
 
@@ -12585,6 +12654,13 @@ pub(crate) fn results_text(
     text
 }
 
+/// The row of the first reply under a thread's "New messages" line.
+fn new_replies_row(thread: &ThreadModel) -> Option<usize> {
+    let first = thread.new_from.as_ref()?;
+    let index = thread.replies.iter().position(|reply| reply.id == *first)?;
+    Some(index + THREAD_HEAD)
+}
+
 /// The reply after `post` in `thread` that the server has, for "Mark as
 /// read up to here" (#1865); `None` after the last.
 fn next_reply(thread: &ThreadModel, post: &str) -> Option<SharedString> {
@@ -13292,6 +13368,57 @@ mod tests {
                 replies.len()
             );
         }
+    }
+
+    /// With unread replies a thread opens at its "New messages" line when
+    /// that is out of view, also when its replies come after its root, or
+    /// again as sync fetches them; one set to open at the newest does not.
+    #[gpui_kit::test]
+    fn an_unread_thread_opens_at_its_new_messages_line(cx: &mut gpui_kit::TestAppContext) {
+        let (view, _, mut cx) = pane(cx);
+        cx.simulate_resize(gpui_kit::size(gpui_kit::px(400.), gpui_kit::px(800.)));
+        let unread = |root: &str| ThreadModel {
+            root: post(root),
+            new_from: Some("r10".into()),
+            ..thread(0..60, false, false)
+        };
+        let show = |model: ThreadModel, cx: &mut gpui_kit::VisualTestContext| {
+            cx.update(|_, cx| view.update(cx, |pane, cx| pane.set_thread(model, cx)));
+            draw(cx);
+        };
+        let drawn = |cx: &mut gpui_kit::VisualTestContext| {
+            (
+                cx.debug_bounds("thread.r10").is_some(),
+                cx.debug_bounds("thread.r59").is_some(),
+            )
+        };
+        show(unread("a"), &mut cx);
+        assert_eq!(drawn(&mut cx), (true, false), "at the line");
+        show(unread("a"), &mut cx);
+        assert_eq!(drawn(&mut cx), (true, false), "published again");
+        // The server's first page starts below what the cache had.
+        let page = ThreadModel {
+            new_from: Some("r10".into()),
+            root: post("a"),
+            ..thread(5..60, true, false)
+        };
+        show(page, &mut cx);
+        assert_eq!(drawn(&mut cx), (true, false), "cut to a page");
+        let alone = ThreadModel {
+            replies: Vec::new(),
+            new_from: None,
+            ..unread("b")
+        };
+        show(alone, &mut cx);
+        show(unread("b"), &mut cx);
+        assert_eq!(drawn(&mut cx), (true, false), "after its root");
+        cx.update(|_, cx| {
+            SettingsStore::global(cx).clone().update(cx, |store, cx| {
+                store.update(cx, |settings| settings.open_at_newest = true)
+            })
+        });
+        show(unread("c"), &mut cx);
+        assert_eq!(drawn(&mut cx), (false, true), "at the newest");
     }
 
     /// #620, #680: a thread post shows the channel's hover toolbar, and

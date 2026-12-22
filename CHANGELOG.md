@@ -26,7 +26,9 @@ Fixed, Removed.
 - A new reply in a thread you opened in **Threads** before shows on the **Threads** count and the app icon again. It showed nothing until you opened another thread there.
 - A thread counts as read only while you can see it: a reply that comes while Matty is in the background stays unread until you're back.
 - Opening a thread beside a channel marks it read, as in Mattermost. It stayed unread until you opened it in **Threads**.
-- The replies line under a message says how many are new in a thread you follow, such as **16 replies · 11 new**, with a count for mentions of you. It never showed what was unread.
+- The replies line under a message says how many are new in a thread you follow, such as **16 replies · 11 new**, and how many mention you with an @. It never showed what was unread.
+- A thread shows the **New messages** line above replies that came while it was open and you were away, not only above those that were unread when you opened it.
+- A thread with unread replies opens at its **New messages** line, as a channel does. It opened at the newest reply, with the line out of view.
 - In the Porcelain style's dark theme, the number of new replies in **Threads** is easier to read.
 
 ## [1.1.0] - 2026-12-22

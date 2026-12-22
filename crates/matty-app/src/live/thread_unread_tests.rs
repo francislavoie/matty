@@ -1,9 +1,9 @@
 //! What is unread in a followed thread, where it shows outside the Threads
-//! list: the footer under its root.
+//! list: the footer under its root, and the "New messages" line inside.
 
 use std::sync::Arc;
 
-use matty_sync::{ChangeSet, ThreadSummary};
+use matty_sync::{ChangeSet, Command, ThreadSummary};
 
 use super::ChannelUpdate;
 use super::Live;
@@ -56,6 +56,128 @@ fn list(threads: &[(&str, i64, i64, i64)]) -> ChangeSet {
         more: false,
         failed: false,
     }
+}
+
+/// The thread "root" with replies `(id, user, at)`.
+fn thread(replies: &[(&str, &str, i64)]) -> ChangeSet {
+    let mut posts = vec![post("root", "ada", 1, "")];
+    posts.extend(
+        replies
+            .iter()
+            .map(|(id, user, at)| post(id, user, *at, "root")),
+    );
+    ChangeSet::Thread {
+        root_id: "root".into(),
+        posts: Arc::from(posts),
+        older: false,
+        failed: false,
+    }
+}
+
+/// The reply under the "New messages" line.
+fn line(model: Option<crate::right_pane::ThreadModel>) -> Option<String> {
+    model.expect("the thread shows").new_from.map(Into::into)
+}
+
+fn reads(live: &Live) -> usize {
+    live.sent
+        .borrow()
+        .iter()
+        .filter(|command| matches!(command, Command::ReadThread { .. }))
+        .count()
+}
+
+const SEEN: [(&str, &str, i64); 2] = [("r1", "ada", 10), ("r2", "ada", 20)];
+
+/// Replies that come while nobody sees the open thread get the line once,
+/// and it stays while they are read and more come.
+#[test]
+fn replies_that_come_while_away_get_the_new_messages_line() {
+    let mut live = on_team();
+    live.apply(&list(&[("root", 25, 0, 0)]));
+    live.open_thread("root");
+    assert_eq!(line(live.apply(&thread(&SEEN)).thread), None);
+
+    let mut replies = SEEN.to_vec();
+    // The user's own reply never starts the new ones.
+    replies.extend([("mine", "me", 30), ("r3", "ada", 40)]);
+    assert_eq!(line(live.apply(&thread(&replies)).thread), None);
+    let away = live.apply_seeing(&list(&[("root", 25, 1, 0)]), None);
+    assert_eq!(line(away.thread).as_deref(), Some("r3"));
+    assert_eq!(away.threads.unwrap().unread(), 1);
+    assert_eq!(reads(&live), 0);
+
+    // More of them: the line keeps its place.
+    replies.push(("r4", "ada", 50));
+    live.apply(&thread(&replies));
+    let more = live.apply_seeing(&list(&[("root", 25, 2, 0)]), None);
+    assert_eq!(more.thread, None, "nothing moved");
+
+    // Back at the window: read, with the line where it was.
+    let back = live.see_thread("root");
+    assert_eq!(back.threads.unwrap().unread(), 0);
+    assert_eq!(reads(&live), 1);
+    live.apply_seeing(&list(&[("root", 60, 0, 0)]), Some("root"));
+    replies.push(("r5", "ada", 70));
+    assert_eq!(
+        line(live.apply(&thread(&replies)).thread).as_deref(),
+        Some("r3")
+    );
+    let seen = live.apply_seeing(&list(&[("root", 60, 1, 0)]), Some("root"));
+    assert_eq!(seen.thread, None, "read as it came, under the old line");
+    assert_eq!(seen.threads.unwrap().unread(), 0);
+    assert_eq!(reads(&live), 2);
+
+    // Away again: the line moves down to what is new now.
+    replies.push(("r6", "ada", 90));
+    live.apply(&thread(&replies));
+    let away = live.apply_seeing(&list(&[("root", 80, 1, 0)]), None);
+    assert_eq!(line(away.thread).as_deref(), Some("r6"));
+}
+
+/// A reply the user watches arrive needs no line.
+#[test]
+fn a_reply_that_comes_on_screen_gets_no_line() {
+    let mut live = on_team();
+    live.apply(&list(&[("root", 25, 0, 0)]));
+    live.open_thread("root");
+    let mut replies = SEEN.to_vec();
+    replies.push(("r3", "ada", 40));
+    live.apply(&thread(&replies));
+    let seen = live.apply_seeing(&list(&[("root", 25, 1, 0)]), Some("root"));
+    assert_eq!(seen.thread, None);
+    assert_eq!(line(live.apply(&thread(&replies)).thread), None);
+}
+
+/// Opened before the followed threads came, as from a notification at
+/// launch: the line comes with them, though the user already sees it.
+#[test]
+fn the_line_comes_with_a_list_that_comes_late() {
+    let mut live = on_team();
+    live.open_thread("root");
+    assert_eq!(line(live.apply(&thread(&SEEN)).thread), None);
+    let listed = live.apply_seeing(&list(&[("root", 15, 1, 0)]), Some("root"));
+    assert_eq!(line(listed.thread).as_deref(), Some("r2"));
+    assert_eq!(reads(&live), 1);
+}
+
+/// Left and opened again, a read thread has no line; one with new replies
+/// has it above those.
+#[test]
+fn the_line_goes_when_the_thread_is_left() {
+    let mut live = on_team();
+    live.apply(&list(&[("root", 15, 1, 0)]));
+    live.open_thread("root");
+    assert_eq!(
+        line(live.apply(&thread(&SEEN)).thread).as_deref(),
+        Some("r2")
+    );
+    live.see_thread("root");
+    live.close_thread();
+    assert_eq!(line(live.open_thread("root")), None);
+    assert_eq!(line(live.reopen_thread()), None);
+    live.apply(&list(&[("root", 5, 2, 0)]));
+    assert_eq!(line(live.reopen_thread()).as_deref(), Some("r1"));
 }
 
 /// The open channel's footers: root id, unread replies and mentions.

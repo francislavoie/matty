@@ -6831,6 +6831,14 @@ impl MainWindow {
             .as_ref()
             .is_none_or(|live| live.open_thread_root() == Some(post_id.as_ref()));
         if showing {
+            if !self.right_pane_open
+                && let Some(thread) = self.live.as_mut().and_then(|live| live.reopen_thread())
+            {
+                self.right_pane.update(cx, |pane, cx| {
+                    pane.set_thread(thread, cx);
+                    pane.scroll_to_new_replies(cx);
+                });
+            }
             self.right_pane_open = true;
             cx.notify();
             return;

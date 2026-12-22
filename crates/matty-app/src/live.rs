@@ -142,10 +142,14 @@ pub struct Live {
     /// Whether the open thread has older replies to page in, and whether
     /// the last page failed (#122).
     thread_pages: (bool, bool),
-    /// When the user last read the open thread, if it had unread replies
-    /// when it opened: the pane's "New messages" line goes above the first
-    /// reply after it, as in Mattermost.
+    /// When the user had last read the open thread, if it had unread
+    /// replies when it opened or got some while nobody saw it: the pane's
+    /// "New messages" line goes above the first reply after it, as in
+    /// Mattermost.
     thread_read_at: Option<i64>,
+    /// Whether the open thread was looked up in the followed threads, which
+    /// can come after it opened.
+    thread_looked_up: bool,
     /// The thread the user sees while a change applies
     /// ([`Self::apply_seeing`]).
     seen_thread: Option<String>,
@@ -1294,6 +1298,7 @@ impl Live {
                 recent_threads: Vec::new(),
                 thread_pages: (false, false),
                 thread_read_at: None,
+                thread_looked_up: false,
                 seen_thread: None,
                 reply_roots: Arc::from([]),
                 thread_list: None,
@@ -3221,16 +3226,48 @@ impl Live {
             .map(|(_, posts, older)| (posts.clone(), *older));
         self.thread_pages = (kept.as_ref().is_some_and(|(_, older)| *older), false);
         self.thread = Some((root_id.to_owned(), kept.map(|(posts, _)| posts)));
-        self.thread_read_at = self
-            .thread_list
-            .as_ref()
-            .and_then(|(summaries, ..)| summaries.iter().find(|thread| thread.id == root_id))
-            .filter(|thread| thread.unread_replies > 0)
-            .map(|thread| thread.last_viewed_at);
+        self.thread_looked_up = self.thread_list.is_some();
+        self.thread_read_at = self.unread_after(root_id);
         self.send(Command::OpenThread {
             root_id: root_id.to_owned(),
         });
         self.thread_model()
+    }
+
+    /// The open thread comes back on screen, after something else took its
+    /// place: its "New messages" line goes where it does when it opens.
+    pub fn reopen_thread(&mut self) -> Option<crate::right_pane::ThreadModel> {
+        let root_id = self.open_thread_root()?.to_owned();
+        self.thread_read_at = self.unread_after(&root_id);
+        self.thread_model()
+    }
+
+    /// When the user last read the thread under `root_id`, if it has
+    /// unread replies.
+    fn unread_after(&self, root_id: &str) -> Option<i64> {
+        let (threads, ..) = self.thread_list.as_ref()?;
+        threads
+            .iter()
+            .find(|thread| thread.id == root_id && thread.unread_replies > 0)
+            .map(|thread| thread.last_viewed_at)
+    }
+
+    /// Puts the open thread's "New messages" line above replies that came
+    /// while nobody saw it (`seen` is the thread the user sees), or that
+    /// were waiting when it opened before the list came. It stays there
+    /// once they are read. Whether it moved.
+    fn line_new_replies(&mut self, seen: Option<&str>) -> bool {
+        let Some(root_id) = self.open_thread_root() else {
+            return false;
+        };
+        let seen = seen == Some(root_id);
+        let unread_after = self.unread_after(root_id);
+        let waited = !std::mem::replace(&mut self.thread_looked_up, true);
+        if unread_after.is_none() || unread_after == self.thread_read_at || (seen && !waited) {
+            return false;
+        }
+        self.thread_read_at = unread_after;
+        true
     }
 
     /// Whether the user reads with collapsed reply threads.
@@ -5962,7 +5999,11 @@ impl Live {
                 failed,
             } if self.team.as_ref() == Some(team_id) => {
                 self.thread_list = Some((threads.clone(), roots.clone(), *more, *failed));
-                if let Some(seen) = self.seen_thread.take() {
+                let seen = self.seen_thread.take();
+                if self.line_new_replies(seen.as_deref()) {
+                    update.thread = self.thread_model();
+                }
+                if let Some(seen) = seen {
                     self.read_listed(&seen);
                 }
                 update.threads = Some(self.threads_model());
