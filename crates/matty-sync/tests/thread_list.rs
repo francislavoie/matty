@@ -89,6 +89,51 @@ async fn the_thread_list_loads_reads_and_unfollows() {
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
 }
 
+/// With this computer's clock behind the server's, a thread is still read
+/// up to its newest reply; the server would count it unread again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_thread_is_read_up_to_its_newest_reply_whatever_the_clock_says() {
+    let server = server().await;
+    let newest = 4_102_444_800_000_i64;
+    let root = json!({"id": "root1", "channel_id": "c1", "user_id": "ada", "root_id": "",
+                      "create_at": 100, "update_at": 100, "message": "Plan?"});
+    let thread = json!({"id": "root1", "reply_count": 2, "last_reply_at": newest,
+                        "last_viewed_at": 100, "participants": [], "post": root,
+                        "unread_replies": 1, "unread_mentions": 0});
+    Mock::given(method("GET"))
+        .and(path(format!("/api/v4/users/{ME}/teams/t1/threads")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "threads": [thread], "total": 1,
+        })))
+        .mount(&server)
+        .await;
+    let mut read = thread.clone();
+    read["unread_replies"] = json!(0);
+    Mock::given(method("PUT"))
+        .and(path(format!(
+            "/api/v4/users/{ME}/teams/t1/threads/root1/read/{newest}"
+        )))
+        .respond_with(ResponseTemplate::new(200).set_body_json(read))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (sync, changes) = connected(&server).await;
+    sync.send(Command::OpenThreadList {
+        team_id: "t1".into(),
+    });
+    next(
+        &changes,
+        |c| matches!(c, ChangeSet::ThreadList { threads, .. } if threads.len() == 1),
+    )
+    .await;
+    sync.send(Command::ReadThread {
+        team_id: "t1".into(),
+        root_id: "root1".into(),
+    });
+    // Let the server call land before the mock checks its count.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+}
+
 /// An unfollow the server refuses puts the thread back in the list.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refused_unfollow_is_undone() {

@@ -346,7 +346,13 @@ impl ThreadsView {
             .as_ref()
             .filter(|id| self.model.threads.iter().any(|row| row.id() == *id))
             .cloned();
-        self.select(keep, cx);
+        // New replies to the open thread are not read here: the list may be
+        // behind a channel or another window. The window knows, and hands
+        // over the thread it shows as read ([`Self::reading`]).
+        if keep.is_none() {
+            self.select(None, cx);
+        }
+        cx.notify();
         self.unfollow_quiet_by_themselves(cx);
     }
 
@@ -453,6 +459,19 @@ impl ThreadsView {
             cx.emit(ThreadsEvent::Open { root, unread });
         }
         cx.notify();
+    }
+
+    /// The open thread, whose new replies are read while the user sees
+    /// it; none once it was marked unread from inside (#1869).
+    pub fn reading(&self) -> Option<&SharedString> {
+        self.selected.as_ref().filter(|_| !self.left_unread)
+    }
+
+    /// Picks `root` as a click on its row does.
+    #[cfg(test)]
+    pub(crate) fn pick_for_tests(&mut self, root: &str, cx: &mut Context<Self>) {
+        self.left_unread = false;
+        self.select(Some(root.to_owned().into()), cx);
     }
 
     /// The open thread's root, for the window to open it in sync again

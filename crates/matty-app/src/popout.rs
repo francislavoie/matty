@@ -768,6 +768,8 @@ pub struct PopOutView {
     /// The user marked the channel unread here; it is not viewed again
     /// until the window closes (#146).
     kept_unread: bool,
+    /// The thread the user saw when this window last looked.
+    thread_seen: Option<SharedString>,
     /// The file whose public link this window asked for, to copy when it
     /// comes.
     asked_public_link: Option<SharedString>,
@@ -973,6 +975,7 @@ impl PopOutView {
             focus,
             opened: false,
             kept_unread: false,
+            thread_seen: None,
             asked_public_link: None,
             offline: false,
             _changes: None,
@@ -1288,6 +1291,9 @@ impl PopOutView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let seen = matches!(change, matty_sync::ChangeSet::ThreadList { .. })
+            .then(|| self.seen_thread(window, cx))
+            .flatten();
         let Some(live) = self.live.as_mut() else {
             return;
         };
@@ -1298,7 +1304,7 @@ impl PopOutView {
                 dialog.apply(change, here, sources, window, cx)
             });
         }
-        let update = live.apply(change);
+        let update = live.apply_seeing(change, seen.as_deref());
         crate::offline::take_back(change, &self.toasts, cx);
         self.apply_update(update, window, cx);
         self.slash_change(change, window, cx);
@@ -1623,6 +1629,7 @@ impl PopOutView {
         if self.host == Host::Split {
             return cx.emit(PaneEvent::CheckSeen);
         }
+        self.see_thread(window, cx);
         let (Target::Channel(id), Content::Channel(view)) = (&self.target, &self.content) else {
             return;
         };
@@ -1635,6 +1642,31 @@ impl PopOutView {
                 channel_id: id.to_string(),
                 prev_channel_id: String::new(),
             });
+        }
+    }
+
+    /// The thread the user sees in this window, whose new replies are read
+    /// as they come, as in the main window's right pane.
+    fn seen_thread(&self, window: &Window, cx: &App) -> Option<SharedString> {
+        let Content::Thread(pane) = &self.content else {
+            return None;
+        };
+        if !window.is_window_active() || self.kept_unread || self.any_dialog_open(cx) {
+            return None;
+        }
+        match pane.read(cx).content() {
+            Some(RightPaneContent::Thread(thread)) => Some(thread.root.id.clone()),
+            _ => None,
+        }
+    }
+
+    /// Reads the new replies of the thread the user sees.
+    fn see_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let seen = self.seen_thread(window, cx);
+        self.thread_seen.clone_from(&seen);
+        if let (Some(root), Some(live)) = (seen, &mut self.live) {
+            let update = live.see_thread(&root);
+            self.apply_update(update, window, cx);
         }
     }
 
@@ -2585,6 +2617,7 @@ impl PopOutView {
         // A listing's own threads open and close in its window.
         match event {
             RightPaneEvent::OpenThread(root) => {
+                self.kept_unread = false;
                 // Sync lets the listing go while its thread shows, as in
                 // the main window, so a refresh can't replace the thread.
                 if let Some(live) = self.live.as_mut() {
@@ -3069,6 +3102,9 @@ impl Render for PopOutView {
         // Split panes share the main window's frame.
         if self.host != Host::Split {
             crate::decoded_images::frame_drawn(window, cx);
+        }
+        if self.seen_thread(window, cx) != self.thread_seen {
+            cx.defer_in(window, |this, window, cx| this.see_thread(window, cx));
         }
         let theme = UiTheme::read(cx).clone();
         if self.host == Host::Split {

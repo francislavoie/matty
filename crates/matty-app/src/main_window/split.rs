@@ -625,6 +625,7 @@ impl MainWindow {
         root: SharedString,
         cx: &mut Context<Self>,
     ) {
+        self.thread_left_unread = None;
         let channel = pane
             .read(cx)
             .channel_view()

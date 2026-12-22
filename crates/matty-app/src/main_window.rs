@@ -325,6 +325,8 @@ mod switch_tests;
 mod taskbar;
 mod teams;
 mod terms;
+#[cfg(test)]
+mod thread_unread_tests;
 mod triage;
 #[cfg(target_os = "windows")]
 mod window_geometry;
@@ -618,6 +620,12 @@ pub struct MainWindow {
     /// Views the open channel a moment after a post arrives in it, if the
     /// user can see it then (#145).
     _view_task: Option<gpui_kit::Task<()>>,
+    /// The thread the user saw when the window last looked
+    /// ([`Self::seen_thread`]).
+    thread_seen: Option<SharedString>,
+    /// The right pane's thread, once marked unread from inside: it stays
+    /// unread until the user opens it again (#1869).
+    thread_left_unread: Option<SharedString>,
     /// Ends "Only notify me from here" when its hour is up (#1898).
     _notify_only_task: Option<gpui_kit::Task<()>>,
     /// Urgent posts whose notification repeats until read or
@@ -1943,6 +1951,8 @@ impl MainWindow {
             forget: None,
             _typing_task: None,
             _view_task: None,
+            thread_seen: None,
+            thread_left_unread: None,
             _notify_only_task: None,
             persistent: matty_notify::Persistent::default(),
             _persistent_task: None,
@@ -4509,10 +4519,13 @@ impl MainWindow {
                     .update(cx, |store, cx| store.update(cx, |s| s.nudges = nudges));
             }
         }
+        let seen = matches!(change, matty_sync::ChangeSet::ThreadList { .. })
+            .then(|| self.seen_thread(window, cx))
+            .flatten();
         let Some(live) = self.live.as_mut() else {
             return;
         };
-        let update = live.apply(change);
+        let update = live.apply_seeing(change, seen.as_deref());
         crate::offline::take_back(change, &self.toasts, cx);
         self.apply_update(update, window, cx);
         self.slash_change(change, window, cx);
@@ -6775,6 +6788,7 @@ impl MainWindow {
     /// Opens the thread under `post_id` in the right pane. Until sync lands
     /// only the preview fixtures have threads.
     fn open_thread(&mut self, post_id: gpui_kit::SharedString, cx: &mut Context<Self>) {
+        self.thread_left_unread = None;
         let Some(channel_id) = self.shown_channel(cx) else {
             return;
         };
@@ -7793,7 +7807,12 @@ impl MainWindow {
                     }
                 }
             }
-            RightPaneEvent::MarkUnread(post) => self.mark_unread(post, cx),
+            RightPaneEvent::MarkUnread(post) => {
+                if let Some(RightPaneContent::Thread(thread)) = pane.read(cx).content() {
+                    self.thread_left_unread = Some(thread.root.id.clone());
+                }
+                self.mark_unread(post, cx)
+            }
             RightPaneEvent::ReadThread(root) => {
                 if let Some(live) = &self.live {
                     live.read_thread(root);
@@ -10393,9 +10412,12 @@ impl MainWindow {
     /// A drawer or a dialog that blocks the window sits over the
     /// transcripts, so a post arriving now isn't read yet (#2164).
     fn transcript_covered(&self, cx: &gpui_kit::App) -> bool {
-        self.right_drawer_shown
-            || self.sidebar_drawer_shown
-            || self.settings_host.dialog.is_open()
+        self.right_drawer_shown || self.sidebar_drawer_shown || self.dialog_open(cx)
+    }
+
+    /// A dialog blocks the window.
+    fn dialog_open(&self, cx: &gpui_kit::App) -> bool {
+        self.settings_host.dialog.is_open()
             || self.interactive_dialog.read(cx).is_open()
             || self.recent_dialog.is_some()
             || self.any_dialog_open(cx)
@@ -10403,7 +10425,45 @@ impl MainWindow {
             || self.right_pane.read(cx).any_dialog_open(cx)
     }
 
+    /// The thread the user sees now, in Threads or in the right pane: the
+    /// window has focus and nothing covers the thread. Its new replies are
+    /// read as they come; any other thread's wait, as a channel's messages
+    /// do. One marked unread from inside stays unread while it is open
+    /// (#1869).
+    fn seen_thread(&self, window: &Window, cx: &gpui_kit::App) -> Option<SharedString> {
+        if !window.is_window_active() || self.sidebar_drawer_shown || self.dialog_open(cx) {
+            return None;
+        }
+        if self.threads_open {
+            let threads = self.threads.read(cx);
+            return threads
+                .reading()
+                .filter(|_| !threads.detail().read(cx).any_dialog_open(cx))
+                .cloned();
+        }
+        if !self.right_pane_open || self.drafts_open {
+            return None;
+        }
+        match self.right_pane.read(cx).content() {
+            Some(RightPaneContent::Thread(thread)) => Some(thread.root.id.clone()),
+            _ => None,
+        }
+        .filter(|root| self.thread_left_unread.as_ref() != Some(root))
+    }
+
+    /// Reads the new replies of the thread the user sees, when it came
+    /// into view with some.
+    fn see_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let seen = self.seen_thread(window, cx);
+        self.thread_seen.clone_from(&seen);
+        if let (Some(root), Some(live)) = (seen, &mut self.live) {
+            let update = live.see_thread(&root);
+            self.apply_update(update, window, cx);
+        }
+    }
+
     fn view_if_seen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.see_thread(window, cx);
         let Some(id) = self.selected_channel.clone() else {
             return;
         };
@@ -12722,6 +12782,11 @@ impl Render for MainWindow {
         if shown != self.shown_drafts {
             self.shown_drafts = shown;
             self.refresh_drafts(cx);
+        }
+        // A thread that came into view is read, however it did: picked,
+        // uncovered, or with the window's focus.
+        if self.seen_thread(window, cx) != self.thread_seen {
+            cx.defer_in(window, |this, window, cx| this.see_thread(window, cx));
         }
         let sidebar_width = px(layout.sidebar);
         let settings = self.settings.clone();

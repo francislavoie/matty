@@ -2791,7 +2791,10 @@ impl Engine {
                     dirty.thread_lists.insert(team_id);
                 }
                 Message::Command(Command::ReadThread { team_id, root_id }) => {
-                    let at = posts::now_ms();
+                    // The server counts what came after `at`: with this
+                    // computer's clock behind, the reply just read too.
+                    let at = posts::now_ms()
+                        .max(posts::thread_last_reply_at(&tx, &root_id)?.unwrap_or(0));
                     posts::mark_thread_read(&tx, &root_id, at, 0, 0)?;
                     dirty.thread_lists.insert(team_id.clone());
                     writes.push(Write::ReadThread {
