@@ -173,6 +173,7 @@ impl RecentDialog {
                             channel_id: recent.channel_id.clone(),
                             post_id: recent.post_id.clone(),
                             root_id: recent.root_id.clone(),
+                            activation_token: None,
                         }));
                     }
                 }

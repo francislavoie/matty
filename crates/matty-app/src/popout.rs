@@ -542,7 +542,7 @@ pub fn show_notified(clicked: &matty_notify::Clicked, cx: &mut App) -> bool {
     cx.activate(true);
     handle
         .update(cx, |view, window, cx| {
-            window.activate_window();
+            window.activate_window_with_token(clicked.activation_token.clone());
             view.jump_to(post, cx);
         })
         .is_ok()

@@ -743,7 +743,7 @@ the database.
   `SetCurrentProcessExplicitAppUserModelID`; taskbar overlay badge.
 - Acceptance evidence for notifications is a real click-through on a signed
   build on each platform, not a unit test.
-- Linux: freedesktop notifications over D-Bus (`notify-rust`); badge via the
+- Linux: freedesktop notifications over D-Bus (`zbus`); badge via the
   Unity launcher API where supported, otherwise tray only.
 - Deep links: Matty registers `matty://` for its own links and handles
   `mattermost://` as needed for the SSO hand-off (section 6.6, spike S3).

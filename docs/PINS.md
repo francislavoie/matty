@@ -81,7 +81,10 @@ move, so a sidebar row's text no longer stays highlighted after its
 background has gone (zed-industries/gpui#838; the fix waits for a pull
 request slot upstream). The seventeenth keeps a drag Matty doesn't take,
 such as text, going on Wayland until it leaves the window; it goes once
-upstream does the same. Cargo points all 19 GPUI packages at the
+upstream does the same. The eighteenth raises a window with an activation
+token another program handed over, such as a notification service's:
+Wayland compositors keep a window that asks without one in the background.
+Cargo points all 19 GPUI packages at the
 same workspace because sibling crates use path dependencies. Mixing sources
 would give the same GPUI types separate identities. gpuicn builds against
 upstream GPUI independently.

@@ -98,6 +98,7 @@ impl Notifier for Browser {
             channel_id: notification.channel_id.clone(),
             post_id: notification.post_id.clone(),
             root_id: notification.root_id.clone(),
+            activation_token: None,
         };
         let clicked = self.clicked.clone();
         let this = shown.clone();

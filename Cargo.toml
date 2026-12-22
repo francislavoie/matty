@@ -60,7 +60,6 @@ regex = "1"
 # Decodes message images scaled down, with the formats GPUI already builds.
 image = { version = "0.25", default-features = false }
 async-channel = "2"
-async-executor = "1.14"
 futures-lite = "2.6"
 getrandom = "0.3"
 # Raises the open file limit at launch (#206), without unsafe code.
@@ -72,7 +71,6 @@ markdown = "1"
 insta = "1"
 keyring = "4.2"
 zbus = { version = "5.19", default-features = false, features = ["async-io"] }
-notify-rust = { version = "4.18", default-features = false, features = ["z"] }
 block2 = "0.6"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSDockTile", "NSResponder", "NSSound"] }

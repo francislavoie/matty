@@ -905,6 +905,7 @@ impl MainWindow {
             channel_id: channel.into(),
             post_id: post.into(),
             root_id: String::new(),
+            activation_token: None,
         };
         self.open_notification(clicked, window, cx);
     }

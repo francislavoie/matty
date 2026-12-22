@@ -5587,7 +5587,7 @@ impl MainWindow {
             return;
         }
         cx.activate(true);
-        window.activate_window();
+        window.activate_window_with_token(clicked.activation_token.clone());
         // Not about a message: "Session expired" only brings Matty forward.
         if clicked.channel_id.is_empty() {
             return;

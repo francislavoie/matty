@@ -1,0 +1,55 @@
+diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
+index 5d4ec74cd291efefece11847caf0846f73de0059..9591e827b8a01d8c5b1b869c138ea28495bfac3d 100644
+--- a/crates/gpui/src/platform.rs
++++ b/crates/gpui/src/platform.rs
+@@ -1334,6 +1334,10 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
+         answers: &[PromptButton],
+     ) -> Option<oneshot::Receiver<usize>>;
+     fn activate(&self);
++    /// Activates the window with a token another program handed over for it.
++    fn activate_with_token(&self, _activation_token: String) {
++        self.activate();
++    }
+     /// Requests that the operating system draw attention to this window.
+     fn request_attention(&self) {}
+     fn is_active(&self) -> bool;
+diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
+index 53257d14abb6223c94c1593d727e619080735460..c2ddab2e99f166c604a7dc5a46706db21747ec14 100644
+--- a/crates/gpui/src/window.rs
++++ b/crates/gpui/src/window.rs
+@@ -8240,6 +8240,17 @@ impl Window {
+         self.platform_window.activate();
+     }
+ 
++    /// Like [`Self::activate_window`], with the activation token another program handed over for
++    /// it, such as the `ActivationToken` a notification service sends before a click. Wayland
++    /// compositors refuse the focus to a window in the background that asks without one.
++    /// Platforms that have no such tokens ignore it.
++    pub fn activate_window_with_token(&self, activation_token: Option<String>) {
++        match activation_token {
++            Some(token) => self.platform_window.activate_with_token(token),
++            None => self.platform_window.activate(),
++        }
++    }
++
+     /// Requests that the operating system draw attention to this window.
+     pub fn request_attention(&self) {
+         self.platform_window.request_attention();
+diff --git a/crates/gpui_platform_linux/src/linux/wayland/window.rs b/crates/gpui_platform_linux/src/linux/wayland/window.rs
+index d3df641e19c1717b94cf0fd83d1de8899c7b6546..ce96817e8947b436af5e761fcadf38cc1dd8f25f 100644
+--- a/crates/gpui_platform_linux/src/linux/wayland/window.rs
++++ b/crates/gpui_platform_linux/src/linux/wayland/window.rs
+@@ -1930,6 +1930,13 @@ impl PlatformWindow for WaylandWindow {
+         }
+     }
+ 
++    fn activate_with_token(&self, activation_token: String) {
++        let state = self.borrow();
++        if let Some(activation) = &state.globals.activation {
++            activation.activate(activation_token, &state.surface);
++        }
++    }
++
+     fn request_attention(&self) {}
+ 
+     fn is_active(&self) -> bool {

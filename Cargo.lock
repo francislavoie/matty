@@ -4901,12 +4901,10 @@ name = "matty-notify"
 version = "1.1.0"
 dependencies = [
  "async-channel",
- "async-executor",
  "async-io",
  "block2 0.6.2",
  "dirs 6.0.0",
  "futures-lite",
- "notify-rust",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",

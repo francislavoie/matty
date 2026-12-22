@@ -399,6 +399,7 @@ fn a_notification_jump_lands_in_its_channel_not_the_one_on_screen(
                 channel_id: "general".into(),
                 post_id: "general-1".into(),
                 root_id: String::new(),
+                activation_token: None,
             },
             window,
             cx,

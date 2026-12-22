@@ -21,6 +21,8 @@ Fixed, Removed.
 - A click on the button for unread mentions no longer also opens the picture or file under it.
 - A message no longer keeps its hover buttons and highlight after the pointer leaves the window, and a sidebar row's text no longer stays highlighted after its background has gone.
 - On Linux with Wayland, dragging text from one app to another across Matty's window no longer cancels the drag on Sway and other wlroots desktops.
+- On Linux, clicking a notification opens its message every time. With some notification services, Noctalia among them, most clicks did nothing.
+- On Wayland, clicking a notification brings Matty's window forward, where the notification service allows it. It opened the message but stayed behind the other windows.
 
 ## [1.1.0] - 2026-12-22
 

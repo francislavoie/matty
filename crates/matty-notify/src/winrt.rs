@@ -45,6 +45,7 @@ impl Notifier for Toasts {
             channel_id: notification.channel_id.clone(),
             post_id: notification.post_id.clone(),
             root_id: notification.root_id.clone(),
+            activation_token: None,
         };
         let title = notification.title.clone();
         let body = notification.body.clone();

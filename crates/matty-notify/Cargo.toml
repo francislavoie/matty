@@ -23,10 +23,8 @@ objc2-foundation.workspace = true
 objc2-user-notifications.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-async-executor.workspace = true
 dirs.workspace = true
 futures-lite.workspace = true
-notify-rust.workspace = true
 zbus.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]

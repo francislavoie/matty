@@ -1879,6 +1879,7 @@ impl MainWindow {
                                 } else {
                                     nudge.thread.clone()
                                 },
+                                activation_token: None,
                             };
                             buttons.child(
                                 Button::new(SharedString::from(format!(
