@@ -58,8 +58,16 @@ endpoints! {
     upload_file(upload: Upload, progress: Progress) -> Uploaded
         = upload_to("files", upload, progress);
 
-    /// `GET files/{file_id}`: the file itself.
-    file(file_id: &str, etag: Option<&str>) -> Fetched = get_bytes("files/{file_id}", etag);
+    /// `GET files/{file_id}`: the file itself, in memory, up to
+    /// [`crate::client::MAX_FETCHED_FILE`] bytes whatever size the server
+    /// sends or says.
+    file(file_id: &str, etag: Option<&str>) -> Fetched
+        = get_bytes_capped("files/{file_id}", &[], etag, crate::client::MAX_FETCHED_FILE);
+
+    /// `GET files/{file_id}` in memory whatever its size, for the browser,
+    /// which saves files from memory: nothing the user asks to save is
+    /// refused for being large.
+    whole_file(file_id: &str) -> Fetched = get_bytes("files/{file_id}", None);
 
     /// `GET files/{file_id}/thumbnail`: a small JPEG of an image.
     file_thumbnail(file_id: &str, etag: Option<&str>) -> Fetched

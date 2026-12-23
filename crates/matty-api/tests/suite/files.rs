@@ -403,3 +403,18 @@ async fn a_download_stops_when_the_file_cannot_be_written() {
         .unwrap_err();
     assert_eq!(error, ApiError::Io("disk full".into()));
 }
+
+/// A fetch into memory stops at its cap, whatever the server said: a
+/// body longer than it reports, or no length at all.
+#[tokio::test]
+async fn a_capped_fetch_stops_past_its_cap() {
+    let server = MockServer::start().await;
+    on(&server, "GET", "/api/v4/files/big")
+        .answer(ResponseTemplate::new(200).set_body_bytes(vec![7u8; 4096]))
+        .await;
+    let client = Client::new(server.uri()).unwrap().with_token("t");
+    let capped = client.get_bytes_capped("files/big", &[], None, 1024).await;
+    assert!(matches!(capped, Err(ApiError::Decode(_))), "{capped:?}");
+    let whole = client.get_bytes_capped("files/big", &[], None, 4096).await;
+    assert!(matches!(whole, Ok(Fetched::Fresh { bytes, .. }) if bytes.len() == 4096));
+}

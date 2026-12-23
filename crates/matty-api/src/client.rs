@@ -249,6 +249,10 @@ pub enum Fetched {
 /// The largest outside image [`Client::outside_image`] takes, in bytes.
 pub const MAX_OUTSIDE_IMAGE: u64 = 20 * 1024 * 1024;
 
+/// The most a file fetched into memory ([`Client::file`]) may be, whatever
+/// size the server reports for it.
+pub const MAX_FETCHED_FILE: u64 = 256 * 1024 * 1024;
+
 /// A Mattermost REST v4 client for one server and, optionally, one session.
 #[derive(Clone)]
 pub struct Client {
@@ -594,6 +598,19 @@ impl Client {
         query: &[(&str, String)],
         etag: Option<&str>,
     ) -> Result<Fetched> {
+        self.get_bytes_capped(path, query, etag, u64::MAX).await
+    }
+
+    /// [`Client::get_bytes_query`] that gives up past `max` bytes: read in
+    /// chunks, so a server that sends more than it said (or a gzip body
+    /// that inflates) can't fill memory.
+    pub async fn get_bytes_capped(
+        &self,
+        path: &str,
+        query: &[(&str, String)],
+        etag: Option<&str>,
+        max: u64,
+    ) -> Result<Fetched> {
         crate::rt::assert_off_ui_thread("fetching image or file bytes");
         let headers: Vec<(header::HeaderName, String)> = etag
             .map(|etag| (header::IF_NONE_MATCH, etag.to_string()))
@@ -607,9 +624,9 @@ impl Client {
         }
         let etag = text(response.headers(), "etag");
         let content_type = text(response.headers(), "content-type");
-        let bytes = response.bytes().await.map_err(ApiError::from_transport)?;
+        let bytes = read_capped(response, max, "response too large").await?;
         Ok(Fetched::Fresh {
-            bytes: bytes.to_vec(),
+            bytes,
             etag,
             content_type,
         })
@@ -658,36 +675,7 @@ impl Client {
                 content_type.unwrap_or_default()
             )));
         }
-        if response
-            .content_length()
-            .is_some_and(|length| length > MAX_OUTSIDE_IMAGE)
-        {
-            return Err(ApiError::Decode("image too large".into()));
-        }
-        // Read in chunks and stop at the cap: a gzip answer has no length
-        // to check first, and a few kilobytes of it can inflate to
-        // gigabytes, from any host a message links to.
-        #[cfg(not(target_family = "wasm"))]
-        let bytes = {
-            let mut response = response;
-            let mut bytes = Vec::new();
-            while let Some(chunk) = response.chunk().await.map_err(ApiError::from_transport)? {
-                if (bytes.len() + chunk.len()) as u64 > MAX_OUTSIDE_IMAGE {
-                    return Err(ApiError::Decode("image too large".into()));
-                }
-                bytes.extend_from_slice(&chunk);
-            }
-            bytes
-        };
-        #[cfg(target_family = "wasm")]
-        let bytes = response
-            .bytes()
-            .await
-            .map_err(ApiError::from_transport)?
-            .to_vec();
-        if bytes.len() as u64 > MAX_OUTSIDE_IMAGE {
-            return Err(ApiError::Decode("image too large".into()));
-        }
+        let bytes = read_capped(response, MAX_OUTSIDE_IMAGE, "image too large").await?;
         Ok(Fetched::Fresh {
             bytes,
             etag: None,
@@ -839,6 +827,38 @@ impl Client {
 }
 
 /// A header's value, when it is there and is text.
+/// The body of `response`, refused past `max` bytes: by its length first,
+/// then in chunks as it arrives, since a gzip answer has no length to check
+/// and a few kilobytes of it can inflate to gigabytes.
+async fn read_capped(response: reqwest::Response, max: u64, refusal: &str) -> Result<Vec<u8>> {
+    let too_large = || ApiError::Decode(refusal.to_owned());
+    if response.content_length().is_some_and(|length| length > max) {
+        return Err(too_large());
+    }
+    #[cfg(not(target_family = "wasm"))]
+    let bytes = {
+        let mut response = response;
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(ApiError::from_transport)? {
+            if (bytes.len() + chunk.len()) as u64 > max {
+                return Err(too_large());
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        bytes
+    };
+    #[cfg(target_family = "wasm")]
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(ApiError::from_transport)?
+        .to_vec();
+    if bytes.len() as u64 > max {
+        return Err(too_large());
+    }
+    Ok(bytes)
+}
+
 fn text(headers: &header::HeaderMap, name: &str) -> Option<String> {
     headers.get(name)?.to_str().ok().map(str::to_owned)
 }
