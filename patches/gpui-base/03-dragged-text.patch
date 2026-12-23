@@ -1,0 +1,1729 @@
+diff --git a/src/input/base/element.rs b/src/input/base/element.rs
+index 9c920a9b4a2ee6fb3250bd7d05fa4cd1b2207bef..c3ed7ceefca2316f19305049135dd62e88d755be 100644
+--- a/src/input/base/element.rs
++++ b/src/input/base/element.rs
+@@ -1451,6 +1451,13 @@ impl<M: InputModeKind, R: EditorLineNumberRenderer> TextElement<M, R> {
+             let state = self.state.clone();
+ 
+             move |event: &MouseMoveEvent, phase, window, cx| {
++                // The drag was cancelled, or went on in another window.
++                if phase.capture()
++                    && state.read(cx).drop_hover.is_some()
++                    && !cx.is_dragging::<gpui::DraggedText>()
++                {
++                    state.update(cx, |state, cx| state.set_drop_hover(None, cx));
++                }
+                 if event.pressed_button == Some(MouseButton::Left) {
+                     state.update(cx, |state, cx| {
+                         state.on_drag_move(event, window, cx);
+@@ -1460,6 +1467,17 @@ impl<M: InputModeKind, R: EditorLineNumberRenderer> TextElement<M, R> {
+                 }
+             }
+         });
++        window.on_mouse_event({
++            let state = self.state.clone();
++            move |event: &gpui::FileDropEvent, phase, _, cx| {
++                if phase.capture()
++                    && matches!(event, gpui::FileDropEvent::Exited)
++                    && state.read(cx).drop_hover.is_some()
++                {
++                    state.update(cx, |state, cx| state.set_drop_hover(None, cx));
++                }
++            }
++        });
+         window.on_mouse_event({
+             let state = self.state.clone();
+             move |_: &gpui::MouseExitEvent, phase, _, cx| {
+@@ -1471,8 +1489,14 @@ impl<M: InputModeKind, R: EditorLineNumberRenderer> TextElement<M, R> {
+ 
+         window.on_mouse_event({
+             let state = self.state.clone();
+-            move |_: &MouseUpEvent, phase, _, cx| {
++            move |event: &MouseUpEvent, phase, _, cx| {
+                 if !phase.bubble() {
++                    if event.button == MouseButton::Left {
++                        state.update(cx, |state, cx| {
++                            state.release_pressed_selection(cx);
++                            state.set_drop_hover(None, cx);
++                        });
++                    }
+                     return;
+                 }
+ 
+@@ -5359,7 +5383,16 @@ impl<M: InputModeKind, R: EditorLineNumberRenderer> Element for TextElement<M, R
+             }
+ 
+             // Paint blinking cursors (shared blink state for all carets)
+-            if focused && show_cursor {
++            let drop_caret = cx
++                .is_dragging::<gpui::DraggedText>()
++                .then(|| self.state.read(cx).drop_caret_bounds())
++                .flatten();
++            if let Some(caret) = drop_caret {
++                window.paint_quad(fill(
++                    snap_caret_to_device_pixels(caret, window.scale_factor()),
++                    editor_style.caret,
++                ));
++            } else if focused && show_cursor {
+                 for cursor_info in prepaint.cursor_infos_with_scroll() {
+                     window.paint_quad(fill(
+                         snap_caret_to_device_pixels(cursor_info.bounds, window.scale_factor()),
+diff --git a/src/input/base/state.rs b/src/input/base/state.rs
+index 72a1bc69fffebcdabfd98224cbaeb46e80c8a7cd..30779192e99d558c9f0ac91edacb2581e7410860 100644
+--- a/src/input/base/state.rs
++++ b/src/input/base/state.rs
+@@ -541,6 +541,11 @@ pub struct InputBaseState<M: InputModeKind> {
+     /// The current edit batch, copied into an event when a change is emitted.
+     pub(super) last_input_edits: Vec<(InputEdit, Rope)>,
+     pub(super) selecting: bool,
++    /// A press on the selected text, until it moves or is released.
++    pub(super) pressed_selection: Option<super::text_drag::PressedSelection>,
++    /// Set while dragged text is over the input.
++    pub(super) drop_hover: Option<super::text_drag::DropHover>,
++    pub(super) drop_handler: Option<super::text_drag::DropHandler>,
+     /// Anchor point of an in-progress columnar (block) selection.
+     pub(super) column_select_start: Option<ColumnarPoint>,
+     /// The selection a long press made, with its handles and edit menu.
+@@ -1121,6 +1126,9 @@ impl<M: InputModeKind> InputBaseState<M> {
+             ime_original_text: None,
+             input_bounds: Bounds::default(),
+             selecting: false,
++            pressed_selection: None,
++            drop_hover: None,
++            drop_handler: None,
+             touch_selection: Default::default(),
+             disabled: false,
+             readonly: false,
+@@ -1413,6 +1421,16 @@ impl<M: InputModeKind> InputBaseState<M> {
+     pub(super) fn line_and_position_for_offset(
+         &self,
+         offset: usize,
++    ) -> (usize, usize, Option<Point<Pixels>>) {
++        self.line_and_position_for_caret(offset, false)
++    }
++
++    /// Like [`Self::line_and_position_for_offset`], at the end of the row
++    /// before a soft wrap with `line_end_affinity`.
++    pub(super) fn line_and_position_for_caret(
++        &self,
++        offset: usize,
++        line_end_affinity: bool,
+     ) -> (usize, usize, Option<Point<Pixels>>) {
+         let Some(last_layout) = &self.last_layout else {
+             return (0, 0, None);
+@@ -1429,7 +1447,7 @@ impl<M: InputModeKind> InputBaseState<M> {
+                 let prev_lines_offset = last_layout.visible_line_byte_offsets[vi];
+                 let local_offset = offset.saturating_sub(prev_lines_offset).min(line.len());
+                 let pos = line
+-                    .position_for_index(local_offset, last_layout, false)
++                    .position_for_index(local_offset, last_layout, line_end_affinity)
+                     .unwrap_or_else(|| point(px(0.), px(0.)));
+                 let sub_line_index = (pos.y / line_height) as usize;
+                 let adjusted_pos = point(pos.x + last_layout.text_origin_x, pos.y + y_offset);
+@@ -3085,6 +3103,13 @@ impl<M: InputModeKind> InputBaseState<M> {
+             return;
+         }
+ 
++        // A press on the selected text may be the start of a drag of it, so
++        // the caret only goes there once the button is released.
++        if self.press_selection(event, offset, line_end_affinity, cx) {
++            self.selecting = false;
++            return;
++        }
++
+         // Triple click to select line
+         if event.button == MouseButton::Left && event.click_count >= 3 {
+             self.select_line(offset, window, cx);
+@@ -3786,7 +3811,7 @@ impl<M: InputModeKind> InputBaseState<M> {
+     /// selection when the counts match on a multi-line one. A clipboard
+     /// without text (an image, say) is left alone rather than replacing the
+     /// selection with nothing.
+-    fn insert_clipboard(
++    pub(super) fn insert_clipboard(
+         &mut self,
+         clipboard: ClipboardItem,
+         window: &mut Window,
+@@ -4986,6 +5011,7 @@ impl<M: InputModeKind> InputBaseState<M> {
+     }
+ 
+     pub(super) fn cancel_mouse_gesture(&mut self, cx: &mut Context<Self>) {
++        self.pressed_selection = None;
+         let was_dragging = self.selecting || self.column_select_start.is_some();
+         self.selecting = false;
+         self.column_select_start = None;
+@@ -5005,6 +5031,9 @@ impl<M: InputModeKind> InputBaseState<M> {
+             self.cancel_mouse_gesture(cx);
+             return;
+         }
++        if self.drag_pressed_selection(event.position, window, cx) {
++            return;
++        }
+         if self.text.len() == 0 {
+             return;
+         }
+@@ -6512,6 +6541,15 @@ impl<M: InputModeKind> InputBaseState<M> {
+                 window.listener_for(&entity, InputBaseState::on_mouse_up),
+             )
+             .on_mouse_move(window.listener_for(&entity, InputBaseState::on_mouse_move))
++            .when(self.is_editable(), |this| {
++                this.on_drag_move(window.listener_for(&entity, InputBaseState::on_text_drag_move))
++                    .on_drop({
++                        let entity = entity.clone();
++                        move |text: &gpui::DraggedText, window, cx| {
++                            super::text_drag::drop_text(&entity, text, window, cx)
++                        }
++                    })
++            })
+             .on_scroll(window.listener_for(&entity, InputBaseState::on_scroll_wheel))
+             .when(self.is_multi_line() && !self.disabled, |this| {
+                 this.on_modifiers_changed(cx.listener(Self::on_modifiers_changed))
+diff --git b/src/input/base/text_drag.rs b/src/input/base/text_drag.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..288b01a491dfb49c22716526772a65eeb6ed0e63
+--- /dev/null
++++ b/src/input/base/text_drag.rs
+@@ -0,0 +1,644 @@
++//! Text dragged out of an input's selection and dropped into an input.
++
++use std::{ops::Range, rc::Rc};
++
++use gpui::{
++    App, Bounds, ClipboardItem, Context, CursorStyle, DragMoveEvent, DraggedText, Entity,
++    EntityInputHandler as _, Modifiers, MouseButton, MouseDownEvent, Pixels, Point, Window, point,
++    size,
++};
++
++use super::{InputBaseState, InputModeKind, blink_cursor::CURSOR_WIDTH, undo_manager::EditIntent};
++
++/// A press on the selected text. It becomes a drag of that text once the
++/// pointer moves; released before, it places the caret as any click does.
++#[derive(Clone, Copy, Debug)]
++pub(super) struct PressedSelection {
++    position: Point<Pixels>,
++    offset: usize,
++    line_end_affinity: bool,
++}
++
++/// Text being dragged over the input.
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub(super) struct DropHover {
++    /// Where a drop puts the text: the offset, and whether that is the end of
++    /// a soft-wrapped row. `None` where a drop does nothing.
++    caret: Option<(usize, bool)>,
++}
++
++pub(super) type DropHandler = Rc<dyn Fn(&ClipboardItem, &mut Window, &mut App) -> bool>;
++
++/// Whether dragging text within an input leaves the original in place.
++fn copies(modifiers: Modifiers) -> bool {
++    if cfg!(target_os = "macos") {
++        modifiers.alt
++    } else {
++        modifiers.control
++    }
++}
++
++impl<M: InputModeKind> InputBaseState<M> {
++    /// Sees text dropped on the input before it goes in, with the caret
++    /// already where it was dropped. Return `true` to claim it, as an
++    /// application that handles a paste itself does. Text dragged within this
++    /// input is moved without asking.
++    pub fn set_drop_handler(
++        &mut self,
++        handler: impl Fn(&ClipboardItem, &mut Window, &mut App) -> bool + 'static,
++    ) {
++        self.drop_handler = Some(Rc::new(handler));
++    }
++
++    /// Holds a plain press on the selected text back. Returns whether it did.
++    pub(super) fn press_selection(
++        &mut self,
++        event: &MouseDownEvent,
++        offset: usize,
++        line_end_affinity: bool,
++        cx: &App,
++    ) -> bool {
++        let holds = event.button == MouseButton::Left
++            && event.click_count == 1
++            && !event.modifiers.modified()
++            && !crate::GlobalState::is_touch_press(cx)
++            && !self.is_code_editor()
++            && self.is_editable()
++            && self.is_copyable()
++            && self.selections.is_single()
++            && self.selects_at(event.position, offset);
++        if holds {
++            self.pressed_selection = Some(PressedSelection {
++                position: event.position,
++                offset,
++                line_end_affinity,
++            });
++        }
++        holds
++    }
++
++    /// Whether a selected character is under `position`, which resolves to
++    /// `offset`.
++    fn selects_at(&self, position: Point<Pixels>, offset: usize) -> bool {
++        let selection = self.selected_range();
++        [
++            self.previous_boundary(offset)..offset,
++            offset..self.next_boundary(offset),
++        ]
++        .into_iter()
++        .any(|character| {
++            selection.start <= character.start
++                && character.end <= selection.end
++                && self
++                    .character_bounds(&character)
++                    .is_some_and(|bounds| bounds.contains(&position))
++        })
++    }
++
++    /// Where the selected text that is in view was last painted.
++    fn painted_selection(&self) -> Vec<Bounds<Pixels>> {
++        let (Some(layout), Some(bounds)) = (self.last_layout.as_ref(), self.last_bounds) else {
++            return Vec::new();
++        };
++        let selection = self.selected_range();
++        let visible = &layout.visible_range_offset;
++        let (_, _, start) =
++            self.line_and_position_for_caret(selection.start.max(visible.start), false);
++        let (_, _, end) = self.line_and_position_for_caret(selection.end.min(visible.end), true);
++        let (Some(start), Some(end)) = (start, end) else {
++            return Vec::new();
++        };
++        crate::text_drag::selected_rows(
++            bounds.origin + start,
++            bounds.origin + end,
++            self.input_bounds,
++            layout.line_height,
++        )
++    }
++
++    /// Where one character is. `None` for a line break.
++    fn character_bounds(&self, character: &Range<usize>) -> Option<Bounds<Pixels>> {
++        let line_height = self.last_layout.as_ref()?.line_height;
++        let origin = self.last_bounds?.origin;
++        let (_, _, start) = self.line_and_position_for_caret(character.start, false);
++        let (_, _, end) = self.line_and_position_for_caret(character.end, true);
++        let (start, end) = (start?, end?);
++        (start.y == end.y).then(|| {
++            Bounds::new(
++                origin + point(start.x.min(end.x), start.y),
++                size((end.x - start.x).abs(), line_height),
++            )
++        })
++    }
++
++    /// Drags the selected text once a press on it has moved to `position`.
++    /// Returns whether the move belongs to such a press.
++    pub(super) fn drag_pressed_selection(
++        &mut self,
++        position: Point<Pixels>,
++        window: &mut Window,
++        cx: &mut Context<Self>,
++    ) -> bool {
++        let Some(pressed) = self.pressed_selection else {
++            return false;
++        };
++        if crate::text_drag::is_past_threshold(pressed.position, position) {
++            self.pressed_selection = None;
++            let text = self.selected_text().to_string();
++            let dragged = crate::text_drag::Dragged {
++                text: &text,
++                source: cx.entity_id(),
++                selected: &self.painted_selection(),
++                grabbed_at: pressed.position,
++            };
++            dragged.start(window, cx);
++        }
++        true
++    }
++
++    /// The press on the selection never moved: it was a click.
++    pub(super) fn release_pressed_selection(&mut self, cx: &mut Context<Self>) {
++        if let Some(pressed) = self.pressed_selection.take() {
++            self.move_to_with_affinity(pressed.offset, None, pressed.line_end_affinity, cx);
++        }
++    }
++
++    /// Follows text dragged over the input with a caret where it would go.
++    pub(super) fn on_text_drag_move(
++        &mut self,
++        event: &DragMoveEvent<DraggedText>,
++        window: &mut Window,
++        cx: &mut Context<Self>,
++    ) {
++        let source = event.drag(cx).source();
++        let is_own = source == Some(cx.entity_id());
++        let copies = !is_own || copies(event.event.modifiers);
++        let hover = event.hovered.then(|| {
++            let (offset, line_end_affinity) = self.index_for_mouse_position(event.event.position);
++            let caret = (!is_own || self.moves_selection_to(offset, copies))
++                .then_some((offset, line_end_affinity));
++            DropHover { caret }
++        });
++        // Another application's drag has the cursor its platform gives it.
++        if source.is_some() && (hover.is_some() || self.drop_hover.is_some()) {
++            let style = if hover.is_some() && copies {
++                CursorStyle::DragCopy
++            } else {
++                CursorStyle::Arrow
++            };
++            if cx.active_drag_cursor_style() != Some(style) {
++                cx.set_active_drag_cursor_style(style, window);
++            }
++        }
++        self.set_drop_hover(hover, cx);
++    }
++
++    pub(super) fn set_drop_hover(&mut self, hover: Option<DropHover>, cx: &mut Context<Self>) {
++        if self.drop_hover != hover {
++            self.drop_hover = hover;
++            cx.notify();
++        }
++    }
++
++    /// Whether dropping the input's own selection at `offset` changes
++    /// anything. Inside itself it doesn't, nor does a move to either end.
++    fn moves_selection_to(&self, offset: usize, copies: bool) -> bool {
++        let selection = self.selected_range();
++        if copies {
++            offset <= selection.start || offset >= selection.end
++        } else {
++            offset < selection.start || offset > selection.end
++        }
++    }
++
++    /// The caret that shows where the dragged text would go, in window
++    /// coordinates.
++    pub(super) fn drop_caret_bounds(&self) -> Option<Bounds<Pixels>> {
++        let (offset, line_end_affinity) = self.drop_hover?.caret?;
++        let line_height = self.last_layout.as_ref()?.line_height;
++        let (_, _, position) = self.line_and_position_for_caret(offset, line_end_affinity);
++        let mut origin = self.last_bounds?.origin + position?;
++        origin.x = origin.x.min(self.input_bounds.right() - CURSOR_WIDTH);
++        Some(Bounds::new(origin, size(CURSOR_WIDTH, line_height)))
++    }
++
++    /// Moves the selected text to `offset`, or copies it there, in one edit
++    /// so that one undo takes it back.
++    fn drop_own_selection(
++        &mut self,
++        offset: usize,
++        copies: bool,
++        window: &mut Window,
++        cx: &mut Context<Self>,
++    ) {
++        if !self.moves_selection_to(offset, copies) {
++            return;
++        }
++        let text = self.selected_text().to_string();
++        if copies {
++            self.move_to(offset, None, cx);
++            self.insert_clipboard(ClipboardItem::new_string(text), window, cx);
++            return;
++        }
++        let selection = self.selected_range();
++        let (span, replacement, caret) = if offset > selection.end {
++            let passed = self.text.slice(selection.end..offset).to_string();
++            (selection.start..offset, passed + &text, offset)
++        } else {
++            let caret = offset + text.len();
++            let passed = self.text.slice(offset..selection.start).to_string();
++            (offset..selection.end, text + &passed, caret)
++        };
++        let before = *self.active_selection();
++        let start = span.start;
++        let range = self.range_to_utf16(&span);
++        self.undo_manager.set_pending_intent(EditIntent::Atomic);
++        self.replace_text_in_range_silent(Some(range), &replacement, window, cx);
++        // Unless the input's own rules made something else of the text.
++        let end = start + replacement.len();
++        if end <= self.text.len() && self.text.slice(start..end) == replacement.as_str() {
++            self.set_cursor_to(caret);
++            self.update_preferred_column();
++            self.undo_manager
++                .record_selections(vec![before], vec![*self.active_selection()]);
++        }
++        self.scroll_to(self.cursor(), None, cx);
++        cx.notify();
++    }
++}
++
++/// Puts dropped text where the pointer is.
++pub(super) fn drop_text<M: InputModeKind>(
++    input: &Entity<InputBaseState<M>>,
++    dragged: &DraggedText,
++    window: &mut Window,
++    cx: &mut App,
++) {
++    let is_own = dragged.source() == Some(input.entity_id());
++    let modifiers = window.modifiers();
++    let position = window.mouse_position();
++    let handler = input.update(cx, |state, cx| {
++        state.set_drop_hover(None, cx);
++        if !state.is_editable() {
++            return None;
++        }
++        if state.is_composing() {
++            state.unmark_text(window, cx);
++        }
++        let (offset, line_end_affinity) = state.index_for_mouse_position(position);
++        state.focus(window, cx);
++        // The draft may have changed since the drag began.
++        if is_own && state.selected_text() == dragged.text().as_ref() {
++            state.drop_own_selection(offset, copies(modifiers), window, cx);
++            return None;
++        }
++        state.move_to_with_affinity(offset, None, line_end_affinity, cx);
++        Some(state.drop_handler.clone())
++    });
++    let Some(handler) = handler else {
++        return;
++    };
++    let item = ClipboardItem::new_string(dragged.text().to_string());
++    if handler.is_some_and(|handler| handler(&item, window, cx)) {
++        return;
++    }
++    input.update(cx, |state, cx| state.insert_clipboard(item, window, cx));
++}
++
++#[cfg(test)]
++mod tests {
++    use std::cell::RefCell;
++
++    use gpui::{
++        AppContext as _, FileDropEvent, IntoElement, MouseUpEvent, ParentElement as _, Render,
++        Styled as _, TestAppContext, VisualTestContext, div, px,
++    };
++
++    use super::*;
++    use crate::input::{Textarea, TextareaMode, TextareaState, Undo};
++
++    struct Page {
++        input: Entity<TextareaState>,
++        width: Pixels,
++    }
++
++    impl Render for Page {
++        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
++            div().size_full().child(
++                div()
++                    .w(self.width)
++                    .h(px(120.))
++                    .child(Textarea::new(&self.input)),
++            )
++        }
++    }
++
++    struct Harness<'a> {
++        input: Entity<TextareaState>,
++        cx: &'a mut VisualTestContext,
++    }
++
++    fn open<'a>(text: &'static str, width: f32, cx: &'a mut TestAppContext) -> Harness<'a> {
++        cx.update(crate::init);
++        let (page, cx) = cx.add_window_view(|window, cx| Page {
++            input: cx.new(|cx| {
++                let mut input = TextareaState::new(window, cx);
++                input.set_value(text, window, cx);
++                input
++            }),
++            width: px(width),
++        });
++        let input = page.read_with(cx, |page, _| page.input.clone());
++        let mut harness = Harness { input, cx };
++        harness.draw();
++        harness
++    }
++
++    impl Harness<'_> {
++        fn draw(&mut self) {
++            self.cx.run_until_parked();
++            self.cx.update(|window, cx| window.draw(cx).clear(cx));
++        }
++
++        fn update<R>(
++            &mut self,
++            f: impl FnOnce(
++                &mut InputBaseState<TextareaMode>,
++                &mut Window,
++                &mut Context<InputBaseState<TextareaMode>>,
++            ) -> R,
++        ) -> R {
++            let input = self.input.clone();
++            self.cx
++                .update(|window, cx| input.update(cx, |input, cx| f(input, window, cx)))
++        }
++
++        fn select(&mut self, range: Range<usize>) {
++            self.update(|input, window, cx| {
++                input.focus(window, cx);
++                input.set_selected_range(range, cx);
++            });
++            self.draw();
++        }
++
++        /// Just right of the boundary before the character at `offset`.
++        fn at(&mut self, offset: usize) -> Point<Pixels> {
++            self.input.read_with(self.cx, |input, _| {
++                let bounds = input.range_to_bounds(&(offset..offset)).unwrap();
++                bounds.center() + point(px(1.), px(0.))
++            })
++        }
++
++        fn press(&mut self, at: Point<Pixels>, click_count: usize, modifiers: Modifiers) {
++            self.cx.simulate_event(MouseDownEvent {
++                position: at,
++                modifiers,
++                button: MouseButton::Left,
++                click_count,
++                first_mouse: false,
++            });
++            self.draw();
++        }
++
++        fn drag_to(&mut self, at: Point<Pixels>, modifiers: Modifiers) {
++            self.cx
++                .simulate_mouse_move(at, MouseButton::Left, modifiers);
++            self.draw();
++        }
++
++        fn release(&mut self, at: Point<Pixels>, modifiers: Modifiers) {
++            self.cx.simulate_event(MouseUpEvent {
++                position: at,
++                modifiers,
++                button: MouseButton::Left,
++                click_count: 1,
++            });
++            self.draw();
++        }
++
++        /// Drags from the character at `from` to the one at `to`.
++        fn drag(&mut self, from: usize, to: usize, modifiers: Modifiers) {
++            let (from, to) = (self.at(from), self.at(to));
++            self.press(from, 1, Modifiers::default());
++            self.drag_to(to, modifiers);
++            self.release(to, modifiers);
++        }
++
++        fn text(&mut self) -> String {
++            self.input
++                .read_with(self.cx, |input, _| input.value().to_string())
++        }
++
++        fn selection(&mut self) -> Range<usize> {
++            self.input
++                .read_with(self.cx, |input, _| input.selected_range())
++        }
++
++        fn is_dragging(&mut self) -> bool {
++            self.cx.update(|_, cx| cx.has_active_drag())
++        }
++
++        fn caret(&mut self) -> Option<usize> {
++            self.input
++                .read_with(self.cx, |input, _| Some(input.drop_hover?.caret?.0))
++        }
++    }
++
++    #[gpui::test]
++    fn the_selection_is_taken_from_where_it_was_painted(cx: &mut TestAppContext) {
++        let mut input = open("one two three\nfour\nfive", 300., cx);
++        input.select(4..20);
++        let (first, second, last) = (input.at(4), input.at(14), input.at(20));
++        let selected = input.update(|input, _, _| input.painted_selection());
++        let holds = |at: Point<Pixels>| selected.iter().any(|bounds| bounds.contains(&at));
++        assert!(holds(first) && holds(second));
++        assert!(!holds(first - point(px(4.), px(0.))), "before it");
++        assert!(!holds(last), "after it, on the last line");
++        assert!(holds(last - point(px(4.), px(0.))));
++        assert_eq!(selected.len(), 3, "a place for each row");
++
++        input.select(2..2);
++        let selected = input.update(|input, _, _| input.painted_selection());
++        assert!(selected.iter().all(Bounds::is_empty), "nothing is selected");
++    }
++
++    fn copy_modifiers() -> Modifiers {
++        if cfg!(target_os = "macos") {
++            Modifiers::alt()
++        } else {
++            Modifiers::control()
++        }
++    }
++
++    #[gpui::test]
++    fn dragging_the_selection_moves_it_as_one_undo_step(cx: &mut TestAppContext) {
++        let mut input = open("one two three", 400., cx);
++        let plain = Modifiers::default();
++        input.select(0..4);
++        input.drag(1, 8, plain);
++        assert_eq!(input.text(), "two one three");
++        assert_eq!(input.selection(), 8..8, "after the moved text");
++        input.cx.dispatch_action(Undo);
++        assert_eq!(input.text(), "one two three");
++        assert_eq!(input.selection(), 0..4);
++
++        input.select(8..13);
++        input.drag(9, 0, plain);
++        assert_eq!(input.text(), "threeone two ");
++        assert_eq!(input.selection(), 5..5);
++        input.cx.dispatch_action(Undo);
++        assert_eq!(input.text(), "one two three");
++    }
++
++    #[gpui::test]
++    fn dragging_with_the_copy_key_leaves_the_original(cx: &mut TestAppContext) {
++        let mut input = open("one two", 400., cx);
++        input.select(0..4);
++        input.drag(1, 7, copy_modifiers());
++        assert_eq!(input.text(), "one twoone ");
++        input.cx.dispatch_action(Undo);
++        assert_eq!(input.text(), "one two");
++    }
++
++    #[gpui::test]
++    fn a_drop_inside_the_selection_does_nothing(cx: &mut TestAppContext) {
++        let mut input = open("one two three", 400., cx);
++        for modifiers in [Modifiers::default(), copy_modifiers()] {
++            input.select(0..8);
++            let (from, to) = (input.at(1), input.at(5));
++            input.press(from, 1, Modifiers::default());
++            input.drag_to(to, modifiers);
++            assert!(input.is_dragging());
++            assert_eq!(input.caret(), None);
++            input.release(to, modifiers);
++            assert_eq!(input.text(), "one two three");
++            assert_eq!(input.selection(), 0..8);
++        }
++    }
++
++    #[gpui::test]
++    fn a_click_on_the_selection_places_the_caret_on_release(cx: &mut TestAppContext) {
++        let mut input = open("one two three", 400., cx);
++        let plain = Modifiers::default();
++        input.select(0..8);
++        let at = input.at(5);
++        input.press(at, 1, plain);
++        assert_eq!(input.selection(), 0..8);
++        input.release(at, plain);
++        assert_eq!(input.selection(), 5..5);
++        input.press(at, 2, plain);
++        assert_eq!(input.selection(), 4..7, "then a double click still selects");
++        input.release(at, plain);
++    }
++
++    #[gpui::test]
++    fn other_presses_behave_as_before(cx: &mut TestAppContext) {
++        let mut input = open("one two three", 400., cx);
++        let plain = Modifiers::default();
++        let to = input.at(12);
++        for (from, click_count, modifiers) in
++            [(9, 1, plain), (1, 1, Modifiers::shift()), (1, 2, plain)]
++        {
++            input.select(0..8);
++            let from = input.at(from);
++            input.press(from, click_count, modifiers);
++            input.drag_to(to, modifiers);
++            assert!(
++                !input.is_dragging(),
++                "{click_count} clicks with {modifiers:?}"
++            );
++            input.release(to, modifiers);
++        }
++
++        for (disabled, readonly) in [(true, false), (false, true)] {
++            input.update(|input, _, cx| {
++                input.set_disabled(disabled, cx);
++                input.set_readonly(readonly, cx);
++            });
++            input.select(0..8);
++            let from = input.at(1);
++            input.press(from, 1, plain);
++            input.drag_to(to, plain);
++            assert!(!input.is_dragging());
++            input.release(to, plain);
++        }
++    }
++
++    #[gpui::test]
++    fn the_caret_follows_foreign_text_and_the_drop_is_one_step(cx: &mut TestAppContext) {
++        let mut input = open("one two", 400., cx);
++        let seen: Rc<RefCell<Vec<String>>> = Rc::default();
++        input.update({
++            let seen = seen.clone();
++            move |input, _, _| {
++                input.set_drop_handler(move |item, _, _| {
++                    let text = item.text().unwrap_or_default();
++                    seen.borrow_mut().push(text.clone());
++                    text == "claimed"
++                })
++            }
++        });
++        let (first, last) = (input.at(4), input.at(7));
++        let enter = |text: &str| FileDropEvent::TextEntered {
++            position: first,
++            text: DraggedText::new(text.to_string()),
++        };
++        input.cx.simulate_event(enter("and\nmore "));
++        input.draw();
++        assert_eq!(input.caret(), Some(4));
++        let caret = input.input.read_with(input.cx, |input, _| {
++            (
++                input.drop_caret_bounds().unwrap().origin,
++                input.range_to_bounds(&(4..4)).unwrap().origin,
++            )
++        });
++        assert_eq!(caret.0, caret.1);
++        input
++            .cx
++            .simulate_event(FileDropEvent::Pending { position: last });
++        assert_eq!(input.caret(), Some(7));
++        input.cx.simulate_event(FileDropEvent::Exited);
++        assert_eq!(input.caret(), None);
++
++        input.cx.simulate_event(enter("and\nmore "));
++        input
++            .cx
++            .simulate_event(FileDropEvent::Submit { position: first });
++        input.draw();
++        assert_eq!(input.caret(), None);
++        assert_eq!(input.text(), "one and\nmore two");
++        assert_eq!(input.selection(), 13..13);
++        assert!(input.cx.update(|window, cx| {
++            use gpui::Focusable as _;
++            input.input.read(cx).focus_handle(cx).is_focused(window)
++        }));
++        input.cx.dispatch_action(Undo);
++        assert_eq!(input.text(), "one two");
++
++        input.cx.simulate_event(enter("claimed"));
++        input
++            .cx
++            .simulate_event(FileDropEvent::Submit { position: first });
++        assert_eq!(input.text(), "one two");
++        assert_eq!(*seen.borrow(), ["and\nmore ", "claimed"]);
++    }
++
++    #[gpui::test]
++    fn a_wrapped_selection_drags_from_any_of_its_rows(cx: &mut TestAppContext) {
++        let mut input = open("alpha beta gamma delta epsilon zeta", 120., cx);
++        input.select(0..30);
++        let rows: Vec<_> = (0..30).map(|offset| input.at(offset)).collect();
++        assert!(rows.iter().any(|at| at.y > rows[0].y), "the text wraps");
++        for at in rows {
++            input.press(at, 1, Modifiers::default());
++            input.drag_to(at + point(px(9.), px(3.)), Modifiers::default());
++            assert!(input.is_dragging(), "from {at:?}");
++            input.cx.simulate_keystrokes("escape");
++            input.release(at, Modifiers::default());
++            assert_eq!(input.selection(), 0..30);
++        }
++        let below = input.at(32);
++        input.press(below, 1, Modifiers::default());
++        assert_eq!(input.selection(), 32..32);
++    }
++}
+diff --git a/src/input/mod.rs b/src/input/mod.rs
+index 4958ae5981f8c0205282466d6489cb320c3c7d47..e8a86996a1987e36f0ea9981f7a11be60e4fe494 100644
+--- a/src/input/mod.rs
++++ b/src/input/mod.rs
+@@ -88,6 +88,8 @@ mod state;
+ mod tab_stops;
+ mod textarea;
+ pub use scrollbar_presentation::{EditorScrollbarContext, EditorScrollbarRenderer};
++#[path = "base/text_drag.rs"]
++mod text_drag;
+ #[path = "base/touch.rs"]
+ mod touch;
+ #[path = "base/undo_manager.rs"]
+diff --git a/src/lib.rs b/src/lib.rs
+index c33bee16eb033b26294dfca82dd332e174113c2a..1cdb17eb65b21fb8204b2d9692d3f032ad757745 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -84,6 +84,7 @@ mod table;
+ mod tabs;
+ pub mod text;
+ mod text_boundary;
++mod text_drag;
+ mod text_selection;
+ mod theme;
+ pub mod theme_tokens;
+diff --git a/src/selectable_text.rs b/src/selectable_text.rs
+index 74a2791b2551af11a57b3bbb51244cabb55e7fb9..b1a06d246813221fdf19e22a8ced5a060471eac0 100644
+--- a/src/selectable_text.rs
++++ b/src/selectable_text.rs
+@@ -207,7 +207,9 @@ struct OwnedSelection {
+     _refresh: Subscription,
+ }
+ 
+-fn selection_quad_bounds(
++/// Where text selected from the caret `start` to the caret `end` is, within
++/// the `bounds` of all of it.
++pub(crate) fn selection_quad_bounds(
+     start: Point<Pixels>,
+     end: Point<Pixels>,
+     bounds: Bounds<Pixels>,
+diff --git a/src/text/inline.rs b/src/text/inline.rs
+index 1c279213bcdc151d947a20e2f7b85d4e2ff2b449..d2e9daadbe42ac87f051a7cfecd05b5083035f72 100644
+--- a/src/text/inline.rs
++++ b/src/text/inline.rs
+@@ -1736,14 +1736,24 @@ impl Element for Inline {
+                 .text_view_state()
+                 .map(|state| state.read(cx).text_view_style.selection())
+                 .unwrap_or_else(|| crate::Theme::global(cx).tokens.colors.selection);
++            let mut selected_bounds = Vec::new();
+             selection_paint::visit(
+                 &text_layout,
+                 window.text_style().text_align,
+                 selection.start.min(selection.end)..selection.start.max(selection.end),
+                 window.content_mask().bounds,
+                 &mut state.selection_rows,
+-                |rect| window.paint_quad(gpui::fill(rect, color)),
++                |rect| {
++                    selected_bounds.push(rect);
++                    window.paint_quad(gpui::fill(rect, color))
++                },
+             );
++            if let Some(text_view_state) = GlobalState::global(cx).text_view_state() {
++                text_view_state
++                    .read(cx)
++                    .selection_adapter
++                    .register_selected_bounds(selected_bounds);
++            }
+             if let Some((start, end)) = Self::selection_edges(&selection, &text_layout)
+                 && let Some(text_view_state) = GlobalState::global(cx).text_view_state()
+             {
+@@ -1936,7 +1946,9 @@ impl Element for Inline {
+             });
+         }
+ 
+-        if !is_selection {
++        // Also while there is a selection: a click on a selected link clears it
++        // on release, before this looks for one.
++        if !self.links.is_empty() {
+             // click to open link
+             window.on_mouse_event({
+                 let links = self.links.clone();
+diff --git a/src/text/inline_object.rs b/src/text/inline_object.rs
+index 41fcdb44154ec0d4e2e12ff0da48bb1b2332b46f..c4be99001814c17c95183114fc9e7c7d7a6a3f7f 100644
+--- a/src/text/inline_object.rs
++++ b/src/text/inline_object.rs
+@@ -371,6 +371,11 @@ impl Element for InlineObject {
+         if selected {
+             let color = view.as_ref().unwrap().read(cx).text_view_style.selection();
+             window.paint_quad(gpui::fill(bounds, color));
++            view.as_ref()
++                .unwrap()
++                .read(cx)
++                .selection_adapter
++                .register_selected_bounds([bounds.intersect(&window.content_mask().bounds)]);
+         }
+         if let Some(link) = self.link.clone() {
+             window.set_cursor_style(CursorStyle::PointingHand, hitbox);
+diff --git a/src/text/selection_adapter.rs b/src/text/selection_adapter.rs
+index 4aa0b4d6b78406076ebb19c771b2bdcbb5ee2252..3e1e68d3c0bf369b2ed130dfe7f7211ebc69179a 100644
+--- a/src/text/selection_adapter.rs
++++ b/src/text/selection_adapter.rs
+@@ -104,6 +104,8 @@ pub(super) struct TextViewSelectionAdapter {
+ pub(super) struct PaintedText {
+     text_bounds: Vec<Bounds<Pixels>>,
+     text_runs: Vec<TextSelectionRun>,
++    /// Where selected text painted, for a press that may drag it.
++    selected_bounds: Vec<Bounds<Pixels>>,
+     /// Each with the table cell it painted in, if any.
+     pub(super) copy_projections: Vec<(CopyProjection, Option<Bounds<Pixels>>)>,
+     /// The caret boxes at the first and last selected character painted this
+@@ -314,6 +316,7 @@ impl TextViewSelectionAdapter {
+         let mut frame = self.frame.borrow_mut();
+         frame.text_bounds.clear();
+         frame.text_runs.clear();
++        frame.selected_bounds.clear();
+         frame.copy_projections.clear();
+         frame.selection_edges = None;
+         frame.hit_test = hit_test;
+@@ -356,6 +359,10 @@ impl TextViewSelectionAdapter {
+         frame.selection_edges = Some((first, end));
+     }
+ 
++    pub(super) fn register_selected_bounds(&self, bounds: impl IntoIterator<Item = Bounds<Pixels>>) {
++        self.frame.borrow_mut().selected_bounds.extend(bounds);
++    }
++
+     pub(super) fn register_text_run(&self, run: TextSelectionRun) {
+         self.frame.borrow_mut().text_runs.push(run);
+     }
+@@ -376,6 +383,8 @@ impl TextViewSelectionAdapter {
+     ) {
+         let frame = self.frame.borrow();
+         self.selection.set_hit_test_runs(&frame.text_runs, cx);
++        self.selection
++            .set_selected_bounds(frame.selected_bounds.clone(), cx);
+         let registration = TextSelectionRegistration::new(hitbox, bounds)
+             .with_scroll_offset(scroll_offset)
+             .in_paint_order()
+diff --git a/src/text/state.rs b/src/text/state.rs
+index d09b2761bf30f621d149e0c7f52ac7206ebf7005..b4dc139a360bdfccb0a4ea0f60d370cac0f3e55c 100644
+--- a/src/text/state.rs
++++ b/src/text/state.rs
+@@ -1045,6 +1045,13 @@ impl TextViewState {
+         &self.focus_handle
+     }
+ 
++    /// Where the character at `index` of the first painted run starts, in the
++    /// middle of its row.
++    #[cfg(test)]
++    pub(crate) fn first_text_position(&self, index: usize) -> Point<Pixels> {
++        self.selection_adapter.first_text_position(index)
++    }
++
+     /// Whether this view has a view-local selection (select-all, multi-click, or override),
+     /// independent of the window-level selection.
+     pub(super) fn has_view_selection(&self) -> bool {
+diff --git a/src/text/text_view.rs b/src/text/text_view.rs
+index ae74e8bdb9104f3e3534ff4a5af9a2adbf25ed10..1dc06c39bb49f06e56b89db8b452cddd0a15363f 100644
+--- a/src/text/text_view.rs
++++ b/src/text/text_view.rs
+@@ -2450,7 +2450,10 @@ mod tests {
+         }
+ 
+         // Copy before the frame that paints the last move: Copy projects the
+-        // selection itself and keeps it in the cell too.
++        // selection itself and keeps it in the cell too. A press on the
++        // selection would drag its text, so there is none.
++        cx.update(crate::TextSelection::clear);
++        cx.update(|window, cx| window.draw(cx).clear(cx));
+         cx.simulate_mouse_down(start_of(cell_a), MouseButton::Left, Modifiers::default());
+         cx.update(|window, cx| window.draw(cx).clear(cx));
+         cx.simulate_mouse_move(end_of(cell_a), MouseButton::Left, Modifiers::default());
+diff --git b/src/text_drag.rs b/src/text_drag.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..5b52216d3324a08d0233a3e4d894e9a3496103a6
+--- /dev/null
++++ b/src/text_drag.rs
+@@ -0,0 +1,407 @@
++//! Dragging selected text, from the window's text selection or from an input.
++
++use gpui::{App, Bounds, DraggedText, EntityId, Pixels, Point, Window, point, size};
++
++/// Whether the pointer has moved far enough from a press to drag what it is on.
++pub(crate) fn is_past_threshold(pressed: Point<Pixels>, position: Point<Pixels>) -> bool {
++    (position - pressed).magnitude() > gpui::DRAG_THRESHOLD
++}
++
++/// Where each row is of text selected from the caret `start` to the caret
++/// `end`, within the `bounds` of all of it.
++pub(crate) fn selected_rows(
++    start: Point<Pixels>,
++    end: Point<Pixels>,
++    bounds: Bounds<Pixels>,
++    line_height: Pixels,
++) -> Vec<Bounds<Pixels>> {
++    crate::selectable_text::selection_quad_bounds(start, end, bounds, line_height)
++        .into_iter()
++        .flat_map(|quad| {
++            let rows = (quad.size.height / line_height).round() as usize;
++            (0..rows).map(move |row| {
++                let origin = quad.origin + point(Pixels::ZERO, line_height * row as f32);
++                Bounds::new(origin, size(quad.size.width, line_height))
++            })
++        })
++        .collect()
++}
++
++/// Selected text that a press on it drags.
++pub(crate) struct Dragged<'a> {
++    pub(crate) text: &'a str,
++    /// The entity it is selected in.
++    pub(crate) source: EntityId,
++    /// Where each row of it is, as last painted.
++    pub(crate) selected: &'a [Bounds<Pixels>],
++    /// Where the press was.
++    pub(crate) grabbed_at: Point<Pixels>,
++}
++
++impl Dragged<'_> {
++    /// Starts the drag. Returns whether there was anything to drag.
++    pub(crate) fn start(self, window: &mut Window, cx: &mut App) -> bool {
++        if self.text.trim().is_empty() {
++            return false;
++        }
++        let text = DraggedText::new(self.text.to_string())
++            .with_source(self.source)
++            .with_preview(window.text_drag_preview(self.selected, self.grabbed_at));
++        cx.start_text_drag(text, window)
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use std::{
++        cell::RefCell,
++        rc::Rc,
++        sync::{Arc, Mutex},
++    };
++
++    use gpui::{
++        AppContext as _, Context, Entity, FileDropEvent, InteractiveElement as _, IntoElement,
++        Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement as _, Render,
++        Styled as _, TestAppContext, VisualTestContext, div, point, px,
++    };
++
++    use super::*;
++    use crate::{
++        SelectableText, TextSelection, TextSelectionLayer,
++        input::{Textarea, TextareaState},
++        text::{TextView, TextViewState},
++    };
++
++    /// A message, a plain line, and a box to write in, from top to bottom.
++    struct Conversation {
++        message: Entity<TextViewState>,
++        draft: Entity<TextareaState>,
++        opened: Arc<Mutex<Vec<String>>>,
++        elsewhere: Rc<RefCell<Vec<DraggedText>>>,
++    }
++
++    impl Render for Conversation {
++        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
++            let opened = self.opened.clone();
++            let elsewhere = self.elsewhere.clone();
++            div()
++                .w(px(400.))
++                .h(px(300.))
++                .on_drop(move |text: &DraggedText, _, _| elsewhere.borrow_mut().push(text.clone()))
++                .child(TextSelectionLayer)
++                .child(
++                    div()
++                        .h(px(60.))
++                        .child(
++                            TextView::new(&self.message).on_link_click(move |url, _, _, _| {
++                                opened.lock().unwrap().push(url.to_string())
++                            }),
++                        ),
++                )
++                .child(
++                    div()
++                        .h(px(40.))
++                        .child(SelectableText::new("plain", "alpha beta")),
++                )
++                .child(div().h(px(100.)).child(Textarea::new(&self.draft)))
++        }
++    }
++
++    struct Harness<'a> {
++        view: Entity<Conversation>,
++        cx: &'a mut VisualTestContext,
++    }
++
++    fn open(cx: &mut TestAppContext) -> Harness<'_> {
++        cx.update(crate::init);
++        let (view, cx) = cx.add_window_view(|window, cx| Conversation {
++            message: cx.new(|cx| {
++                TextViewState::markdown("hello [the link](https://example.com) world", cx)
++            }),
++            draft: cx.new(|cx| TextareaState::new(window, cx)),
++            opened: Arc::default(),
++            elsewhere: Rc::default(),
++        });
++        cx.run_until_parked();
++        let mut window = Harness { view, cx };
++        window.draw();
++        window
++    }
++
++    const PLAIN: Point<Pixels> = point(px(6.), px(70.));
++
++    impl Harness<'_> {
++        fn draw(&mut self) {
++            self.cx.update(|window, cx| window.draw(cx).clear(cx));
++            self.cx.run_until_parked();
++            self.cx.update(|window, cx| window.draw(cx).clear(cx));
++        }
++
++        /// Just inside the character at `index` of the message.
++        fn message_at(&mut self, index: usize) -> Point<Pixels> {
++            self.view.read_with(self.cx, |view, cx| {
++                view.message.read(cx).first_text_position(index) + point(px(1.), px(0.))
++            })
++        }
++
++        fn press(&mut self, at: Point<Pixels>, click_count: usize, modifiers: Modifiers) {
++            self.cx.simulate_event(MouseDownEvent {
++                position: at,
++                modifiers,
++                button: MouseButton::Left,
++                click_count,
++                first_mouse: false,
++            });
++            self.draw();
++        }
++
++        fn drag_to(&mut self, at: Point<Pixels>) {
++            self.cx
++                .simulate_mouse_move(at, MouseButton::Left, Modifiers::default());
++            self.draw();
++        }
++
++        fn release(&mut self, at: Point<Pixels>) {
++            self.cx.simulate_event(MouseUpEvent {
++                position: at,
++                modifiers: Modifiers::default(),
++                button: MouseButton::Left,
++                click_count: 1,
++            });
++            self.draw();
++        }
++
++        fn select(&mut self, from: Point<Pixels>, to: Point<Pixels>) {
++            self.press(from, 1, Modifiers::default());
++            self.drag_to(to);
++            self.release(to);
++        }
++
++        fn selected(&mut self) -> String {
++            let text = self.cx.update(TextSelection::selected_text);
++            text.trim().to_string()
++        }
++
++        fn is_dragging(&mut self) -> bool {
++            self.cx.update(|_, cx| cx.has_active_drag())
++        }
++
++        fn draft(&mut self) -> String {
++            self.view
++                .read_with(self.cx, |view, cx| view.draft.read(cx).value().to_string())
++        }
++
++        fn draft_center(&mut self) -> Point<Pixels> {
++            point(px(200.), px(110.))
++        }
++    }
++
++    #[gpui::test]
++    fn a_press_on_the_selection_drags_its_text_once_it_moves(cx: &mut TestAppContext) {
++        let mut window = open(cx);
++        let (start, end) = (window.message_at(0), window.message_at(14));
++        window.select(start, end);
++        assert_eq!(window.selected(), "hello the link");
++
++        let on_word = window.message_at(2);
++        window.press(on_word, 1, Modifiers::default());
++        assert_eq!(window.selected(), "hello the link", "the press waits");
++        window.drag_to(on_word + point(px(1.), px(0.)));
++        assert!(!window.is_dragging(), "a jitter is no drag");
++        window.drag_to(on_word + point(px(9.), px(0.)));
++        assert!(window.is_dragging());
++        assert_eq!(
++            window.selected(),
++            "hello the link",
++            "nothing else is selected"
++        );
++
++        let draft = window.draft_center();
++        window.drag_to(draft);
++        window.release(draft);
++        assert!(!window.is_dragging());
++        assert_eq!(window.draft(), "hello the link");
++        assert_eq!(window.selected(), "hello the link", "it is a copy");
++        assert!(window.view.read_with(window.cx, |view, _| {
++            view.elsewhere.borrow().is_empty() && view.opened.lock().unwrap().is_empty()
++        }));
++    }
++
++    #[gpui::test]
++    fn the_application_says_what_a_dragged_selection_carries(cx: &mut TestAppContext) {
++        let mut window = open(cx);
++        window.cx.update(|_, cx| {
++            TextSelection::set_drag_text(
++                |window, cx| {
++                    let text = TextSelection::selected_text(window, cx);
++                    format!(" <{}> ", text.trim())
++                },
++                cx,
++            )
++        });
++        let (start, end) = (window.message_at(0), window.message_at(14));
++        window.select(start, end);
++        window.press(start, 1, Modifiers::default());
++        window.drag_to(PLAIN);
++        window.release(PLAIN);
++        let source = window.view.read_with(window.cx, |view, _| {
++            let dropped = view.elsewhere.borrow();
++            assert_eq!(dropped.len(), 1);
++            assert_eq!(dropped[0].text(), "<hello the link>");
++            assert!(
++                dropped[0].preview().is_some(),
++                "its underline shows while dragged"
++            );
++            dropped[0].source()
++        });
++        assert!(source.is_some(), "it came from this application");
++    }
++
++    #[gpui::test]
++    fn a_click_on_the_selection_clears_it_and_opens_its_link(cx: &mut TestAppContext) {
++        let mut window = open(cx);
++        let (start, end) = (window.message_at(0), window.message_at(14));
++        window.select(start, end);
++        window.press(start, 1, Modifiers::default());
++        window.release(start);
++        assert_eq!(window.selected(), "");
++        assert!(!window.is_dragging());
++
++        window.select(start, end);
++        let on_link = window.message_at(8);
++        window.press(on_link, 1, Modifiers::default());
++        window.release(on_link);
++        assert_eq!(window.selected(), "");
++        let opened = window
++            .view
++            .read_with(window.cx, |view, _| view.opened.lock().unwrap().clone());
++        assert_eq!(opened, ["https://example.com"]);
++    }
++
++    #[gpui::test]
++    fn other_presses_select_as_before(cx: &mut TestAppContext) {
++        let mut window = open(cx);
++        let (start, end) = (window.message_at(0), window.message_at(5));
++        let shift = Modifiers::shift();
++        let on_word = window.message_at(2);
++        for (at, click_count, modifiers) in [
++            (window.message_at(16), 1, Modifiers::default()),
++            (on_word, 1, shift),
++            (on_word, 2, Modifiers::default()),
++        ] {
++            window.select(start, end);
++            assert_eq!(window.selected(), "hello");
++            window.press(at, click_count, modifiers);
++            let to = window.message_at(18);
++            window.drag_to(to);
++            assert!(
++                !window.is_dragging(),
++                "{click_count} clicks at {at:?} with {modifiers:?}"
++            );
++            window.release(to);
++            window.cx.update(TextSelection::clear);
++            window.draw();
++        }
++
++        // A finger's tap is no mouse press.
++        window.select(start, end);
++        window.cx.update(|_, cx| crate::GlobalState::note_touch(cx));
++        window.press(on_word, 1, Modifiers::default());
++        window.drag_to(window_point(200., 40.));
++        assert!(!window.is_dragging());
++    }
++
++    fn window_point(x: f32, y: f32) -> Point<Pixels> {
++        point(px(x), px(y))
++    }
++
++    #[gpui::test]
++    fn a_double_clicked_word_and_plain_text_drag_too(cx: &mut TestAppContext) {
++        let mut window = open(cx);
++        let on_word = window.message_at(2);
++        window.press(on_word, 2, Modifiers::default());
++        window.release(on_word);
++        assert_eq!(window.selected(), "hello");
++        let draft = window.draft_center();
++        window.press(on_word, 1, Modifiers::default());
++        window.drag_to(draft);
++        window.release(draft);
++        assert_eq!(window.draft(), "hello");
++
++        window.select(point(px(1.), PLAIN.y), point(px(390.), PLAIN.y));
++        assert_eq!(window.selected(), "alpha beta");
++        window.press(point(px(390.), PLAIN.y), 1, Modifiers::default());
++        assert_eq!(window.selected(), "", "beside the text is not on it");
++        window.release(PLAIN);
++        window.select(point(px(1.), PLAIN.y), point(px(390.), PLAIN.y));
++        window.press(PLAIN, 1, Modifiers::default());
++        window.drag_to(draft);
++        window.release(window_point(1., 110.));
++        assert_eq!(window.draft(), "alpha betahello");
++    }
++
++    #[gpui::test]
++    fn a_press_that_focuses_the_window_drags_too(cx: &mut TestAppContext) {
++        let mut window = open(cx);
++        let (start, end) = (window.message_at(0), window.message_at(14));
++        window.select(start, end);
++        let same = window.cx.update(|window, _| window.viewport_size());
++        for (bounds, drags) in [
++            (same, true),
++            (gpui::size(same.width, same.height - px(50.)), false),
++        ] {
++            window.press(start, 1, Modifiers::default());
++            window.cx.simulate_resize(bounds);
++            window.drag_to(PLAIN);
++            assert_eq!(window.is_dragging(), drags, "after a resize to {bounds:?}");
++            window.release(point(px(390.), px(290.)));
++        }
++    }
++
++    #[gpui::test]
++    fn escape_cancels_the_drag_and_keeps_the_selection(cx: &mut TestAppContext) {
++        let mut window = open(cx);
++        let (start, end) = (window.message_at(0), window.message_at(14));
++        window.select(start, end);
++        window.press(start, 1, Modifiers::default());
++        let draft = window.draft_center();
++        window.drag_to(draft);
++        assert!(window.is_dragging());
++        window.cx.simulate_keystrokes("escape");
++        window.draw();
++        assert!(!window.is_dragging());
++        window.drag_to(draft + point(px(9.), px(0.)));
++        assert!(
++            !window.is_dragging(),
++            "the same press doesn't start another"
++        );
++        window.release(draft);
++        assert_eq!(window.draft(), "");
++        assert_eq!(window.selected(), "hello the link");
++    }
++
++    #[gpui::test]
++    fn text_from_another_application_goes_to_the_character_under_it(cx: &mut TestAppContext) {
++        let mut window = open(cx);
++        let draft = window
++            .view
++            .read_with(window.cx, |view, _| view.draft.clone());
++        window.cx.update(|window, cx| {
++            draft.update(cx, |draft, cx| draft.set_value("one two", window, cx))
++        });
++        window.draw();
++        let before_two = draft.read_with(window.cx, |draft, _| {
++            draft.range_to_bounds(&(4..4)).unwrap().center()
++        });
++        window.cx.simulate_event(FileDropEvent::TextEntered {
++            position: before_two,
++            text: DraggedText::new("and "),
++        });
++        window.draw();
++        window.cx.simulate_event(FileDropEvent::Submit {
++            position: before_two,
++        });
++        window.draw();
++        assert_eq!(window.draft(), "one and two");
++    }
++}
+diff --git a/src/text_selection.rs b/src/text_selection.rs
+index 48ae3378bf88bbac984bd8d745ba08bece8f3e76..a84f7561fc8d41b90b4a40b80a4c92f796d757cd 100644
+--- a/src/text_selection.rs
++++ b/src/text_selection.rs
+@@ -1260,6 +1260,9 @@ struct SelectableTextState {
+     projected_copy_text: RefCell<Option<String>>,
+     /// The participant's text as it last painted it, for hit testing.
+     runs: RefCell<Vec<TextSelectionRun>>,
++    /// Where the participant last painted its selection, when it reports that
++    /// itself. Otherwise its runs tell.
++    selected_bounds: RefCell<Option<Vec<Bounds<Pixels>>>>,
+     local_selection: bool,
+     snapshot: Option<TextSelectionSnapshot>,
+     on_focus: Option<FocusCallback>,
+@@ -1277,6 +1280,7 @@ impl SelectableTextState {
+             window_selection: RefCell::new(None),
+             projected_copy_text: RefCell::new(None),
+             runs: RefCell::new(Vec::new()),
++            selected_bounds: RefCell::new(None),
+             local_selection: false,
+             snapshot: None,
+             on_focus: None,
+@@ -1385,6 +1389,54 @@ impl SelectableTextState {
+         self.clear.clone()
+     }
+ 
++    /// Whether `position`, in window coordinates, is on selected text.
++    fn is_selected_at(&self, position: Point<Pixels>) -> bool {
++        if self.snapshot.is_none() && !self.local_selection {
++            return false;
++        }
++        if let Some(bounds) = self.selected_bounds.borrow().as_ref() {
++            return bounds.iter().any(|bounds| bounds.contains(&position));
++        }
++        let runs = self.runs.borrow();
++        project_ranges(self.snapshot, &runs)
++            .ranges()
++            .iter()
++            .zip(runs.iter())
++            .any(|(range, run)| {
++                range.as_ref().is_some_and(|range| {
++                    run.layout
++                        .index_for_position(position)
++                        .is_ok_and(|index| range.contains(&index))
++                })
++            })
++    }
++
++    /// Where the selected text is, in window coordinates, as last painted.
++    fn painted_selection(&self) -> Vec<Bounds<Pixels>> {
++        if self.snapshot.is_none() && !self.local_selection {
++            return Vec::new();
++        }
++        if let Some(bounds) = self.selected_bounds.borrow().as_ref() {
++            return bounds.clone();
++        }
++        let runs = self.runs.borrow();
++        project_ranges(self.snapshot, &runs)
++            .ranges()
++            .iter()
++            .zip(runs.iter())
++            .filter_map(|(range, run)| {
++                let range = range.as_ref()?;
++                Some(crate::text_drag::selected_rows(
++                    run.layout.position_for_index(range.start)?,
++                    run.layout.position_for_index(range.end)?,
++                    run.layout.bounds(),
++                    run.layout.line_height(),
++                ))
++            })
++            .flatten()
++            .collect()
++    }
++
+     fn set_auto_scroll(&self, delta: Option<Pixels>, cx: &mut Context<Self>) {
+         cx.emit(TextSelectionEvent::AutoScroll(delta));
+     }
+@@ -1562,6 +1614,12 @@ impl TextSelectionHandle {
+         *self.0.read(cx).runs.borrow_mut() = runs.to_vec();
+     }
+ 
++    /// Reports where this participant painted its selection this frame, so
++    /// that a press there can drag the text.
++    pub(crate) fn set_selected_bounds(&self, bounds: Vec<Bounds<Pixels>>, cx: &App) {
++        *self.0.read(cx).selected_bounds.borrow_mut() = Some(bounds);
++    }
++
+     /// Lets a drag from a double or triple click that this participant
+     /// selected for itself, from the caret `start` to the caret `end` in
+     /// window coordinates, extend the selection by the same unit through the
+@@ -1917,6 +1975,9 @@ struct WindowSelectionState {
+     #[cfg(test)]
+     snapshot_visits: Cell<usize>,
+     mouse_down_prepared: bool,
++    /// Where a press landed on the selection. It becomes a drag of the
++    /// selected text or, released before that, the click that clears it.
++    pressed_selection: Option<Point<Pixels>>,
+     mouse_lifecycle: Vec<Subscription>,
+     auto_scroll: AutoScroll,
+     /// Where the anchor's text was when the last synthetic wheel went out,
+@@ -2313,6 +2374,7 @@ impl WindowSelectionState {
+     /// Ends the current gesture and keeps its selection visible.
+     pub fn end(&mut self, cx: &mut App) {
+         self.pending_extension_anchor = None;
++        self.pressed_selection = None;
+         if !self.is_selecting {
+             return;
+         }
+@@ -2333,6 +2395,7 @@ impl WindowSelectionState {
+ 
+     fn clear_state(&mut self, cx: &mut App) -> Vec<ClearHandler> {
+         self.draw_changed.get_mut().clear();
++        self.pressed_selection = None;
+         self.table_cell_anchor.set(None);
+         self.touch_select_all = false;
+         self.stop_anchor_auto_scroll(cx);
+@@ -2388,6 +2451,16 @@ impl WindowSelectionState {
+         });
+     }
+ 
++    /// Where the selected text is, in window coordinates, as last painted.
++    fn painted_selection(&self, cx: &App) -> Vec<Bounds<Pixels>> {
++        self.participants
++            .borrow()
++            .values()
++            .filter_map(|registration| registration.participant.upgrade())
++            .flat_map(|participant| participant.read(cx).painted_selection())
++            .collect()
++    }
++
+     fn copy_items(&self, cx: &App) -> Vec<CopyItem> {
+         self.participants
+             .borrow()
+@@ -2464,6 +2537,7 @@ impl WindowSelectionState {
+             self.touch_select_all = false;
+         }
+         self.stop_anchor_auto_scroll(cx);
++        self.pressed_selection = None;
+         self.anchor = None;
+         self.cursor = None;
+         self.pending_extension_anchor = None;
+@@ -2485,6 +2559,18 @@ impl WindowSelectionState {
+         handlers
+     }
+ 
++    /// Whether the selected text itself is under the pointer at `position`.
++    fn selects_at(&self, position: Point<Pixels>, window: &Window, cx: &App) -> bool {
++        self.participants.borrow().values().any(|registration| {
++            registration.registration.scope == self.active_scope
++                && registration.registration.hitbox.is_hovered(window)
++                && registration
++                    .participant
++                    .upgrade()
++                    .is_some_and(|participant| participant.read(cx).is_selected_at(position))
++        })
++    }
++
+     /// The touch selection laid out for its handles and edit menu.
+     ///
+     /// The ends come from the participants: the first selected character of
+@@ -3614,6 +3700,33 @@ fn with_text_selection_mark<T>(
+     }
+ }
+ 
++/// See [`TextSelection::set_drag_text`].
++struct DragText(Rc<dyn Fn(&mut Window, &mut App) -> String>);
++
++impl Global for DragText {}
++
++/// Drags the selected text, once a press on it at `pressed` moves.
++fn drag_selection(
++    state: &Entity<WindowSelectionState>,
++    pressed: Point<Pixels>,
++    window: &mut Window,
++    cx: &mut App,
++) {
++    let text = cx.try_global::<DragText>().map(|text| text.0.clone());
++    let text = match text {
++        Some(text) => text(window, cx),
++        None => TextSelection::selected_text(window, cx),
++    };
++    let selected = state.read(cx).painted_selection(cx);
++    let dragged = crate::text_drag::Dragged {
++        text: text.trim(),
++        source: state.entity_id(),
++        selected: &selected,
++        grabbed_at: pressed,
++    };
++    dragged.start(window, cx);
++}
++
+ /// Window-level operations for text selection.
+ pub struct TextSelection;
+ 
+@@ -3646,6 +3759,16 @@ impl TextSelection {
+         resolve_copy_items(items, cx)
+     }
+ 
++    /// Sets the text that dragging a selection carries, for an application
++    /// whose copy is not [`Self::selected_text`] as it is. Without it, that
++    /// text is dragged, without the blank space around it.
++    pub fn set_drag_text(
++        text: impl Fn(&mut Window, &mut App) -> String + 'static,
++        cx: &mut App,
++    ) {
++        cx.set_global(DragText(Rc::new(text)));
++    }
++
+     /// Returns whether the window has a geometry selection or any participant
+     /// has an active participant-local selection such as select-all.
+     pub fn has_selection(window: &mut Window, cx: &mut App) -> bool {
+@@ -4126,8 +4249,14 @@ fn retain_text_selection_state(
+     }
+     state.update(cx, |state, cx| {
+         if state.mouse_lifecycle.is_empty() {
++            let mut size = window.viewport_size();
+             state.mouse_lifecycle = vec![
+-                cx.observe_window_bounds(window, |state, _, cx| state.end(cx)),
++                cx.observe_window_bounds(window, move |state, window, cx| {
++                    // Being focused by the press reports the same bounds again.
++                    if std::mem::replace(&mut size, window.viewport_size()) != size {
++                        state.end(cx);
++                    }
++                }),
+                 cx.observe_window_activation(window, |state, window, cx| {
+                     if !window.is_window_active() {
+                         state.end(cx);
+@@ -4242,11 +4371,21 @@ fn paint_text_selection(state: &Entity<WindowSelectionState>, window: &mut Windo
+         if phase.capture() {
+             GlobalState::init(cx);
+             GlobalState::reset_text_selection_suppression(cx);
++            // A press on the selected text may be the start of a drag of it,
++            // so the selection stays until the pointer moves or lets go.
++            let on_selection = event.click_count == 1
++                && !event.modifiers.modified()
++                && !GlobalState::is_touch_press(cx)
++                && state.read(cx).selects_at(event.position, window, cx);
+             let handlers = state.update(cx, |state, cx| {
+                 if state.mouse_down_prepared {
+                     return Vec::new();
+                 }
+                 state.mouse_down_prepared = true;
++                if on_selection {
++                    state.pressed_selection = Some(event.position);
++                    return Vec::new();
++                }
+                 state.prepare_for_mouse_down(event.click_count == 1 && event.modifiers.shift, cx)
+             });
+             dispatch_clear_handlers(handlers, cx);
+@@ -4259,6 +4398,8 @@ fn paint_text_selection(state: &Entity<WindowSelectionState>, window: &mut Windo
+                     state.update(cx, |state, _| state.mouse_down_prepared = false);
+                 }
+             });
++        } else if state.read(cx).pressed_selection.is_some() {
++            // Decided by the next move or release.
+         } else if event.click_count == 1 {
+             if GlobalState::is_text_selection_suppressed(cx) {
+                 state.update(cx, |state, _| state.pending_extension_anchor = None);
+@@ -4397,6 +4538,19 @@ fn paint_text_selection(state: &Entity<WindowSelectionState>, window: &mut Windo
+         }
+     });
+ 
++    let pressed_state = state.downgrade();
++    window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
++        if phase.capture()
++            && event.pressed_button == Some(MouseButton::Left)
++            && let Some(state) = pressed_state.upgrade()
++            && let Some(pressed) = state.read(cx).pressed_selection
++            && crate::text_drag::is_past_threshold(pressed, event.position)
++        {
++            state.update(cx, |state, _| state.pressed_selection = None);
++            drag_selection(&state, pressed, window, cx);
++        }
++    });
++
+     let mouse_move_state = state.downgrade();
+     window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+         if phase.capture() && event.pressed_button != Some(MouseButton::Left) {
+@@ -4433,13 +4587,26 @@ fn paint_text_selection(state: &Entity<WindowSelectionState>, window: &mut Windo
+     });
+ 
+     let mouse_up_state = state.downgrade();
+-    window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
++    window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+         // Capture, not bubble: a control under the pointer (a button, a
+         // terminal) may stop the release from propagating, and the selection
+         // must still end.
+         if phase.capture()
+             && let Some(state) = mouse_up_state.upgrade()
+         {
++            if event.button == MouseButton::Left
++                && let Some(pressed) = state.read(cx).pressed_selection
++            {
++                // The press never became a drag: it was a click, which clears
++                // the selection before a link under it looks for one.
++                let handlers =
++                    state.update(cx, |state, cx| state.prepare_for_mouse_down(false, cx));
++                dispatch_clear_handlers(handlers, cx);
++                state.update(cx, |state, cx| {
++                    state.begin_in_window(pressed, false, window, cx)
++                });
++                WindowSelectionState::resolve_content_keys(&state, cx);
++            }
+             state.update(cx, |state, cx| state.end(cx));
+         }
+     });
+@@ -7435,6 +7602,8 @@ mod tests {
+ 
+         // A plain click ends the word selection: a drag from it is by characters.
+         press_at(text, 5, 1, false, cx);
++        release(1, cx);
++        press_at(text, 5, 1, false, cx);
+         assert_eq!(drag_to(text, 9, cx), "wo t");
+         release(1, cx);
+     }
