@@ -12,7 +12,7 @@ Fixed, Removed.
 ### Added
 
 - You can drag text or a link from another app into the message box, a reply or a message you're editing. It goes in where you drop it, or at the caret if you drop it elsewhere on the conversation.
-- You can drag selected text: from a message into the message box, and within the box to move it. Hold Ctrl, or Option on macOS, to copy it instead.
+- You can drag selected text: from a message into the message box, and within the box to move it. Hold Ctrl, or Option on macOS, as you start, to copy it instead. On Wayland you can also drag it into other apps.
 
 ## [1.2.0] - 2026-12-23
 

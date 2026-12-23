@@ -1,0 +1,1933 @@
+diff --git a/crates/gpui/src/app.rs b/crates/gpui/src/app.rs
+index 1e6c020a1cf48aee4f33c81a50c125c924258dc1..1a0737c6692c71bc287dc0f15716352d29f21c84 100644
+--- a/crates/gpui/src/app.rs
++++ b/crates/gpui/src/app.rs
+@@ -60,8 +60,8 @@ use crate::{
+     PromptBuilder, PromptButton, PromptHandle, PromptLevel, Render, RenderImage,
+     RenderablePromptHandle, Reservation, ScreenCaptureSource, SharedString, SubscriberSet,
+     Subscription, SvgRenderer, SystemNotification, SystemNotificationResponse, Task,
+-    TextRenderingMode, TextSystem, ThermalState, Window, WindowAppearance, WindowButtonLayout,
+-    WindowHandle, WindowId, WindowInvalidator, WindowingRequest,
++    TextDragPreview, TextRenderingMode, TextSystem, ThermalState, Window, WindowAppearance,
++    WindowButtonLayout, WindowHandle, WindowId, WindowInvalidator, WindowingRequest,
+     colors::{Colors, GlobalColors},
+     hash, init_app_menus,
+ };
+@@ -954,6 +954,8 @@ struct PlatformOwnedDrag {
+ }
+ 
+ enum PlatformOwnedDragState {
++    // The platform was asked to take the drag, which goes on in the window until it has.
++    Requested,
+     Suspended(AnyDrag),
+     // A source-window drop consumes `active_drag` before AppKit ends the dragging session, so this
+     // marker can outlive the active drag and is cleaned up by `FileDropEvent::Ended`.
+@@ -3301,20 +3303,60 @@ impl App {
+         if self.active_drag.is_some() {
+             return false;
+         }
++        let payload = ExternalDragPayload::Text(text.clone());
++        let source_window = window.window_handle().window_id();
++        let is_requested = window.platform_window.owns_text_drags()
++            && window.platform_window.start_external_drag(&payload);
++        self.platform_owned_drag = is_requested.then_some(PlatformOwnedDrag {
++            source_window,
++            state: PlatformOwnedDragState::Requested,
++        });
+         self.active_drag = Some(AnyDrag {
+             view: self.new(|_| text.clone()).into(),
+             value: Arc::new(text),
+             cursor_offset: Point::default(),
+             cursor_style: Some(CursorStyle::Arrow),
+-            external_payload_source: None,
++            external_payload_source: (!is_requested)
++                .then(|| Box::new(move |_: &mut Window, _: &mut App| Some(payload)) as _),
+         });
+         window.refresh();
+         true
+     }
+ 
+-    /// The text being dragged, if that is what is.
+-    pub(crate) fn dragged_text(&self) -> Option<&DraggedText> {
+-        self.active_drag.as_ref()?.value.downcast_ref()
++    /// What the window shows of dragged text. The platform shows it itself in a drag of its own.
++    pub(crate) fn dragged_text_preview(&self) -> Option<&TextDragPreview> {
++        let text: &DraggedText = self.active_drag.as_ref()?.value.downcast_ref()?;
++        let is_platform_owned = self
++            .platform_owned_drag
++            .as_ref()
++            .is_some_and(|drag| !matches!(drag.state, PlatformOwnedDragState::Requested));
++        text.preview().filter(|_| !is_platform_owned)
++    }
++
++    /// Whether the platform's drag over `window` is one that started there.
++    pub(crate) fn is_platform_drag_restored(&self, window: WindowId) -> bool {
++        self.platform_owned_drag.as_ref().is_some_and(|drag| {
++            drag.source_window == window
++                && matches!(drag.state, PlatformOwnedDragState::RestoredInSourceWindow)
++        })
++    }
++
++    /// Hands a drag that the platform was asked to take over to it: the pointer has left
++    /// `source_window` for it. Returns whether there was one.
++    pub(crate) fn hand_requested_drag_to_platform(&mut self, source_window: WindowId) -> bool {
++        self.platform_owned_drag.as_ref().is_some_and(|drag| {
++            drag.source_window == source_window
++                && matches!(drag.state, PlatformOwnedDragState::Requested)
++        }) && self.hand_active_drag_to_platform(source_window)
++    }
++
++    /// Forgets that the platform was asked to take a drag which ended in the window instead.
++    pub(crate) fn forget_requested_drag(&mut self) {
++        if let Some(drag) = &self.platform_owned_drag
++            && matches!(drag.state, PlatformOwnedDragState::Requested)
++        {
++            self.platform_owned_drag = None;
++        }
+     }
+ 
+     /// Stops active drag and clears any related effects.
+@@ -3357,11 +3399,14 @@ impl App {
+             &mut platform_drag.state,
+             PlatformOwnedDragState::RestoredInSourceWindow,
+         );
+-        let PlatformOwnedDragState::Suspended(drag) = state else {
+-            return false;
+-        };
+-        self.active_drag = Some(drag);
+-        true
++        match state {
++            PlatformOwnedDragState::Requested => self.active_drag.is_some(),
++            PlatformOwnedDragState::Suspended(drag) => {
++                self.active_drag = Some(drag);
++                true
++            }
++            PlatformOwnedDragState::RestoredInSourceWindow => false,
++        }
+     }
+ 
+     pub(crate) fn hand_restored_drag_to_platform(&mut self, source_window: WindowId) -> bool {
+@@ -3386,8 +3431,14 @@ impl App {
+         {
+             return false;
+         }
+-        self.platform_owned_drag = None;
+-        self.active_drag = None;
++        // Refused before it began, a drag stays the window's.
++        let is_requested = self
++            .platform_owned_drag
++            .take()
++            .is_some_and(|drag| matches!(drag.state, PlatformOwnedDragState::Requested));
++        if !is_requested {
++            self.active_drag = None;
++        }
+         true
+     }
+ 
+@@ -3611,6 +3662,7 @@ impl App {
+             }
+             fn trail(window_id: WindowId, window: Box<Window>, cx: &mut App) -> Option<()> {
+                 if window.removed {
++                    cx.hand_requested_drag_to_platform(window_id);
+                     cx.end_platform_drag(window_id);
+                     cx.window_handles.remove(&window_id);
+                     cx.windows.remove(window_id);
+diff --git a/crates/gpui/src/gpui.rs b/crates/gpui/src/gpui.rs
+index 82650d1e441ab9a4919b6084ae96c10000cf482d..85778fc84a85ea004ad602eb4ca55c6a41de2469 100644
+--- a/crates/gpui/src/gpui.rs
++++ b/crates/gpui/src/gpui.rs
+@@ -145,7 +145,7 @@ pub use styled::*;
+ pub use subscription::*;
+ pub use svg_renderer::*;
+ pub use taffy::{AvailableSpace, LayoutId};
+-pub use text_drag_preview::TextDragPreview;
++pub use text_drag_preview::{TextDragImage, TextDragPreview};
+ pub use text_system::*;
+ pub use util::{FutureExt, Timeout};
+ pub use view::*;
+diff --git a/crates/gpui/src/interactive.rs b/crates/gpui/src/interactive.rs
+index 6fedee56971a238a1f0f8d6288480770024e22a6..f8ad2df7ae708c6fa00c92e876d298e5ef8173c3 100644
+--- a/crates/gpui/src/interactive.rs
++++ b/crates/gpui/src/interactive.rs
+@@ -728,6 +728,8 @@ impl ExternalPaths {
+ pub enum ExternalDragPayload {
+     /// Real on-disk paths, handed to the platform as an outbound file drag.
+     Files(FileDragPaths),
++    /// Text, which another application gets a copy of whatever it asks for.
++    Text(DraggedText),
+ }
+ 
+ /// Paths handed to the platform for a native file drag. Directory metadata is
+@@ -763,6 +765,7 @@ impl Render for ExternalPaths {
+ pub struct DraggedText {
+     text: SharedString,
+     source: Option<EntityId>,
++    is_movable: bool,
+     preview: Option<TextDragPreview>,
+ }
+ 
+@@ -772,6 +775,7 @@ impl DraggedText {
+         Self {
+             text: text.into(),
+             source: None,
++            is_movable: false,
+             preview: None,
+         }
+     }
+@@ -782,6 +786,12 @@ impl DraggedText {
+         self
+     }
+ 
++    /// Sets whether a drop on its source moves the text there, unless the user asks for a copy.
++    pub fn movable(mut self, is_movable: bool) -> Self {
++        self.is_movable = is_movable;
++        self
++    }
++
+     /// Sets what shows under the pointer while the text is dragged.
+     pub fn with_preview(mut self, preview: Option<TextDragPreview>) -> Self {
+         self.preview = preview;
+@@ -798,6 +808,11 @@ impl DraggedText {
+         self.source
+     }
+ 
++    /// Whether a drop on its source moves the text there, unless the user asks for a copy.
++    pub fn is_movable(&self) -> bool {
++        self.is_movable
++    }
++
+     /// What shows under the pointer while the text is dragged, or `None` for text from another
+     /// application, which shows its own.
+     pub fn preview(&self) -> Option<&TextDragPreview> {
+diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
+index 9591e827b8a01d8c5b1b869c138ea28495bfac3d..ce4f2e21e032ac17502a70c22c2449f8d2b42954 100644
+--- a/crates/gpui/src/platform.rs
++++ b/crates/gpui/src/platform.rs
+@@ -1480,6 +1480,11 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
+     fn start_external_drag(&self, _payload: &ExternalDragPayload) -> bool {
+         false
+     }
++    /// Whether a drag of text is the platform's from the start, with a picture of the text that
++    /// the platform moves, rather than from where the pointer leaves the window.
++    fn owns_text_drags(&self) -> bool {
++        false
++    }
+     fn start_window_resize(&self, _edge: ResizeEdge) {}
+     fn set_exclusive_zone(&self, _zone: Pixels) {}
+     #[cfg(all(target_os = "linux", feature = "wayland"))]
+diff --git a/crates/gpui/src/platform/test/window.rs b/crates/gpui/src/platform/test/window.rs
+index 23603daa0e51476c8a06324efec6af87e09ed873..1c03d3bfb39763a8efa590248600951501c1a3db 100644
+--- a/crates/gpui/src/platform/test/window.rs
++++ b/crates/gpui/src/platform/test/window.rs
+@@ -66,7 +66,9 @@ pub(crate) struct TestWindowState {
+     appearance: WindowAppearance,
+     decorations: Decorations,
+     external_drag_files: Vec<(PathBuf, bool)>,
++    external_drag_texts: Vec<crate::DraggedText>,
+     start_external_drag_result: bool,
++    owns_text_drags: bool,
+ }
+ 
+ #[derive(Clone)]
+@@ -167,7 +169,9 @@ impl TestWindow {
+             appearance: WindowAppearance::Light,
+             decorations: Decorations::default(),
+             external_drag_files: Vec::new(),
++            external_drag_texts: Vec::new(),
+             start_external_drag_result: false,
++            owns_text_drags: false,
+         })))
+     }
+     pub fn simulate_close(&self) {
+@@ -394,6 +398,16 @@ impl TestWindow {
+         self.0.lock().external_drag_files.clone()
+     }
+ 
++    /// Returns the texts handed to the platform for external drags.
++    pub fn external_drag_texts(&self) -> Vec<crate::DraggedText> {
++        self.0.lock().external_drag_texts.clone()
++    }
++
++    /// Sets whether the platform takes a drag of text from the start.
++    pub fn set_owns_text_drags(&self, owns: bool) {
++        self.0.lock().owns_text_drags = owns;
++    }
++
+     pub fn set_start_external_drag_result(&self, result: bool) {
+         self.0.lock().start_external_drag_result = result;
+     }
+@@ -763,10 +777,17 @@ impl PlatformWindow for TestWindow {
+             crate::ExternalDragPayload::Files(paths) => {
+                 state.external_drag_files.extend_from_slice(paths.entries());
+             }
++            crate::ExternalDragPayload::Text(text) => {
++                state.external_drag_texts.push(text.clone());
++            }
+         }
+         state.start_external_drag_result
+     }
+ 
++    fn owns_text_drags(&self) -> bool {
++        self.0.lock().owns_text_drags
++    }
++
+     fn update_ime_position(&self, _bounds: Bounds<Pixels>) {}
+ 
+     fn gpu_specs(&self) -> Option<GpuSpecs> {
+diff --git a/crates/gpui/src/text_drag_preview.rs b/crates/gpui/src/text_drag_preview.rs
+index b49a6f4c5557fd941c9949fe453a773f26bb8967..f8141d7b9c7c2e00b9ba7c03d415d3345b4f7312 100644
+--- a/crates/gpui/src/text_drag_preview.rs
++++ b/crates/gpui/src/text_drag_preview.rs
+@@ -1,8 +1,10 @@
+ use std::{fmt, rc::Rc};
+ 
++use anyhow::Result;
++
+ use crate::{
+-    Bounds, ContentMask, DrawOrder, Pixels, Point, Primitive, ScaledPixels, Scene, Window, point,
+-    px, size,
++    Background, Bounds, ContentMask, DevicePixels, DrawOrder, Hsla, Pixels, Point, Primitive, Quad,
++    Rgba, ScaledPixels, Scene, Size, Window, black, point, px, size, white,
+ };
+ 
+ /// How much of the text's own color its preview keeps, so that what is under it shows through.
+@@ -14,6 +16,9 @@ const REACH: Point<Pixels> = Point {
+     y: px(240.),
+ };
+ 
++/// How far the edge around the text reaches in the picture of it, and how much it covers.
++const EDGE: (Pixels, f32) = (px(1.5), 0.75);
++
+ /// Selected text as a window last painted it, to show under the pointer while it is dragged: its
+ /// glyphs, the images between them and the lines through them, without what is behind them.
+ ///
+@@ -26,6 +31,8 @@ struct PaintedText {
+     bounds: Bounds<ScaledPixels>,
+     grabbed_at: Point<ScaledPixels>,
+     scale_factor: f32,
++    /// The color behind the text.
++    background: Hsla,
+ }
+ 
+ impl PartialEq for TextDragPreview {
+@@ -100,11 +107,20 @@ impl TextDragPreview {
+             painted = Some(painted.map_or(visible, |painted| painted.union(&visible)));
+             primitives.push(primitive.faded(OPACITY));
+         }
++        let background = background_of(scene, &selected).unwrap_or_else(|| {
++            let is_light = primitives.iter().any(|primitive| match primitive {
++                Primitive::MonochromeSprite(sprite) => sprite.color.l > 0.5,
++                Primitive::SubpixelSprite(sprite) => sprite.color.l > 0.5,
++                _ => false,
++            });
++            if is_light { black() } else { white() }
++        });
+         Some(Self(Rc::new(PaintedText {
+             primitives,
+             bounds: painted?,
+             grabbed_at: grabbed_at.scale(scale_factor),
+             scale_factor,
++            background,
+         })))
+     }
+ 
+@@ -124,6 +140,169 @@ impl TextDragPreview {
+             )
+         })
+     }
++
++    /// Makes a picture of the preview, for a platform that shows what is dragged itself. `render`
++    /// draws a scene of the given size over opaque black and returns it as rows of RGBA.
++    ///
++    /// The text gets a thin edge in the color behind it. That can't be seen over this window, and
++    /// makes the text readable over another application that is dark where this one is light.
++    pub fn image(
++        &self,
++        render: impl FnOnce(&Scene, Size<DevicePixels>) -> Result<Vec<u8>>,
++    ) -> Result<TextDragImage> {
++        let PaintedText {
++            primitives,
++            bounds,
++            grabbed_at,
++            scale_factor,
++            background,
++        } = &*self.0;
++        let edge = EDGE.0.scale(*scale_factor).0.ceil();
++        // Whole logical pixels, which is what platforms place and size it in.
++        let to_logical = |distance: ScaledPixels| distance.0 / scale_factor;
++        let from = bounds.origin - *grabbed_at;
++        let origin = from.map(|distance| (to_logical(distance) - edge / scale_factor).floor());
++        let to = bounds.bottom_right() - *grabbed_at;
++        let end = to.map(|distance| (to_logical(distance) + edge / scale_factor).ceil());
++        let logical = size(end.x - origin.x, end.y - origin.y);
++        let pixels = logical.map(|length| (length * scale_factor).round() as usize);
++        let moved = point(
++            ScaledPixels((-origin.x * scale_factor).round() - grabbed_at.x.0.round()),
++            ScaledPixels((-origin.y * scale_factor).round() - grabbed_at.y.0.round()),
++        );
++
++        // Glyphs are blended with what is behind them channel by channel, so how much each covers
++        // is the difference between the same text over black and over white.
++        let width = ScaledPixels(pixels.width as f32);
++        let height = ScaledPixels(pixels.height as f32);
++        let half = Bounds::new(point(width, ScaledPixels(0.)), size(width, height));
++        let mut scene = Scene::default();
++        scene.insert_primitive(Quad {
++            bounds: half,
++            content_mask: ContentMask { bounds: half },
++            background: Background::from(white()),
++            ..Default::default()
++        });
++        for across in [ScaledPixels(0.), width] {
++            for primitive in primitives {
++                let moved = point(moved.x + across, moved.y);
++                scene.insert_primitive(primitive.clone().moved(moved));
++            }
++        }
++        scene.finish();
++        let rendered = render(
++            &scene,
++            size(
++                DevicePixels(pixels.width as i32 * 2),
++                DevicePixels(pixels.height as i32),
++            ),
++        )?;
++        let expected = pixels.width * 2 * pixels.height * 4;
++        anyhow::ensure!(rendered.len() == expected, "the picture has another size");
++        let mut picture = separate_text(&rendered, pixels.width);
++        let background = Rgba::from(*background);
++        let color = [background.r, background.g, background.b];
++        add_edge(&mut picture, pixels.width, edge as usize, color);
++        Ok(TextDragImage {
++            pixels: picture,
++            pixel_size: pixels.map(|length| DevicePixels(length as i32)),
++            bounds: Bounds::new(origin.map(px), logical.map(px)),
++        })
++    }
++}
++
++/// A picture of dragged text, for a platform that shows it itself.
++pub struct TextDragImage {
++    /// Rows of premultiplied RGBA.
++    pub pixels: Vec<u8>,
++    /// How many pixels it has, at the scale of the window it is from.
++    pub pixel_size: Size<DevicePixels>,
++    /// Where it goes from the pointer, in whole pixels.
++    pub bounds: Bounds<Pixels>,
++}
++
++/// Turns rows of text over black, each followed by the same over white, into rows of
++/// premultiplied RGBA.
++fn separate_text(rendered: &[u8], width: usize) -> Vec<u8> {
++    let mut text = vec![0; rendered.len() / 2];
++    let rows = rendered.chunks_exact(width * 8);
++    for (row, text) in rows.zip(text.chunks_exact_mut(width * 4)) {
++        let (over_black, over_white) = row.split_at(width * 4);
++        let pixels = over_black.chunks_exact(4).zip(over_white.chunks_exact(4));
++        for ((black, white), text) in pixels.zip(text.chunks_exact_mut(4)) {
++            if black[..3] == [0; 3] && white[..3] == [255; 3] {
++                continue;
++            }
++            let covers = [0, 1, 2]
++                .map(|channel| 255 - u32::from(white[channel].saturating_sub(black[channel])));
++            // The same for all three, without the colored fringes of subpixel text.
++            let alpha = covers.iter().sum::<u32>() / 3;
++            for channel in 0..3 {
++                let color = u32::from(black[channel]) * alpha;
++                text[channel] = color.checked_div(covers[channel]).unwrap_or(0).min(alpha) as u8;
++            }
++            text[3] = alpha as u8;
++        }
++    }
++    text
++}
++
++/// Puts an edge `reach` pixels wide in `color` behind text, given as rows of premultiplied RGBA.
++fn add_edge(text: &mut [u8], width: usize, reach: usize, color: [f32; 3]) {
++    fn raise(values: &mut [u8], to: &[u8]) {
++        for (value, to) in values.iter_mut().zip(to) {
++            *value = (*value).max(*to);
++        }
++    }
++
++    // The most that is covered within reach of each pixel, a round reach made of rows.
++    let alphas = text.iter().skip(3).step_by(4).copied().collect::<Vec<_>>();
++    let mut near = vec![0; alphas.len()];
++    for down in 0..=reach {
++        let across = ((reach as f32 + 0.3).powi(2) - (down as f32).powi(2)).sqrt() as usize;
++        let mut along = alphas.clone();
++        for (along, alphas) in along
++            .chunks_exact_mut(width)
++            .zip(alphas.chunks_exact(width))
++        {
++            for by in 1..=across.min(width) {
++                raise(&mut along[by..], alphas);
++                raise(along, &alphas[by..]);
++            }
++        }
++        let rows = (down * width).min(near.len());
++        raise(&mut near[rows..], &along);
++        raise(&mut near, &along[rows..]);
++    }
++
++    for (pixel, near) in text.chunks_exact_mut(4).zip(near) {
++        if near == 0 {
++            continue;
++        }
++        let covers = (f32::from(near) / 255. / OPACITY).min(1.) * EDGE.1;
++        let edge = covers * (255. - f32::from(pixel[3]));
++        for (channel, color) in pixel.iter_mut().zip(color.into_iter().chain([1.])) {
++            *channel = (f32::from(*channel) + edge * color).round() as u8;
++        }
++    }
++}
++
++/// The color behind selected text: that of the last opaque quad under it that is more than a
++/// background of the row itself, as the highlight of the selection is.
++fn background_of(scene: &Scene, selected: &[Bounds<ScaledPixels>]) -> Option<Hsla> {
++    let row = selected.first()?;
++    let first = first_order(scene, row)?;
++    scene
++        .quads
++        .iter()
++        // A clipped part of the window has one place in the order, where quads are drawn first.
++        .filter(|quad| quad.order <= first && quad.bounds.size.height > row.size.height * 1.25)
++        .filter(|quad| {
++            let visible = quad.bounds.intersect(&quad.content_mask.bounds);
++            visible.contains(&row.center())
++        })
++        .filter_map(|quad| quad.background.as_solid().filter(Hsla::is_opaque))
++        .next_back()
+ }
+ 
+ /// Where the drawing order of the row of text `selected` begins.
+@@ -378,6 +557,113 @@ mod tests {
+         assert!(!Scene::default().move_overlay(moved));
+     }
+ 
++    #[test]
++    fn its_edge_has_the_color_behind_the_text() {
++        let gray = crate::hsla(0., 0., 0.3, 1.);
++        let paint = |scene: &mut Scene, background: Option<Hsla>| {
++            let mut quad = |bounds, color: Hsla| {
++                scene.insert_primitive(Quad {
++                    bounds,
++                    content_mask: everywhere(),
++                    background: color.into(),
++                    ..Default::default()
++                });
++            };
++            if let Some(background) = background {
++                quad(scaled(0., 0., 200., 100.), background);
++            }
++            // The highlight of the selection.
++            quad(scaled(0., 0., 100., 20.), crate::blue());
++            scene.insert_primitive(glyph(0., 5.));
++        };
++        let background = |scene: &mut Scene| {
++            scene.finish();
++            let row = Bounds::from_corners(Point::default(), point(px(100.), px(20.)));
++            let preview = TextDragPreview::new(scene, &[row], Point::default(), 1.).unwrap();
++            preview.0.background
++        };
++        let mut scene = Scene::default();
++        paint(&mut scene, Some(gray));
++        assert_eq!(background(&mut scene), gray);
++        // Clipped, as a scrolled list is.
++        let mut scene = Scene::default();
++        scene.push_layer();
++        paint(&mut scene, Some(gray));
++        scene.pop_layer();
++        assert_eq!(background(&mut scene), gray);
++        let mut scene = Scene::default();
++        paint(&mut scene, None);
++        assert_eq!(background(&mut scene), crate::white(), "for black text");
++    }
++
++    #[test]
++    fn a_platform_gets_a_picture_of_it_placed_from_the_pointer() {
++        let page = page();
++        let grabbed_at = point(px(12.), px(3.));
++        let preview = TextDragPreview::new(&page, &[row(10., 25., 0.)], grabbed_at, 2.).unwrap();
++        // Two device pixels half covered by red text, in channels that differ.
++        let (at, half) = (point(6, 5), [0.4f32, 0.5, 0.6]);
++        let image = preview
++            .image(|scene, size| {
++                assert_eq!(scene.quads.len(), 1, "white behind one half");
++                assert_eq!(scene.monochrome_sprites.len(), 6, "each glyph twice");
++                let (width, height) = (size.width.0 as usize / 2, size.height.0 as usize);
++                let white = scene.quads[0].bounds;
++                assert_eq!(white.origin.x.0 as usize, width);
++                let mut rows = vec![0u8; width * 2 * height * 4];
++                for (index, pixel) in rows.chunks_exact_mut(4).enumerate() {
++                    let (x, y) = (index % (width * 2), index / (width * 2));
++                    let behind = if x < width { 0. } else { 1. };
++                    let covers = if y == at.y && (x % width == at.x || x % width == at.x + 1) {
++                        half
++                    } else {
++                        [0.; 3]
++                    };
++                    for channel in 0..3 {
++                        let text = if channel == 0 { 1. } else { 0. };
++                        let covered = covers[channel];
++                        let value = text * covered + behind * (1. - covered);
++                        pixel[channel] = (value * 255f32).round() as u8;
++                    }
++                    pixel[3] = 255;
++                }
++                Ok(rows)
++            })
++            .unwrap();
++
++        // The first glyph is 4 pixels left of the pointer, less the edge, and the pointer is 3
++        // below the top of the row.
++        assert_eq!(image.bounds.origin, point(px(-4.), px(-5.)));
++        let (width, height) = (image.pixel_size.width.0, image.pixel_size.height.0);
++        assert_eq!(
++            image.bounds.size,
++            size(px(width as f32 / 2.), px(height as f32 / 2.))
++        );
++        assert_eq!(image.pixels.len() as i32, width * height * 4);
++        let pixel = |x: usize, y: usize| {
++            let start = (y * width as usize + x) * 4;
++            &image.pixels[start..start + 4]
++        };
++        let [red, green, blue, alpha] = pixel(at.x, at.y) else {
++            panic!()
++        };
++        assert!(red == alpha && *alpha < 255, "red text that is half there");
++        assert!(green < red && green == blue, "without a colored fringe");
++        let beside = pixel(at.x - 2, at.y);
++        assert!(
++            beside[3] > 0 && beside[0] == beside[3],
++            "an edge in the color behind it"
++        );
++        assert_eq!(
++            pixel(width as usize - 1, at.y),
++            [0; 4],
++            "and nothing further"
++        );
++
++        assert!(preview.image(|_, _| anyhow::bail!("no renderer")).is_err());
++        assert!(preview.image(|_, _| Ok(Vec::new())).is_err());
++    }
++
+     struct Line(Rc<Cell<usize>>);
+ 
+     impl Render for Line {
+@@ -441,4 +727,35 @@ mod tests {
+         })
+         .unwrap();
+     }
++
++    #[gpui::test]
++    fn the_window_leaves_it_to_a_platform_that_shows_it(cx: &mut TestAppContext) {
++        let window: AnyWindowHandle = cx.add_window(|_, _| Line(Rc::default())).into();
++        let test_window = cx.test_window(window);
++        test_window.set_owns_text_drags(true);
++        test_window.set_start_external_drag_result(true);
++        cx.update_window(window, |_, window, cx| {
++            let mut lines = |window: &mut Window, cx: &mut crate::App| {
++                window.draw(cx).clear(cx);
++                window.rendered_frame.scene.underlines.len()
++            };
++            assert_eq!(lines(window, cx), 1);
++            let line = Bounds::new(Point::default(), size(px(200.), px(40.)));
++            let text = DraggedText::new("some words")
++                .with_source(EntityId::from(7))
++                .with_preview(window.text_drag_preview(&[line], Point::default()));
++            assert!(cx.start_text_drag(text.clone(), window));
++            assert_eq!(lines(window, cx), 2, "until the platform has the drag");
++            let position = point(px(20.), px(20.));
++            window.dispatch_event(
++                crate::PlatformInput::FileDrop(crate::FileDropEvent::TextEntered {
++                    position,
++                    text,
++                }),
++                cx,
++            );
++            assert_eq!(lines(window, cx), 1);
++        })
++        .unwrap();
++    }
+ }
+diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
+index 9af3201d02785cd1f39cd9be226db1b2d451e0a0..b2519a40428f3f6a6334329f48e921e8ad513900 100644
+--- a/crates/gpui/src/window.rs
++++ b/crates/gpui/src/window.rs
+@@ -4975,8 +4975,7 @@ impl Window {
+         } else if let Some(mut drag_element) = active_drag_element {
+             drag_element.paint(self, cx);
+             if let Some((text, moved)) = cx
+-                .dragged_text()
+-                .and_then(|dragged| dragged.preview())
++                .dragged_text_preview()
+                 .and_then(|preview| preview.at(self.mouse_position, self.scale_factor))
+             {
+                 self.next_frame.scene.set_overlay(text, moved);
+@@ -7080,8 +7079,9 @@ impl Window {
+     }
+ 
+     fn reset_cursor_style(&self, cx: &mut App) {
+-        // Set the cursor only if we're the active window.
+-        if self.is_window_hovered() {
++        // Set the cursor only if we're the active window. A drag that the platform has taken from
++        // it still has its cursor here.
++        if self.is_window_hovered() || cx.is_platform_drag_restored(self.handle.window_id()) {
+             // A drag can start before the next paint records its cursor in the frame.
+             let style = cx
+                 .active_drag_cursor_style()
+@@ -7211,6 +7211,7 @@ impl Window {
+             PlatformInput::MouseExited(mouse_exited) => {
+                 self.pointer_inside = false;
+                 self.modifiers = mouse_exited.modifiers;
++                cx.hand_requested_drag_to_platform(self.handle.window_id());
+                 PlatformInput::MouseExited(mouse_exited)
+             }
+             PlatformInput::ModifiersChanged(modifiers_changed) => {
+@@ -7249,7 +7250,7 @@ impl Window {
+                     PlatformInput::MouseMove(MouseMoveEvent {
+                         position,
+                         pressed_button: Some(MouseButton::Left),
+-                        modifiers: Modifiers::default(),
++                        modifiers: self.file_drop_modifiers(cx),
+                     })
+                 }
+                 FileDropEvent::TextEntered { position, text } => {
+@@ -7270,7 +7271,7 @@ impl Window {
+                     PlatformInput::MouseMove(MouseMoveEvent {
+                         position,
+                         pressed_button: Some(MouseButton::Left),
+-                        modifiers: Modifiers::default(),
++                        modifiers: self.file_drop_modifiers(cx),
+                     })
+                 }
+                 FileDropEvent::Pending { position } => {
+@@ -7279,7 +7280,7 @@ impl Window {
+                     PlatformInput::MouseMove(MouseMoveEvent {
+                         position,
+                         pressed_button: Some(MouseButton::Left),
+-                        modifiers: Modifiers::default(),
++                        modifiers: self.file_drop_modifiers(cx),
+                     })
+                 }
+                 FileDropEvent::Submit { position } => {
+@@ -7289,13 +7290,16 @@ impl Window {
+                     PlatformInput::MouseUp(MouseUpEvent {
+                         button: MouseButton::Left,
+                         position,
+-                        modifiers: Modifiers::default(),
++                        modifiers: self.file_drop_modifiers(cx),
+                         click_count: 1,
+                     })
+                 }
+                 FileDropEvent::Exited => {
+                     if !cx.hand_restored_drag_to_platform(self.handle.window_id()) {
+                         cx.active_drag.take();
++                    } else {
++                        // What it was over here may have changed it.
++                        cx.platform.set_cursor_style(CursorStyle::Arrow);
+                     }
+                     self.refresh();
+                     PlatformInput::FileDrop(FileDropEvent::Exited)
+@@ -7638,6 +7642,7 @@ impl Window {
+                 // If this was a mouse up event, cancel the active drag and redraw
+                 // the window.
+                 cx.active_drag = None;
++                cx.forget_requested_drag();
+                 self.refresh();
+             }
+         }
+@@ -7652,12 +7657,21 @@ impl Window {
+         self.reset_cursor_style(cx);
+     }
+ 
++    /// The modifiers held over a drag from the platform. They are known only for a drag that began
++    /// in this window: for another application's they are what they were before it.
++    fn file_drop_modifiers(&self, cx: &App) -> Modifiers {
++        if cx.is_platform_drag_restored(self.handle.window_id()) {
++            self.modifiers
++        } else {
++            Modifiers::default()
++        }
++    }
++
+     /// Shows the preview of dragged text where the pointer is now. It moves in the frame that is
+     /// there, since drawing another one for every move would leave it behind the pointer.
+     fn move_text_drag_preview(&mut self, cx: &App) {
+         let Some((_, moved)) = cx
+-            .dragged_text()
+-            .and_then(|dragged| dragged.preview())
++            .dragged_text_preview()
+             .and_then(|preview| preview.at(self.mouse_position, self.scale_factor))
+         else {
+             return;
+@@ -9598,7 +9612,9 @@ mod tests {
+     use smallvec::SmallVec;
+ 
+     use crate::executor::TaskExt as _;
+-    use crate::{AnyView, DraggedText, EntityId, Modifiers};
++    use crate::{
++        AnyView, DraggedText, EntityId, Modifiers, ModifiersChangedEvent, MouseExitEvent,
++    };
+     use crate::{
+         AnyElement, AnyWindowHandle, App, AppContext as _, AtlasKey, BackGestureEvent,
+         BackGesturePhase, Bounds, ContentMask, Context, Corners, CursorStyle, DevicePixels,
+@@ -11226,6 +11242,146 @@ mod tests {
+         assert_eq!(view.clicks.get(), 0, "ending a drag clicks nothing");
+     }
+ 
++    /// Starts dragging text of the window's own that can be moved.
++    fn start_own_text_drag(window: AnyWindowHandle, cx: &mut TestAppContext) {
++        cx.update_window(window, |_, window, cx| {
++            let text = DraggedText::new("mine")
++                .with_source(EntityId::from(7))
++                .movable(true);
++            assert!(cx.start_text_drag(text, window));
++            window.draw(cx).clear(cx);
++        })
++        .unwrap();
++    }
++
++    #[gpui::test]
++    fn a_platform_that_owns_text_drags_takes_them_from_the_start(cx: &mut TestAppContext) {
++        let (view, window) = text_drop_view(cx);
++        let position = point(px(50.), px(50.));
++        let is_dragging = |cx: &mut TestAppContext| cx.update(|cx| cx.has_active_drag());
++        // What the other side of the window reads. It is the drag from here that arrives.
++        let entered = || FileDropEvent::TextEntered {
++            position,
++            text: DraggedText::new("mine"),
++        };
++        let left = MouseExitEvent {
++            position,
++            pressed_button: Some(MouseButton::Left),
++            modifiers: Modifiers::default(),
++        };
++        let test_window = cx.test_window(window);
++        test_window.set_owns_text_drags(true);
++        test_window.set_start_external_drag_result(true);
++
++        start_own_text_drag(window, cx);
++        let texts = test_window.external_drag_texts();
++        assert_eq!(texts.len(), 1, "before the pointer leaves the window");
++        assert!(texts[0].is_movable() && texts[0].text() == "mine");
++        assert!(is_dragging(cx), "until the platform has it");
++        accepts(left.clone(), window, cx);
++        assert!(!is_dragging(cx));
++        assert!(accepts(entered(), window, cx));
++        assert!(is_dragging(cx));
++
++        // The modifiers are known over the window it is from.
++        cx.update_window(window, |_, window, cx| {
++            window.dispatch_event(
++                PlatformInput::ModifiersChanged(ModifiersChangedEvent {
++                    modifiers: Modifiers::control(),
++                    capslock: Default::default(),
++                }),
++                cx,
++            );
++            assert_eq!(window.file_drop_modifiers(cx), Modifiers::control());
++        })
++        .unwrap();
++
++        // Out over another application and back in.
++        accepts(FileDropEvent::Exited, window, cx);
++        assert!(!is_dragging(cx));
++        accepts(entered(), window, cx);
++        accepts(FileDropEvent::Submit { position }, window, cx);
++        let dropped = view.texts.take();
++        assert_eq!(dropped.len(), 1);
++        assert_eq!(dropped[0].source(), Some(EntityId::from(7)));
++        accepts(FileDropEvent::Ended, window, cx);
++        assert!(!is_dragging(cx));
++
++        // Dropped on another application, or nowhere.
++        start_own_text_drag(window, cx);
++        accepts(left, window, cx);
++        accepts(FileDropEvent::Ended, window, cx);
++        assert!(!is_dragging(cx));
++        assert!(view.texts.borrow().is_empty());
++        accepts(entered(), window, cx);
++        assert!(
++            cx.update(|cx| {
++                let drag = cx.active_drag.as_ref().unwrap();
++                let text = drag.value.downcast_ref::<DraggedText>().unwrap();
++                text.source().is_none()
++            }),
++            "the next one is another application's"
++        );
++        accepts(FileDropEvent::Exited, window, cx);
++    }
++
++    #[gpui::test]
++    fn a_text_drag_the_platform_refuses_goes_on_in_the_window(cx: &mut TestAppContext) {
++        let (view, window) = text_drop_view(cx);
++        let position = point(px(50.), px(50.));
++        let release = || MouseUpEvent {
++            button: MouseButton::Left,
++            position,
++            modifiers: Modifiers::default(),
++            click_count: 1,
++        };
++        let test_window = cx.test_window(window);
++        test_window.set_owns_text_drags(true);
++
++        // At once, as when there is nothing to start one with.
++        start_own_text_drag(window, cx);
++        accepts(release(), window, cx);
++        assert_eq!(view.texts.take().len(), 1);
++
++        // Later, for a press that is too old, by ending it.
++        test_window.set_start_external_drag_result(true);
++        start_own_text_drag(window, cx);
++        accepts(FileDropEvent::Ended, window, cx);
++        assert!(cx.update(|cx| cx.has_active_drag()));
++        accepts(release(), window, cx);
++        assert_eq!(view.texts.take().len(), 1);
++
++        // Without a word: the button comes up in the window. The next drag is another.
++        start_own_text_drag(window, cx);
++        accepts(release(), window, cx);
++        assert_eq!(view.texts.take().len(), 1);
++        accepts(FileDropEvent::Ended, window, cx);
++        assert!(!cx.update(|cx| cx.has_active_drag()));
++
++        // The window closes before there was an answer.
++        start_own_text_drag(window, cx);
++        cx.update_window(window, |_, window, _| window.remove_window())
++            .unwrap();
++        assert!(!cx.update(|cx| cx.has_active_drag()));
++    }
++
++    #[gpui::test]
++    fn elsewhere_a_text_drag_is_the_platforms_once_it_leaves_the_window(cx: &mut TestAppContext) {
++        let (_, window) = text_drop_view(cx);
++        let test_window = cx.test_window(window);
++        test_window.set_start_external_drag_result(true);
++        start_own_text_drag(window, cx);
++        assert!(test_window.external_drag_texts().is_empty());
++        let outside = MouseMoveEvent {
++            position: point(px(-5.), px(50.)),
++            pressed_button: Some(MouseButton::Left),
++            modifiers: Modifiers::default(),
++        };
++        accepts(outside, window, cx);
++        assert_eq!(test_window.external_drag_texts().len(), 1);
++        assert!(!cx.update(|cx| cx.has_active_drag()));
++    }
++
+     /// Two cached views side by side; the left one is styled while text is over it.
+     struct CachedDropTargets([Entity<CountedDropTarget>; 2]);
+ 
+diff --git a/crates/gpui_platform_linux/src/linux/wayland.rs b/crates/gpui_platform_linux/src/linux/wayland.rs
+index cbc962bcffe742c4a2f7ba84906eaf68aa3ff77d..b52f504f9376bec4b27514bf96cbe4c9d52a579b 100644
+--- a/crates/gpui_platform_linux/src/linux/wayland.rs
++++ b/crates/gpui_platform_linux/src/linux/wayland.rs
+@@ -2,6 +2,7 @@ mod client;
+ mod clipboard;
+ mod cursor;
+ mod display;
++mod drag_icon;
+ mod popup;
+ mod serial;
+ mod window;
+diff --git a/crates/gpui_platform_linux/src/linux/wayland/client.rs b/crates/gpui_platform_linux/src/linux/wayland/client.rs
+index a9e3d96f503143ca2201b1d265ee21750c10ad5e..d3f953ab084c865c7b2d69fe4646368432074fb7 100644
+--- a/crates/gpui_platform_linux/src/linux/wayland/client.rs
++++ b/crates/gpui_platform_linux/src/linux/wayland/client.rs
+@@ -96,6 +96,7 @@ use crate::linux::{
+     wayland::{
+         clipboard::{Clipboard, DataOffer, FILE_LIST_MIME_TYPE, TEXT_MIME_TYPES},
+         cursor::Cursor,
++        drag_icon::DragIcon,
+         serial::{ActivationContext, Serial, SerialKind, SerialTracker},
+         to_shape,
+         window::WaylandWindow,
+@@ -103,13 +104,13 @@ use crate::linux::{
+     xdg_desktop_portal::{Event as XDPEvent, XDPEventSource},
+ };
+ use gpui::{
+-    AnyWindowHandle, Bounds, Capslock, CursorStyle, DevicePixels, ExternalDragPayload,
++    AnyWindowHandle, Bounds, Capslock, CursorStyle, DevicePixels, DraggedText, ExternalDragPayload,
+     FileDragPaths, FileDropEvent, ForegroundExecutor, GraphicalEnvironment, KeyDownEvent,
+     KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent, MouseButton, MouseDownEvent,
+     MouseExitEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection, Pixels, PlatformDisplay,
+     PlatformFrameSignal, PlatformInput, PlatformKeyboardLayout, PlatformWindow, Point, ScrollDelta,
+-    ScrollEvent, ScrollSource, SharedString, Size, TouchPhase, WindowButtonLayout, WindowKind,
+-    WindowParams, point, px, size,
++    ScrollEvent, ScrollSource, SharedString, Size, TextDragImage, TouchPhase, WindowButtonLayout,
++    WindowKind, WindowParams, point, px, size,
+ };
+ use gpui_renderer_wgpu::{CompositorGpuHint, GpuContext};
+ use wayland_protocols::wp::linux_dmabuf::zv1::client::{
+@@ -441,6 +442,10 @@ struct TextDrag {
+     mime_type: String,
+     /// What the source was last told, if anything.
+     accepted: Option<bool>,
++    /// Whether a drop may move the text: it is from a box in this application.
++    is_movable: bool,
++    /// Whether the compositor has made a drop that would move it a copy.
++    copies: bool,
+ }
+ 
+ /// What a drag's offer turned out to hold, with the mime type it was read from.
+@@ -481,6 +486,9 @@ impl<DataOffer, Window> DragState<DataOffer, Window> {
+ trait FileDragDataOffer {
+     /// Tells the source that a drop here copies its `mime_type` data.
+     fn accept_copy(&self, serial: u32, mime_type: &str);
++    /// Tells the source, this application, that a drop here moves the text unless the compositor
++    /// makes it a copy, as some do while Ctrl is held.
++    fn accept_move(&self, serial: u32, mime_type: &str);
+     /// Tells the source that nothing is taken here.
+     fn refuse(&self, serial: u32);
+     fn finish(&self);
+@@ -493,6 +501,11 @@ impl FileDragDataOffer for wl_data_offer::WlDataOffer {
+         self.set_actions(DndAction::Copy, DndAction::Copy);
+     }
+ 
++    fn accept_move(&self, serial: u32, mime_type: &str) {
++        self.accept(serial, Some(mime_type.to_string()));
++        self.set_actions(DndAction::Copy | DndAction::Move, DndAction::Move);
++    }
++
+     fn refuse(&self, serial: u32) {
+         self.accept(serial, None);
+         self.set_actions(DndAction::empty(), DndAction::empty());
+@@ -527,13 +540,30 @@ where
+             return;
+         }
+         text.accepted = Some(accepted);
+-        if accepted {
++        if accepted && text.is_movable {
++            data_offer.accept_move(text.serial, &text.mime_type);
++        } else if accepted {
+             data_offer.accept_copy(text.serial, &text.mime_type);
+         } else {
+             data_offer.refuse(text.serial);
+         }
+     }
+ 
++    /// Notes whether the compositor has made a drop of movable text a copy. Returns the window the
++    /// text is over when that changes.
++    fn choose_action(&mut self, data_offer: &DataOffer, copies: bool) -> Option<Window>
++    where
++        DataOffer: PartialEq,
++    {
++        let text = self.text.as_mut()?;
++        if self.data_offer.as_ref() != Some(data_offer) || !text.is_movable || text.copies == copies
++        {
++            return None;
++        }
++        text.copies = copies;
++        self.window.clone()
++    }
++
+     fn handle_leave(&mut self) -> Option<(Window, PlatformInput)> {
+         self.invalidate_uri_read();
+         self.destroy_refused_offer();
+@@ -604,6 +634,8 @@ where
+                     serial,
+                     mime_type,
+                     accepted: None,
++                    is_movable: text.is_movable(),
++                    copies: false,
+                 });
+                 FileDropEvent::TextEntered { position, text }
+             }
+@@ -622,6 +654,41 @@ pub(crate) struct ExternalDrag {
+     source: wl_data_source::WlDataSource,
+     bytes: Vec<u8>,
+     window: WaylandWindowStatePtr,
++    /// The text, when that is what is dragged.
++    text: Option<DraggedText>,
++    /// Shown until the drag ends.
++    _icon: Option<DragIcon>,
++    /// Whether the compositor has taken the drag. One that hasn't says nothing, or cancels it.
++    has_begun: bool,
++}
++
++/// What a drag from this application offers others: the types, what may be done with it, and what
++/// each type is sent as.
++fn offered_drag(
++    payload: &ExternalDragPayload,
++) -> Option<(&'static [&'static str], DndAction, Vec<u8>)> {
++    match payload {
++        ExternalDragPayload::Files(paths) => {
++            let uri_list = file_uri_list(paths);
++            (!uri_list.is_empty()).then(|| {
++                let actions = DndAction::Copy | DndAction::Move;
++                (&[FILE_LIST_MIME_TYPE][..], actions, uri_list.into_bytes())
++            })
++        }
++        ExternalDragPayload::Text(text) => {
++            let mut actions = DndAction::Copy;
++            // Only a drop on the box it is from moves it. Offering it is what lets a compositor
++            // choose between the two there; another application that moves it gets a copy.
++            if text.is_movable() {
++                actions |= DndAction::Move;
++            }
++            Some((
++                &TEXT_MIME_TYPES[..],
++                actions,
++                text.text().as_bytes().to_vec(),
++            ))
++        }
++    }
+ }
+ 
+ fn file_uri_list(paths: &FileDragPaths) -> String {
+@@ -774,6 +841,7 @@ impl WaylandClientStatePtr {
+         &self,
+         surface: &wl_surface::WlSurface,
+         payload: &ExternalDragPayload,
++        image: Option<TextDragImage>,
+     ) -> bool {
+         let client = self.get_client();
+         let mut state = client.borrow_mut();
+@@ -789,27 +857,53 @@ impl WaylandClientStatePtr {
+             return false;
+         };
+ 
+-        let ExternalDragPayload::Files(paths) = payload;
+-        let uri_list = file_uri_list(paths);
+-        if uri_list.is_empty() {
++        let Some((mime_types, actions, bytes)) = offered_drag(payload) else {
+             return false;
+-        }
++        };
++        let icon = image.and_then(|image| DragIcon::new(image, &state.globals).log_err());
++        let text = match payload {
++            ExternalDragPayload::Files(_) => None,
++            ExternalDragPayload::Text(text) => Some(text.clone()),
++        };
+ 
+         let serial = state.serial_tracker.get(SerialKind::MousePress);
+         let source =
+             data_device_manager.create_data_source(&state.globals.qh, DataSourceKind::Drag);
+-        source.offer(FILE_LIST_MIME_TYPE.to_string());
+-        source.set_actions(DndAction::Copy | DndAction::Move);
+-        data_device.start_drag(Some(&source), surface, None, serial.as_raw());
++        for mime_type in mime_types {
++            source.offer(mime_type.to_string());
++        }
++        if text.is_some() {
++            source.offer(state.clipboard.self_mime());
++        }
++        source.set_actions(actions);
++        data_device.start_drag(
++            Some(&source),
++            surface,
++            icon.as_ref().map(DragIcon::surface),
++            serial.as_raw(),
++        );
++        if let Some(icon) = &icon {
++            icon.show();
++        }
+ 
+-        state.external_drag = Some(ExternalDrag {
++        let refused = state.external_drag.replace(ExternalDrag {
+             source,
+-            bytes: uri_list.into_bytes(),
++            bytes,
+             window,
++            text,
++            _icon: icon,
++            has_begun: false,
+         });
++        if let Some(refused) = refused {
++            refused.source.destroy();
++        }
+         true
+     }
+ 
++    pub fn owns_text_drags(&self) -> bool {
++        self.get_client().borrow().data_device.is_some()
++    }
++
+     pub fn enable_ime(&self) {
+         let client = self.get_client();
+         let mut state = client.borrow_mut();
+@@ -2563,6 +2657,10 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
+                 }
+             }
+             wl_pointer::Event::Leave { .. } => {
++                // The pointer of a drag that the compositor has taken is no longer ours.
++                if let Some(external_drag) = &mut state.external_drag {
++                    external_drag.has_begun = true;
++                }
+                 if let Some(focused_window) = state.mouse_focused_window.clone() {
+                     let input = PlatformInput::MouseExited(MouseExitEvent {
+                         position: state.mouse_location.unwrap(),
+@@ -2656,6 +2754,11 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
+                 if state.mouse_focused_window.is_none() {
+                     return;
+                 }
++                // The compositor has refused a drag without a word when it still sends the button
++                // that started it. The drag has gone on in the window.
++                if let Some(refused) = state.external_drag.take_if(|drag| !drag.has_begun) {
++                    refused.source.destroy();
++                }
+                 match button_state {
+                     wl_pointer::ButtonState::Pressed => {
+                         if let Some(window) = state.keyboard_focused_window.clone() {
+@@ -3037,6 +3140,42 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
+                     let uri_read_generation = state.drag.begin_uri_read();
+                     state.drag.position = Point::new(x.into(), y.into());
+ 
++                    // Text from here is known already. The window it is from has it in hand, and
++                    // another one gets it as it would from another application.
++                    let self_mime = state.clipboard.self_mime();
++                    let is_own = state.data_offers.iter().any(|offer| {
++                        offer.inner.id() == data_offer.id() && offer.has_mime_type(&self_mime)
++                    });
++                    let own_text =
++                        state
++                            .external_drag
++                            .as_mut()
++                            .filter(|_| is_own)
++                            .and_then(|drag| {
++                                drag.has_begun = true;
++                                let text = drag.text.as_ref()?;
++                                Some(
++                                    DraggedText::new(text.text().clone())
++                                        .movable(text.is_movable()),
++                                )
++                            });
++                    if let Some(text) = own_text {
++                        let mime_type = TEXT_MIME_TYPES[0].to_string();
++                        let input = state.drag.complete_uri_read(
++                            uri_read_generation,
++                            serial,
++                            data_offer,
++                            drag_window,
++                            Some((ExternalDragContent::Text(text), mime_type)),
++                        );
++                        drop(state);
++                        if let Some((drag_window, input)) = input {
++                            let accepted = drag_window.handle_drag(input);
++                            client.borrow_mut().drag.set_text_accepted(accepted);
++                        }
++                        return;
++                    }
++
+                     const ACTIONS: DndAction = DndAction::Copy;
+                     data_offer.set_actions(ACTIONS, ACTIONS);
+ 
+@@ -3169,6 +3308,27 @@ impl Dispatch<wl_data_offer::WlDataOffer, ()> for WaylandClientStatePtr {
+         let client = this.get_client();
+         let mut state = client.borrow_mut();
+ 
++        if let wl_data_offer::Event::Action {
++            dnd_action: WEnum::Value(action),
++        } = event
++        {
++            // The compositor has the keyboard during a drag, and some turn a held Ctrl into this.
++            let copies = action == DndAction::Copy;
++            if let Some(window) = state.drag.choose_action(data_offer, copies) {
++                let modifiers = Modifiers {
++                    control: copies || state.modifiers.control,
++                    ..state.modifiers
++                };
++                let input = PlatformInput::ModifiersChanged(ModifiersChangedEvent {
++                    modifiers,
++                    capslock: state.capslock,
++                });
++                drop(state);
++                window.handle_input(input);
++            }
++            return;
++        }
++
+         if let wl_data_offer::Event::Offer { mime_type } = event {
+             // Drag and drop
+             if mime_type == FILE_LIST_MIME_TYPE {
+@@ -3215,11 +3375,25 @@ impl Dispatch<wl_data_source::WlDataSource, DataSourceKind> for WaylandClientSta
+                 let bytes = external_drag.bytes.clone();
+                 state.clipboard.send_bytes(fd, bytes);
+             }
++            (
++                DataSourceKind::Drag,
++                wl_data_source::Event::Target { .. } | wl_data_source::Event::Action { .. },
++            ) => {
++                if let Some(external_drag) = state.external_drag.as_mut()
++                    && external_drag.source == *data_source
++                {
++                    external_drag.has_begun = true;
++                }
++            }
+             (
+                 DataSourceKind::Drag,
+                 wl_data_source::Event::DndFinished | wl_data_source::Event::Cancelled,
+             ) => {
+-                let Some(external_drag) = state.external_drag.take() else {
++                // Not one that another drag has replaced.
++                let Some(external_drag) = state
++                    .external_drag
++                    .take_if(|external_drag| external_drag.source == *data_source)
++                else {
+                     return;
+                 };
+                 external_drag.source.destroy();
+@@ -3440,11 +3614,22 @@ mod tests {
+         }
+     }
+ 
++    impl PartialEq for FakeDataOffer {
++        fn eq(&self, other: &Self) -> bool {
++            self.name == other.name
++        }
++    }
++
+     impl FileDragDataOffer for FakeDataOffer {
+         fn accept_copy(&self, _serial: u32, mime_type: &str) {
+             self.accepted.borrow_mut().push(Some(mime_type.to_string()));
+         }
+ 
++        fn accept_move(&self, _serial: u32, mime_type: &str) {
++            let accepted = format!("move {mime_type}");
++            self.accepted.borrow_mut().push(Some(accepted));
++        }
++
+         fn refuse(&self, _serial: u32) {
+             self.refused.set(true);
+             self.accepted.borrow_mut().push(None);
+@@ -3574,6 +3759,67 @@ mod tests {
+         assert!(drag.text.is_none());
+     }
+ 
++    #[test]
++    fn text_of_a_box_here_is_moved_unless_the_compositor_says_copy() {
++        let mut drag = drag_state();
++        let data_offer = FakeDataOffer::new("own");
++        let generation = drag.begin_uri_read();
++        let text = gpui::DraggedText::new("words").movable(true);
++        drag.complete_uri_read(
++            generation,
++            1,
++            data_offer.clone(),
++            "window",
++            Some((ExternalDragContent::Text(text), "text/plain".to_string())),
++        );
++        drag.set_text_accepted(true);
++        assert_eq!(
++            data_offer.accepted.take(),
++            [Some("move text/plain".to_string())]
++        );
++        assert_eq!(drag.choose_action(&data_offer, false), None, "as asked");
++        assert_eq!(drag.choose_action(&data_offer, true), Some("window"));
++        assert_eq!(drag.choose_action(&data_offer, true), None, "known");
++        assert_eq!(drag.choose_action(&data_offer, false), Some("window"));
++        let other = FakeDataOffer::new("another");
++        assert_eq!(drag.choose_action(&other, true), None);
++
++        // Another application's text is always a copy, which is no news.
++        let generation = drag.begin_uri_read();
++        drag.complete_uri_read(
++            generation,
++            2,
++            other.clone(),
++            "window",
++            Some((
++                ExternalDragContent::Text(gpui::DraggedText::new("words")),
++                "text/plain".to_string(),
++            )),
++        );
++        drag.set_text_accepted(true);
++        assert_eq!(other.accepted.take(), [Some("text/plain".to_string())]);
++        assert_eq!(drag.choose_action(&other, true), None);
++    }
++
++    #[test]
++    fn a_drag_offers_a_move_only_for_text_that_can_be_moved() {
++        let offered = |payload| super::offered_drag(&payload).unwrap();
++        let text = gpui::DraggedText::new("é\nwords");
++        let (types, actions, bytes) = offered(ExternalDragPayload::Text(text.clone()));
++        assert_eq!(types, TEXT_MIME_TYPES);
++        assert_eq!(actions, DndAction::Copy);
++        assert_eq!(bytes, "é\nwords".as_bytes());
++        let (_, actions, _) = offered(ExternalDragPayload::Text(text.movable(true)));
++        assert_eq!(actions, DndAction::Copy | DndAction::Move);
++
++        let files = FileDragPaths::new([(PathBuf::from("/tmp/a b"), false)]);
++        let (types, _, bytes) = offered(ExternalDragPayload::Files(files));
++        assert_eq!(types, [FILE_LIST_MIME_TYPE]);
++        assert_eq!(bytes, b"file:///tmp/a%20b\r\n");
++        let no_files = ExternalDragPayload::Files(FileDragPaths::new([]));
++        assert!(super::offered_drag(&no_files).is_none());
++    }
++
+     #[test]
+     fn text_dropped_where_nothing_takes_it_only_leaves() {
+         let mut drag = drag_state();
+diff --git a/crates/gpui_platform_linux/src/linux/wayland/clipboard.rs b/crates/gpui_platform_linux/src/linux/wayland/clipboard.rs
+index 2c892bbe06b367e1c336a1aa37b3529061a2a0fc..41bf72d30a067535d0cde5eb3b803ada7815770f 100644
+--- a/crates/gpui_platform_linux/src/linux/wayland/clipboard.rs
++++ b/crates/gpui_platform_linux/src/linux/wayland/clipboard.rs
+@@ -76,7 +76,7 @@ impl<T: ReceiveData> DataOffer<T> {
+         &self.mime_types
+     }
+ 
+-    fn has_mime_type(&self, mime_type: &str) -> bool {
++    pub(super) fn has_mime_type(&self, mime_type: &str) -> bool {
+         self.mime_types.iter().any(|t| t == mime_type)
+     }
+ 
+diff --git a/crates/gpui_platform_linux/src/linux/wayland/drag_icon.rs b/crates/gpui_platform_linux/src/linux/wayland/drag_icon.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..29ecca86e4322658b20f7727fa073f145fc0bf61
+--- /dev/null
++++ b/crates/gpui_platform_linux/src/linux/wayland/drag_icon.rs
+@@ -0,0 +1,110 @@
++//! What the compositor shows under the pointer during a drag that starts here.
++
++use std::{fs::File, io::Write as _, os::fd::AsFd as _};
++
++use anyhow::{Context as _, Result};
++use gpui::TextDragImage;
++use wayland_client::{
++    Proxy as _, QueueHandle,
++    protocol::{wl_buffer, wl_shm, wl_surface},
++};
++use wayland_protocols::wp::viewporter::client::wp_viewport;
++
++use super::client::{Globals, WaylandClientStatePtr};
++
++/// A surface that shows a picture of the dragged text.
++pub(crate) struct DragIcon {
++    surface: wl_surface::WlSurface,
++    viewport: Option<wp_viewport::WpViewport>,
++    buffer: wl_buffer::WlBuffer,
++    image: TextDragImage,
++}
++
++impl DragIcon {
++    pub(crate) fn new(image: TextDragImage, globals: &Globals) -> Result<Self> {
++        let buffer = shared_buffer(&image, &globals.shm, &globals.qh)?;
++        let surface = globals.compositor.create_surface(&globals.qh, ());
++        let viewport = globals
++            .viewporter
++            .as_ref()
++            .map(|viewporter| viewporter.get_viewport(&surface, &globals.qh, ()));
++        Ok(Self {
++            surface,
++            viewport,
++            buffer,
++            image,
++        })
++    }
++
++    pub(crate) fn surface(&self) -> &wl_surface::WlSurface {
++        &self.surface
++    }
++
++    /// Shows the picture. The drag must have been started with the surface: only then does an
++    /// offset place it from the pointer.
++    pub(crate) fn show(&self) {
++        let bounds = self.image.bounds.map(|length| f32::from(length) as i32);
++        let size = self.image.pixel_size;
++        if let Some(viewport) = &self.viewport {
++            viewport.set_destination(bounds.size.width, bounds.size.height);
++        } else {
++            // Without a viewport there is no fractional scale either.
++            self.surface
++                .set_buffer_scale((size.width.0 / bounds.size.width).max(1));
++        }
++        let (x, y) = (bounds.origin.x, bounds.origin.y);
++        if self.surface.version() >= wl_surface::REQ_OFFSET_SINCE {
++            self.surface.offset(x, y);
++            self.surface.attach(Some(&self.buffer), 0, 0);
++        } else {
++            self.surface.attach(Some(&self.buffer), x, y);
++        }
++        self.surface
++            .damage_buffer(0, 0, size.width.0, size.height.0);
++        self.surface.commit();
++    }
++}
++
++impl Drop for DragIcon {
++    fn drop(&mut self) {
++        if let Some(viewport) = &self.viewport {
++            viewport.destroy();
++        }
++        self.surface.destroy();
++        self.buffer.destroy();
++    }
++}
++
++fn shared_buffer(
++    image: &TextDragImage,
++    shm: &wl_shm::WlShm,
++    qh: &QueueHandle<WaylandClientStatePtr>,
++) -> Result<wl_buffer::WlBuffer> {
++    let (width, height) = (image.pixel_size.width.0, image.pixel_size.height.0);
++    // `Argb8888` is a little-endian word: blue comes first.
++    let mut pixels = image.pixels.clone();
++    for pixel in pixels.chunks_exact_mut(4) {
++        pixel.swap(0, 2);
++    }
++    let mut file = anonymous_file().context("creating shared memory for a drag icon")?;
++    file.write_all(&pixels)
++        .context("writing a drag icon to shared memory")?;
++    let pool = shm.create_pool(file.as_fd(), pixels.len() as i32, qh, ());
++    let format = wl_shm::Format::Argb8888;
++    let buffer = pool.create_buffer(0, width, height, width * 4, format, qh, ());
++    pool.destroy();
++    Ok(buffer)
++}
++
++fn anonymous_file() -> std::io::Result<File> {
++    use std::os::fd::FromRawFd as _;
++
++    // SAFETY: the name is a C string, and the descriptor is new and owned by nothing else.
++    unsafe {
++        let fd = libc::memfd_create(c"gpui-drag-icon".as_ptr(), libc::MFD_CLOEXEC);
++        if fd < 0 {
++            return Err(std::io::Error::last_os_error());
++        }
++        Ok(File::from_raw_fd(fd))
++    }
++}
+diff --git a/crates/gpui_platform_linux/src/linux/wayland/window.rs b/crates/gpui_platform_linux/src/linux/wayland/window.rs
+index 9ab26dc68145b9a1011aac66370afc2a2e614e0b..3c283658ecce05c73ab1cec4ceb881c84ca65635 100644
+--- a/crates/gpui_platform_linux/src/linux/wayland/window.rs
++++ b/crates/gpui_platform_linux/src/linux/wayland/window.rs
+@@ -47,6 +47,7 @@ use gpui::{
+     px, size,
+ };
+ use gpui_renderer_wgpu::{CompositorGpuHint, WgpuRenderer, WgpuSurfaceConfig, wgpu};
++use gpui_util::ResultExt as _;
+ 
+ #[derive(Default)]
+ pub(crate) struct Callbacks {
+@@ -2173,8 +2174,26 @@ impl PlatformWindow for WaylandWindow {
+     }
+ 
+     fn start_external_drag(&self, payload: &ExternalDragPayload) -> bool {
+-        let state = self.borrow();
+-        state.client.start_external_drag(&state.surface, payload)
++        let mut state = self.borrow_mut();
++        let state = &mut *state;
++        let image = match payload {
++            ExternalDragPayload::Files(_) => None,
++            ExternalDragPayload::Text(text) => text
++                .preview()
++                .zip(state.renderer.as_mut())
++                .and_then(|(preview, renderer)| {
++                    preview
++                        .image(|scene, size| renderer.render_to_bytes(scene, size))
++                        .log_err()
++                }),
++        };
++        state
++            .client
++            .start_external_drag(&state.surface, payload, image)
++    }
++
++    fn owns_text_drags(&self) -> bool {
++        self.borrow().client.owns_text_drags()
+     }
+ 
+     fn start_window_resize(&self, edge: gpui::ResizeEdge) {
+diff --git a/crates/gpui_platform_macos/src/window.rs b/crates/gpui_platform_macos/src/window.rs
+index 5dc6407686a63044d3b3c496be7855d244fa02c0..7a3a314e4780eb55148f89dbe0ebd78b44e81f21 100644
+--- a/crates/gpui_platform_macos/src/window.rs
++++ b/crates/gpui_platform_macos/src/window.rs
+@@ -55,7 +55,7 @@ use objc2_foundation::{
+     NSArray, NSInteger, NSNotFound, NSOperatingSystemVersion, NSPoint, NSProcessInfo, NSRect,
+     NSRunLoop, NSRunLoopCommonModes, NSSize, NSString, NSUInteger, NSURL,
+ };
+-use objc2_uniform_type_identifiers::{UTType, UTTypeData, UTTypeFolder};
++use objc2_uniform_type_identifiers::{UTType, UTTypeData, UTTypeFolder, UTTypePlainText};
+ use parking_lot::Mutex;
+ use raw_window_handle as rwh;
+ use smallvec::SmallVec;
+@@ -2488,8 +2488,9 @@ impl PlatformWindow for MacWindow {
+     }
+ 
+     fn start_external_drag(&self, payload: &ExternalDragPayload) -> bool {
+-        let ExternalDragPayload::Files(paths) = payload;
+-        if paths.entries().is_empty() {
++        if let ExternalDragPayload::Files(paths) = payload
++            && paths.entries().is_empty()
++        {
+             log::warn!("start_external_drag declined: no paths");
+             return false;
+         }
+@@ -2524,7 +2525,45 @@ impl PlatformWindow for MacWindow {
+                 NSSize::new(32., 32.),
+             );
+ 
+-            for (path, is_directory) in paths.entries() {
++            let add_item =
++                |writer: &ProtocolObject<dyn NSPasteboardWriting>,
++                 content_type: Box<dyn Fn() -> Retained<UTType>>| {
++                    let item =
++                        NSDraggingItem::initWithPasteboardWriter(NSDraggingItem::alloc(), writer);
++                    // Resolve drag images lazily via `imageComponentsProvider` (Apple's
++                    // recommendation for large item counts), and by file *type* rather than
++                    // `iconForFile:`, which can synchronously hit LaunchServices, network
++                    // mounts, or iCloud for every selected path and beachball drag startup.
++                    let provider = RcBlock::new(move || {
++                        let component = NSDraggingImageComponent::draggingImageComponentWithKey(
++                            NSDraggingImageComponentIconKey,
++                        );
++                        let workspace = NSWorkspace::sharedWorkspace();
++                        let icon = workspace.iconForContentType(&content_type());
++                        component.setContents(Some(&icon));
++                        // Component frames are relative to the item's dragging frame.
++                        component
++                            .setFrame(NSRect::new(NSPoint::new(0., 0.), NSSize::new(32., 32.)));
++                        let components = NSArray::from_slice(&[&*component]);
++                        NonNull::new_unchecked(Retained::autorelease_return(components))
++                    });
++                    item.setDraggingFrame(frame);
++                    item.setImageComponentsProvider(Some(&provider));
++                    let _: () = msg_send![dragging_items, addObject: Retained::as_ptr(&item)];
++                };
++
++            let paths = match payload {
++                ExternalDragPayload::Files(paths) => paths.entries(),
++                ExternalDragPayload::Text(text) => {
++                    let text = NSString::from_str(text.text());
++                    add_item(
++                        ProtocolObject::from_ref(&*text),
++                        Box::new(|| UTTypePlainText.retain()),
++                    );
++                    &[]
++                }
++            };
++            for (path, is_directory) in paths {
+                 // Preserve non-UTF-8 paths
+                 let Ok(path_bytes) = CString::new(path.as_os_str().as_bytes()) else {
+                     log::warn!("start_external_drag skipped path containing an interior nul byte");
+@@ -2538,46 +2577,28 @@ impl PlatformWindow for MacWindow {
+                     None,
+                 );
+ 
+-                let pasteboard_writer = ProtocolObject::<dyn NSPasteboardWriting>::from_ref(&*url);
+-                let item = NSDraggingItem::initWithPasteboardWriter(
+-                    NSDraggingItem::alloc(),
+-                    pasteboard_writer,
+-                );
+-
+-                // Resolve drag images lazily via `imageComponentsProvider` (Apple's
+-                // recommendation for large item counts), and by file *type* rather than
+-                // `iconForFile:`, which can synchronously hit LaunchServices, network
+-                // mounts, or iCloud for every selected path and beachball drag startup.
+                 let is_directory = *is_directory;
+                 let extension = path
+                     .extension()
+                     .and_then(|extension| extension.to_str())
+                     .map(String::from);
+-                let provider = RcBlock::new(move || {
+-                    let component = NSDraggingImageComponent::draggingImageComponentWithKey(
+-                        NSDraggingImageComponentIconKey,
+-                    );
+-                    let workspace = NSWorkspace::sharedWorkspace();
+-                    let content_type = if is_directory {
+-                        UTTypeFolder.retain()
+-                    } else {
+-                        extension
+-                            .as_ref()
+-                            .and_then(|extension| {
+-                                UTType::typeWithFilenameExtension(&NSString::from_str(extension))
+-                            })
+-                            .unwrap_or_else(|| UTTypeData.retain())
+-                    };
+-                    let icon = workspace.iconForContentType(&content_type);
+-                    component.setContents(Some(&icon));
+-                    // Component frames are relative to the item's dragging frame.
+-                    component.setFrame(NSRect::new(NSPoint::new(0., 0.), NSSize::new(32., 32.)));
+-                    let components = NSArray::from_slice(&[&*component]);
+-                    NonNull::new_unchecked(Retained::autorelease_return(components))
+-                });
+-                item.setDraggingFrame(frame);
+-                item.setImageComponentsProvider(Some(&provider));
+-                let _: () = msg_send![dragging_items, addObject: Retained::as_ptr(&item)];
++                add_item(
++                    ProtocolObject::from_ref(&*url),
++                    Box::new(move || {
++                        if is_directory {
++                            UTTypeFolder.retain()
++                        } else {
++                            extension
++                                .as_ref()
++                                .and_then(|extension| {
++                                    UTType::typeWithFilenameExtension(&NSString::from_str(
++                                        extension,
++                                    ))
++                                })
++                                .unwrap_or_else(|| UTTypeData.retain())
++                        }
++                    }),
++                );
+             }
+ 
+             let count: NSUInteger = msg_send![dragging_items, count];
+diff --git a/crates/gpui_renderer_wgpu/src/wgpu_renderer.rs b/crates/gpui_renderer_wgpu/src/wgpu_renderer.rs
+index cd426e9b8c2735ef58b4ede91100800da3891482..8dd67c1a560a58446cdc1410820ab452622d0e67 100644
+--- a/crates/gpui_renderer_wgpu/src/wgpu_renderer.rs
++++ b/crates/gpui_renderer_wgpu/src/wgpu_renderer.rs
+@@ -1095,6 +1095,55 @@ impl WgpuRenderer {
+         self.max_texture_size
+     }
+ 
++    /// Renders `scene` over black beside the window's own frames, and returns it as rows of RGBA.
++    #[cfg(not(target_family = "wasm"))]
++    pub fn render_to_bytes(
++        &mut self,
++        scene: &Scene,
++        size: Size<DevicePixels>,
++    ) -> anyhow::Result<Vec<u8>> {
++        let format = self.surface_config.format;
++        anyhow::ensure!(
++            matches!(
++                format,
++                wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm
++            ),
++            "the window is rendered as {format:?}"
++        );
++        let RendererState::Ready { core, .. } = &mut self.state else {
++            anyhow::bail!("the window has no renderer");
++        };
++        let max_size = DevicePixels(core.max_texture_size as i32);
++        anyhow::ensure!(
++            size.width.0 > 0
++                && size.height.0 > 0
++                && size.width <= max_size
++                && size.height <= max_size,
++            "invalid render target size: {size:?}"
++        );
++        let texture = core
++            .resources
++            .device
++            .create_texture(&wgpu::TextureDescriptor {
++                label: Some("offscreen_target"),
++                size: wgpu::Extent3d {
++                    width: size.width.0 as u32,
++                    height: size.height.0 as u32,
++                    depth_or_array_layers: 1,
++                },
++                mip_level_count: 1,
++                sample_count: 1,
++                dimension: wgpu::TextureDimension::D2,
++                format,
++                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
++                view_formats: &[],
++                texture_binding_view_dimension: None,
++            });
++        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
++        core.render_frame(scene, &view, size, wgpu::Color::BLACK, None)?;
++        core.read_texture(&texture)
++    }
++
+     pub fn draw(&mut self, scene: &Scene) -> bool {
+         #[cfg(target_family = "wasm")]
+         if self.device_lost() {
+@@ -1703,6 +1752,94 @@ impl WgpuRendererCore {
+         Ok(())
+     }
+ 
++    /// Copies an 8-bit texture that was rendered to back to the CPU, as rows of RGBA.
++    #[cfg(not(target_family = "wasm"))]
++    fn read_texture(&self, texture: &wgpu::Texture) -> Result<Vec<u8>> {
++        let device = &self.resources.device;
++        let (width, height) = (texture.width(), texture.height());
++        let bytes_per_row = width.checked_mul(4).context("row size overflowed")?;
++        let padded_bytes_per_row = bytes_per_row
++            .checked_next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
++            .context("padded row size overflowed")?;
++        let buffer_size = u64::from(padded_bytes_per_row) * u64::from(height);
++        anyhow::ensure!(
++            buffer_size <= device.limits().max_buffer_size,
++            "readback buffer size {buffer_size} exceeds maximum buffer size {}",
++            device.limits().max_buffer_size
++        );
++        let readback_buffer = device.create_buffer(&wgpu::BufferDescriptor {
++            label: Some("readback_buffer"),
++            size: buffer_size,
++            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
++            mapped_at_creation: false,
++        });
++        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
++            label: Some("readback_encoder"),
++        });
++        encoder.copy_texture_to_buffer(
++            wgpu::TexelCopyTextureInfo {
++                texture,
++                mip_level: 0,
++                origin: wgpu::Origin3d::ZERO,
++                aspect: wgpu::TextureAspect::All,
++            },
++            wgpu::TexelCopyBufferInfo {
++                buffer: &readback_buffer,
++                layout: wgpu::TexelCopyBufferLayout {
++                    offset: 0,
++                    bytes_per_row: Some(padded_bytes_per_row),
++                    rows_per_image: Some(height),
++                },
++            },
++            wgpu::Extent3d {
++                width,
++                height,
++                depth_or_array_layers: 1,
++            },
++        );
++        let submission = self
++            .resources
++            .queue
++            .submit(std::iter::once(encoder.finish()))
++            .context("readback submission did not start")?;
++        let (sender, receiver) = std::sync::mpsc::channel();
++        readback_buffer
++            .slice(..)
++            .map_async(wgpu::MapMode::Read, move |result| {
++                if sender.send(result).is_err() {
++                    log::error!("Readback receiver was dropped before mapping completed");
++                }
++            });
++        device
++            .poll(wgpu::PollType::Wait {
++                submission_index: Some(submission),
++                timeout: Some(std::time::Duration::from_secs(30)),
++            })
++            .map_err(|error| anyhow::anyhow!("Failed to wait for rendering: {error}"))?;
++        receiver
++            .recv_timeout(std::time::Duration::from_secs(30))
++            .map_err(|error| anyhow::anyhow!("Failed to receive mapping result: {error}"))?
++            .map_err(|error| anyhow::anyhow!("Failed to map readback buffer: {error}"))?;
++
++        let mapped_data = readback_buffer.slice(..).get_mapped_range()?;
++        let mut pixels = Vec::with_capacity(bytes_per_row as usize * height as usize);
++        for row in mapped_data
++            .chunks_exact(padded_bytes_per_row as usize)
++            .take(height as usize)
++        {
++            pixels.extend_from_slice(&row[..bytes_per_row as usize]);
++        }
++        drop(mapped_data);
++        readback_buffer.unmap();
++
++        if texture.format() == wgpu::TextureFormat::Bgra8Unorm {
++            for pixel in pixels.chunks_exact_mut(4) {
++                pixel.swap(0, 2);
++            }
++        }
++        Ok(pixels)
++    }
++
+     fn ensure_depth_texture(&mut self, size: Size<DevicePixels>) {
+         let width = size.width.0 as u32;
+         let height = size.height.0 as u32;
+@@ -2720,107 +2857,9 @@ impl WgpuHeadlessRenderer {
+             .render_target
+             .as_ref()
+             .ok_or_else(|| anyhow::anyhow!("Headless render target was not created"))?;
+-        let width = target.texture.width();
+-        let height = target.texture.height();
+-        let bytes_per_row = width
+-            .checked_mul(4)
+-            .ok_or_else(|| anyhow::anyhow!("Headless render target row size overflowed"))?;
+-        let padded_bytes_per_row = bytes_per_row
+-            .checked_next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
+-            .ok_or_else(|| anyhow::anyhow!("Headless padded row size overflowed"))?;
+-        let buffer_size = u64::from(padded_bytes_per_row)
+-            .checked_mul(u64::from(height))
+-            .ok_or_else(|| anyhow::anyhow!("Headless readback buffer size overflowed"))?;
+-        anyhow::ensure!(
+-            buffer_size <= self.core.resources.device.limits().max_buffer_size,
+-            "Headless readback buffer size {buffer_size} exceeds maximum buffer size {}",
+-            self.core.resources.device.limits().max_buffer_size
+-        );
+-        let readback_buffer = self
+-            .core
+-            .resources
+-            .device
+-            .create_buffer(&wgpu::BufferDescriptor {
+-                label: Some("headless_readback_buffer"),
+-                size: buffer_size,
+-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+-                mapped_at_creation: false,
+-            });
+-        let mut encoder =
+-            self.core
+-                .resources
+-                .device
+-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+-                    label: Some("headless_readback_encoder"),
+-                });
+-        encoder.copy_texture_to_buffer(
+-            wgpu::TexelCopyTextureInfo {
+-                texture: &target.texture,
+-                mip_level: 0,
+-                origin: wgpu::Origin3d::ZERO,
+-                aspect: wgpu::TextureAspect::All,
+-            },
+-            wgpu::TexelCopyBufferInfo {
+-                buffer: &readback_buffer,
+-                layout: wgpu::TexelCopyBufferLayout {
+-                    offset: 0,
+-                    bytes_per_row: Some(padded_bytes_per_row),
+-                    rows_per_image: Some(height),
+-                },
+-            },
+-            wgpu::Extent3d {
+-                width,
+-                height,
+-                depth_or_array_layers: 1,
+-            },
+-        );
+-        let submission = self
+-            .core
+-            .resources
+-            .queue
+-            .submit(std::iter::once(encoder.finish()))
+-            .context("headless readback submission did not start")?;
+-        let (sender, receiver) = std::sync::mpsc::channel();
+-        readback_buffer
+-            .slice(..)
+-            .map_async(wgpu::MapMode::Read, move |result| {
+-                if sender.send(result).is_err() {
+-                    log::error!("Headless readback receiver was dropped before mapping completed");
+-                }
+-            });
+-        self.core
+-            .resources
+-            .device
+-            .poll(wgpu::PollType::Wait {
+-                submission_index: Some(submission),
+-                timeout: Some(std::time::Duration::from_secs(30)),
+-            })
+-            .map_err(|error| anyhow::anyhow!("Failed to wait for headless rendering: {error}"))?;
+-        receiver
+-            .recv_timeout(std::time::Duration::from_secs(30))
+-            .map_err(|error| anyhow::anyhow!("Failed to receive headless mapping result: {error}"))?
+-            .map_err(|error| anyhow::anyhow!("Failed to map headless readback buffer: {error}"))?;
++        let pixels = self.core.read_texture(&target.texture)?;
++        let (width, height) = (target.texture.width(), target.texture.height());
+         self.check_gpu_errors()?;
+-
+-        let mapped_data = readback_buffer.slice(..).get_mapped_range()?;
+-        let pixel_capacity = usize::try_from(u64::from(bytes_per_row) * u64::from(height))
+-            .map_err(|_| anyhow::anyhow!("Headless image size exceeds addressable memory"))?;
+-        let mut pixels = Vec::with_capacity(pixel_capacity);
+-        for row in mapped_data
+-            .chunks_exact(padded_bytes_per_row as usize)
+-            .take(height as usize)
+-        {
+-            pixels.extend_from_slice(&row[..bytes_per_row as usize]);
+-        }
+-        drop(mapped_data);
+-        readback_buffer.unmap();
+-
+-        if self.core.target_format == wgpu::TextureFormat::Bgra8Unorm {
+-            for pixel in pixels.chunks_exact_mut(4) {
+-                pixel.swap(0, 2);
+-            }
+-        }
+-
+         image::RgbaImage::from_raw(width, height, pixels)
+             .ok_or_else(|| anyhow::anyhow!("Failed to create image from headless pixel data"))
+     }

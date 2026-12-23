@@ -1,0 +1,53 @@
+diff --git a/src/input/base/text_drag.rs b/src/input/base/text_drag.rs
+index 288b01a491dfb49c22716526772a65eeb6ed0e63..37ea2279a980255a6a8903c5583c9f062eaa19b0 100644
+--- a/src/input/base/text_drag.rs
++++ b/src/input/base/text_drag.rs
+@@ -148,6 +148,7 @@ impl<M: InputModeKind> InputBaseState<M> {
+             let dragged = crate::text_drag::Dragged {
+                 text: &text,
+                 source: cx.entity_id(),
++                is_movable: true,
+                 selected: &self.painted_selection(),
+                 grabbed_at: pressed.position,
+             };
+diff --git a/src/text_drag.rs b/src/text_drag.rs
+index 5b52216d3324a08d0233a3e4d894e9a3496103a6..72594e52729ba69f93561d206343f4eaecc1c733 100644
+--- a/src/text_drag.rs
++++ b/src/text_drag.rs
+@@ -32,6 +32,8 @@ pub(crate) struct Dragged<'a> {
+     pub(crate) text: &'a str,
+     /// The entity it is selected in.
+     pub(crate) source: EntityId,
++    /// Whether a drop on its source moves it there.
++    pub(crate) is_movable: bool,
+     /// Where each row of it is, as last painted.
+     pub(crate) selected: &'a [Bounds<Pixels>],
+     /// Where the press was.
+@@ -46,6 +48,7 @@ impl Dragged<'_> {
+         }
+         let text = DraggedText::new(self.text.to_string())
+             .with_source(self.source)
++            .movable(self.is_movable)
+             .with_preview(window.text_drag_preview(self.selected, self.grabbed_at));
+         cx.start_text_drag(text, window)
+     }
+@@ -252,6 +255,7 @@ mod tests {
+                 dropped[0].preview().is_some(),
+                 "its underline shows while dragged"
+             );
++            assert!(!dropped[0].is_movable(), "a message keeps its text");
+             dropped[0].source()
+         });
+         assert!(source.is_some(), "it came from this application");
+diff --git a/src/text_selection.rs b/src/text_selection.rs
+index a84f7561fc8d41b90b4a40b80a4c92f796d757cd..17db9ec4a80ed811a762a610f6c29d4ae1e788a9 100644
+--- a/src/text_selection.rs
++++ b/src/text_selection.rs
+@@ -3721,6 +3721,7 @@ fn drag_selection(
+     let dragged = crate::text_drag::Dragged {
+         text: text.trim(),
+         source: state.entity_id(),
++        is_movable: false,
+         selected: &selected,
+         grabbed_at: pressed,
+     };
