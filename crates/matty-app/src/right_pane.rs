@@ -13,13 +13,13 @@ use gpui_kit::base::ElementExt as _;
 use gpui_kit::base::input::{MoveDown, MoveUp};
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, EventEmitter, ExternalPaths, FocusHandle, Focusable,
+    App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::actions::{self, CloseRightPane};
-use crate::attachments::{SendGate, UploadSource};
+use crate::attachments::SendGate;
 use crate::channel::{
     ChannelModel, Post, PostKind, PostStatus, delete_confirm, plain_text, waiting_to_send,
 };
@@ -4140,7 +4140,6 @@ impl RightPaneView {
             })
             .clone()
             .cached(gpui_kit::StyleRefinement::default().size_full());
-        // Files dropped anywhere on the thread go into the reply (#150).
         let overlay = crate::attachments::drop_overlay(
             "right-pane.drop",
             crate::attachments::drop_title(&thread.channel_name, thread.direct),
@@ -4148,12 +4147,8 @@ impl RightPaneView {
             crate::attachments::preview_drop(),
             cx,
         );
-        v_flex()
-            .size_full()
-            .relative()
-            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
-                this.add_sources(paths.paths().iter().cloned().map(UploadSource::Path), cx);
-            }))
+        let pane = v_flex().size_full().relative();
+        self.takes_drops(pane, thread.closed.is_none(), cx)
             .children(crate::find_bar::bar(self, cx))
             .child(crate::channel::transcript_area(
                 div()
@@ -8292,6 +8287,7 @@ mod tests {
 
     use super::*;
     use crate::attachments::AttachmentStatus;
+    use crate::attachments::UploadSource;
     use gpui_kit::{TestAppContext, VisualTestContext};
 
     #[test]

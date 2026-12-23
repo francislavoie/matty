@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use gpui_icons::LucideIcon;
 use gpui_kit::{
-    App, Context, ElementId, Entity, ExternalPaths, Image, ImageFormat, ImageSource,
+    App, Context, DraggedText, ElementId, Entity, ExternalPaths, Image, ImageFormat, ImageSource,
     InteractiveElement as _, IntoElement as _, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, div,
 };
@@ -1259,7 +1259,8 @@ pub fn drop_overlay(
     forced: bool,
     cx: &App,
 ) -> Option<gpui_kit::AnyElement> {
-    if !forced && !cx.has_active_drag() {
+    let has_files = || cx.has_active_drag() && !cx.is_dragging::<DraggedText>();
+    if !forced && !has_files() {
         return None;
     }
     let theme = UiTheme::read(cx);
@@ -1991,6 +1992,29 @@ mod tests {
         });
         draw(&mut cx);
         assert!(cx.debug_bounds("drop-overlay").is_none(), "gone on leave");
+
+        // Text from another app is not for uploading: nothing here takes it.
+        let accepted = cx.update(|window, cx| {
+            window
+                .dispatch_event(
+                    FileDropEvent::TextEntered {
+                        position: at,
+                        text: DraggedText::new("words"),
+                    }
+                    .to_platform_input(),
+                    cx,
+                )
+                .accepts_drop
+        });
+        assert!(!accepted);
+        draw(&mut cx);
+        assert!(
+            cx.debug_bounds("drop-overlay").is_none(),
+            "text shows no overlay"
+        );
+        cx.update(|window, cx| {
+            window.dispatch_event(FileDropEvent::Exited.to_platform_input(), cx)
+        });
 
         cx.update(|window, cx| {
             window.dispatch_event(

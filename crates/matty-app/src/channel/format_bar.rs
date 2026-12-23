@@ -311,6 +311,54 @@ pub(crate) fn cleans_links(cx: &App) -> bool {
     crate::settings::get(cx).clean_links
 }
 
+/// Pastes text the way the message box prefers it: a link over selected
+/// text, copied cells as a table, code in a fence, an address without its
+/// tracking. `false` leaves it to go in as it is.
+pub(crate) fn paste_text(
+    composer: &Entity<ComposerState>,
+    item: &gpui_kit::ClipboardItem,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    paste_link_over_selection(composer, item, window, cx)
+        || paste_table(composer, item, window, cx)
+        || paste_code(composer, item, window, cx)
+        || paste_clean_link(composer, item, window, cx)
+}
+
+/// Text dropped on `composer` goes in as a paste would, where it was dropped.
+pub(crate) fn drop_as_paste(composer: &Entity<ComposerState>, cx: &mut App) {
+    let input = composer.read(cx).input().clone();
+    let composer = composer.downgrade();
+    input.update(cx, |input, _| {
+        input.set_drop_handler(move |item, window, cx| {
+            composer
+                .upgrade()
+                .is_some_and(|composer| paste_text(&composer, item, window, cx))
+        })
+    });
+}
+
+/// Puts text dropped beside `composer`, on the conversation it writes in, at
+/// its caret.
+pub(crate) fn drop_at_caret(
+    composer: &Entity<ComposerState>,
+    text: &gpui_kit::DraggedText,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    composer.update(cx, |composer, cx| {
+        // What is selected stays: the drop wasn't aimed at it.
+        let caret = composer.input().read(cx).cursor();
+        composer.set_selection(caret..caret, cx);
+        composer.focus(window, cx);
+    });
+    let item = gpui_kit::ClipboardItem::new_string(text.text().to_string());
+    if !paste_text(composer, &item, window, cx) {
+        insert(composer, text.text().replace("\r\n", "\n"), window, cx);
+    }
+}
+
 /// Pastes a web address without its tracking parameters (see
 /// [`clean_link`]), except inside code; `false` leaves the paste to the
 /// composer.

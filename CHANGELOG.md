@@ -9,6 +9,11 @@ Fixed, Removed.
 
 ## [Unreleased]
 
+### Added
+
+- You can drag text or a link from another app into the message box, a reply or a message you're editing. It goes in where you drop it, or at the caret if you drop it elsewhere on the conversation.
+- You can drag selected text: from a message into the message box, and within the box to move it. Hold Ctrl, or Option on macOS, to copy it instead.
+
 ## [1.2.0] - 2026-12-23
 
 You can now host Matty's web app yourself, next to your Mattermost server. Threads and notifications keep better track of what is unread, and Matty does less work in the background.

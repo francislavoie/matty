@@ -17,16 +17,15 @@ use gpui_icons::{LucideIcon, lucide};
 use gpui_kit::base::TestSupportExt as _;
 use std::collections::{HashMap, HashSet};
 use std::ops::{Deref, DerefMut};
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::base::{h_flex, v_flex};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, EventEmitter, ExternalPaths, InteractiveElement as _,
-    IntoElement, ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div, prelude::FluentBuilder as _, px,
+    App, AppContext as _, Context, Entity, EventEmitter, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Window, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::actions::{self, FocusComposer, MarkChannelRead, ReplyToLastMessage};
@@ -2631,8 +2630,10 @@ fn resolve_copy_source(key: &str, cx: &App) -> Option<crate::ui::message::CopySo
 
 /// Makes a copy that takes in whole messages copy each one's Markdown as
 /// written, as Copy Text does, with the posts it quotes as Markdown quotes.
+/// Dragging a selection carries what a copy of it would.
 pub(crate) fn install_copy_sources(cx: &mut App) {
     crate::ui::message::set_copy_sources(cx, resolve_copy_source);
+    gpui_kit::base::TextSelection::set_drag_text(selected_text, cx);
 }
 
 /// `body` followed by each quoted post as a Markdown quote under its author
@@ -5803,11 +5804,6 @@ impl ChannelView {
         self.model.is_some()
             && self.tray.gate(self.draft_len > 0) == SendGate::Now
             && self.draft_len <= self.max_post_size()
-    }
-
-    /// Adds files to the tray and asks sync to upload them.
-    pub fn add_paths(&mut self, paths: impl IntoIterator<Item = PathBuf>, cx: &mut Context<Self>) {
-        self.add_sources(paths.into_iter().map(UploadSource::Path), cx);
     }
 
     /// Moves a draft too long to send into the tray as `message.txt`
@@ -9400,7 +9396,6 @@ impl Render for ChannelView {
             })
             .clone();
         let body = transcript.cached(gpui_kit::StyleRefinement::default().size_full());
-        // Files dropped anywhere on the view go to its composer (#150).
         let overlay = crate::attachments::drop_overlay(
             "channel.drop",
             crate::attachments::drop_title(&channel.name, channel.kind.is_direct()),
@@ -9411,7 +9406,7 @@ impl Render for ChannelView {
         let compact = self.compact(UiTheme::read(cx));
         let width = self.list_width.clone();
         let view = cx.entity().downgrade();
-        root.relative()
+        self.takes_drops(root.relative(), channel.writable(), cx)
             .on_prepaint(move |bounds, _, cx| {
                 let painted = f32::from(bounds.size.width);
                 if (width.get() - painted).abs() >= 1. {
@@ -9419,9 +9414,6 @@ impl Render for ChannelView {
                     view.update(cx, |this, cx| this.notify_posts(cx)).ok();
                 }
             })
-            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
-                this.add_paths(paths.paths().iter().cloned(), cx)
-            }))
             .child({
                 let header = self.header(&channel, compact, cx);
                 let frame =
@@ -10715,6 +10707,7 @@ mod tests {
         Bounds, ElementId, Focusable as _, Modifiers, MouseButton, Pixels, Point, TestAppContext,
         VisualTestContext, point,
     };
+    use std::path::PathBuf;
 
     /// A public channel "c" with one member and `posts`.
     fn small(posts: Vec<Post>) -> ChannelModel {

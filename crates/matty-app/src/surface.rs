@@ -11,11 +11,11 @@ use std::sync::Arc;
 use gpui_icons::LucideIcon;
 use gpui_kit::base::h_flex;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Bounds, ClipboardEntry, ClipboardItem, Context, Div, Entity,
-    EventEmitter, FocusHandle, Focusable as _, InteractiveElement as _, IntoElement, KeyContext,
-    Keystroke, MouseButton, MouseDownEvent, ParentElement as _, Pixels, Point, SharedString,
-    Stateful, StatefulInteractiveElement as _, Styled as _, Subscription, Task, WeakEntity, Window,
-    div, prelude::FluentBuilder as _, px,
+    AnyElement, App, AppContext as _, Bounds, ClipboardEntry, ClipboardItem, Context, Div,
+    DraggedText, Entity, EventEmitter, ExternalPaths, FocusHandle, Focusable as _,
+    InteractiveElement as _, IntoElement, KeyContext, Keystroke, MouseButton, MouseDownEvent,
+    ParentElement as _, Pixels, Point, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled as _, Subscription, Task, WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::actions;
@@ -684,10 +684,7 @@ impl Surface {
             let paste = view.clone();
             state.set_on_paste(move |item, window, cx| {
                 if let Some(composer) = paste.upgrade().map(|view| view.read(cx).composer.clone())
-                    && (format_bar::paste_link_over_selection(&composer, item, window, cx)
-                        || format_bar::paste_table(&composer, item, window, cx)
-                        || format_bar::paste_code(&composer, item, window, cx)
-                        || format_bar::paste_clean_link(&composer, item, window, cx))
+                    && format_bar::paste_text(&composer, item, window, cx)
                 {
                     return true;
                 }
@@ -720,6 +717,7 @@ impl Surface {
             state
         });
         crate::updater::watch_composer(&composer, cx);
+        format_bar::drop_as_paste(&composer, cx);
         #[cfg(not(target_family = "wasm"))]
         crate::spelling::check(&composer, cx);
         composer
@@ -2645,6 +2643,29 @@ pub(crate) trait PostHost:
     }
 
     // The composer's box.
+
+    /// `view`, which shows the conversation, taking what is dropped anywhere
+    /// on it: files go in the tray (#150), and text from another app in at
+    /// the composer's caret where `writable`. Text dropped on the composer
+    /// itself goes where the pointer is.
+    fn takes_drops(&self, view: Div, writable: bool, cx: &mut Context<Self>) -> Div {
+        view.on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+            this.add_sources(paths.paths().iter().cloned().map(UploadSource::Path), cx);
+        }))
+        // Text dragged from Matty's own messages starts on the conversation,
+        // where letting go of it must do nothing.
+        .can_drop(|dragged, _, _| {
+            dragged
+                .downcast_ref::<DraggedText>()
+                .is_none_or(|text| text.source().is_none())
+        })
+        // The composer goes while messages are being picked.
+        .when(writable && self.picking.is_none(), |view| {
+            view.on_drop(cx.listener(|this, text: &DraggedText, window, cx| {
+                format_bar::drop_at_caret(&this.composer, text, window, cx)
+            }))
+        })
+    }
 
     /// The area of the composer, whose shortcuts in `actions::bindings()`
     /// do their work here.

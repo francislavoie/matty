@@ -31,5 +31,6 @@ mod split_view;
 mod team_join;
 mod team_switch;
 mod team_switcher;
+mod text_drag;
 mod transcript_jumps;
 mod window_chrome;

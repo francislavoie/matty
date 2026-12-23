@@ -534,6 +534,91 @@ fn a_drag_over_rows_scrolled_in_selects_in_reading_order(cx: &mut TestAppContext
     }
 }
 
+/// Text dragged over the window draws the box it is over for its caret, and
+/// nothing else: the views under it keep their last frame, and only the
+/// window's own view draws the preview of Matty's own text as it moves.
+#[gpui_kit::test]
+fn dragged_text_redraws_only_the_box_it_is_over(cx: &mut TestAppContext) {
+    use gpui_kit::test::TestQueryExt as _;
+    use gpui_kit::{DraggedText, FileDropEvent};
+
+    let mut scene = Scene::new(cx);
+    scene.open_thread();
+    scene.cx.update(|window, _| window.activate_window());
+    let mut boxes = scene
+        .cx
+        .update(|window, _| window.find_all_by_label("Message"));
+    boxes.sort_by_key(|one| f32::from(one.bounds().left()) as i32);
+    let text = boxes[0].bounds();
+    let start = point(text.left() + px(1.), text.center().y);
+    scene
+        .cx
+        .simulate_mouse_down(start, MouseButton::Left, Modifiers::none());
+    scene
+        .cx
+        .simulate_mouse_up(start, MouseButton::Left, Modifiers::none());
+    scene.cx.simulate_input("one two three");
+    scene.settle();
+
+    let rows = point(px(700.), px(300.));
+    let end = point(text.right() - px(20.), start.y);
+    let moves = [
+        ("over the messages", rows, ""),
+        ("on over the messages", rows + point(px(9.), px(60.)), ""),
+        ("into the box", start, "window, channel"),
+        ("on at the same letter", start + point(px(1.), px(0.)), ""),
+        ("to its last letter", end, "window, channel"),
+        ("out of the box", rows, "window, channel"),
+    ];
+    let entered = FileDropEvent::TextEntered {
+        position: rows,
+        text: DraggedText::new("words"),
+    };
+    scene.cx.simulate_event(entered);
+    scene.cx.run_until_parked();
+    for (name, position, expected) in moves {
+        crate::perf::take_drawn();
+        scene.cx.simulate_event(FileDropEvent::Pending { position });
+        scene.cx.run_until_parked();
+        assert_eq!(views(&crate::perf::take_drawn()), expected, "{name}");
+    }
+    scene.cx.simulate_event(FileDropEvent::Exited);
+    scene.settle();
+
+    // The same with a message's text.
+    let from = point(px(345.), px(300.));
+    assert!(!drag(from, point(px(500.), px(360.)), scene.cx).is_empty());
+    let selected = (0..40)
+        .map(|step| from + point(px(4.), px(step as f32 * 4.)))
+        .find(|at| {
+            scene
+                .cx
+                .simulate_mouse_down(*at, MouseButton::Left, Modifiers::none());
+            let near = *at + point(px(9.), px(0.));
+            scene
+                .cx
+                .simulate_mouse_move(near, Some(MouseButton::Left), Modifiers::none());
+            let drags = scene.cx.update(|_, cx| cx.is_dragging::<DraggedText>());
+            if !drags {
+                scene
+                    .cx
+                    .simulate_mouse_up(near, MouseButton::Left, Modifiers::none());
+                drag(from, point(px(500.), px(360.)), scene.cx);
+            }
+            drags
+        });
+    assert!(selected.is_some(), "the selected text drags");
+    scene.cx.run_until_parked();
+    for (name, position, expected) in moves {
+        crate::perf::take_drawn();
+        scene
+            .cx
+            .simulate_mouse_move(position, Some(MouseButton::Left), Modifiers::none());
+        scene.cx.run_until_parked();
+        assert_eq!(views(&crate::perf::take_drawn()), expected, "{name}");
+    }
+}
+
 /// How long the window takes to apply a snapshot of a full window of
 /// messages in which one gained a reaction, without drawing it.
 #[gpui_kit::test]
