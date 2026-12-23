@@ -1,0 +1,3121 @@
+diff --git a/crates/gpui/src/app.rs b/crates/gpui/src/app.rs
+index 83a875614928c7cf6eaa280451ddb9cf7e14920b..1e6c020a1cf48aee4f33c81a50c125c924258dc1 100644
+--- a/crates/gpui/src/app.rs
++++ b/crates/gpui/src/app.rs
+@@ -53,15 +53,15 @@ use crate::{
+     Action, ActionBuildError, ActionRegistry, ActivationPolicy, ActivityGuard, Any, AnyView,
+     AnyWindowHandle, AppContext, AppLifecyclePhase, Arena, ArenaBox, Asset, AssetSource,
+     BackgroundExecutor, Bounds, ClipboardItem, ClipboardReadError, CursorStyle, DispatchPhase,
+-    DisplayChanges, DisplayEvent, DisplayId, EventEmitter, ExternalDragPayload, FocusHandle,
+-    FocusMap, ForegroundExecutor, Global, KeyBinding, KeyContext, Keymap, Keystroke, LayoutId,
+-    Menu, MenuItem, MissingGlyph, OwnedMenu, PathPromptOptions, Pixels, Platform, PlatformDisplay,
+-    PlatformKeyboardLayout, PlatformKeyboardMapper, Point, PowerMode, Priority, PromptBuilder,
+-    PromptButton, PromptHandle, PromptLevel, Render, RenderImage, RenderablePromptHandle,
+-    Reservation, ScreenCaptureSource, SharedString, SubscriberSet, Subscription, SvgRenderer,
+-    SystemNotification, SystemNotificationResponse, Task, TextRenderingMode, TextSystem,
+-    ThermalState, Window, WindowAppearance, WindowButtonLayout, WindowHandle, WindowId,
+-    WindowInvalidator, WindowingRequest,
++    DisplayChanges, DisplayEvent, DisplayId, DraggedText, EventEmitter, ExternalDragPayload,
++    FocusHandle, FocusMap, ForegroundExecutor, Global, KeyBinding, KeyContext, Keymap, Keystroke,
++    LayoutId, Menu, MenuItem, MissingGlyph, OwnedMenu, PathPromptOptions, Pixels, Platform,
++    PlatformDisplay, PlatformKeyboardLayout, PlatformKeyboardMapper, Point, PowerMode, Priority,
++    PromptBuilder, PromptButton, PromptHandle, PromptLevel, Render, RenderImage,
++    RenderablePromptHandle, Reservation, ScreenCaptureSource, SharedString, SubscriberSet,
++    Subscription, SvgRenderer, SystemNotification, SystemNotificationResponse, Task,
++    TextRenderingMode, TextSystem, ThermalState, Window, WindowAppearance, WindowButtonLayout,
++    WindowHandle, WindowId, WindowInvalidator, WindowingRequest,
+     colors::{Colors, GlobalColors},
+     hash, init_app_menus,
+ };
+@@ -3283,11 +3283,40 @@ impl App {
+         self.active_drag.is_some()
+     }
+ 
++    /// Whether a `T` is being dragged, such as [`ExternalPaths`](crate::ExternalPaths).
++    pub fn is_dragging<T: 'static>(&self) -> bool {
++        self.active_drag
++            .as_ref()
++            .is_some_and(|drag| drag.value.is::<T>())
++    }
++
+     /// Gets the cursor style of the currently active drag operation.
+     pub fn active_drag_cursor_style(&self) -> Option<CursorStyle> {
+         self.active_drag.as_ref().and_then(|drag| drag.cursor_style)
+     }
+ 
++    /// Starts dragging `text`, for an element that decides for itself when a press on its selected
++    /// text becomes a drag. Does nothing and returns `false` while something else is being dragged.
++    pub fn start_text_drag(&mut self, text: DraggedText, window: &mut Window) -> bool {
++        if self.active_drag.is_some() {
++            return false;
++        }
++        self.active_drag = Some(AnyDrag {
++            view: self.new(|_| text.clone()).into(),
++            value: Arc::new(text),
++            cursor_offset: Point::default(),
++            cursor_style: Some(CursorStyle::Arrow),
++            external_payload_source: None,
++        });
++        window.refresh();
++        true
++    }
++
++    /// The text being dragged, if that is what is.
++    pub(crate) fn dragged_text(&self) -> Option<&DraggedText> {
++        self.active_drag.as_ref()?.value.downcast_ref()
++    }
++
+     /// Stops active drag and clears any related effects.
+     pub fn stop_active_drag(&mut self, window: &mut Window) -> bool {
+         if self.active_drag.is_some() {
+@@ -3370,7 +3399,11 @@ impl App {
+     ) -> bool {
+         if let Some(ref mut drag) = self.active_drag {
+             drag.cursor_style = Some(cursor_style);
+-            window.refresh();
++            // The drag's cursor wins over the views' without a redraw. Text redraws only what it
++            // is over.
++            if !self.is_dragging::<DraggedText>() {
++                window.refresh();
++            }
+             true
+         } else {
+             false
+diff --git a/crates/gpui/src/elements/div.rs b/crates/gpui/src/elements/div.rs
+index 00dce5a0f01748c12b450d263942e313b9a60989..094e4b8155f82672477ef5b3efe5b396dfa332d9 100644
+--- a/crates/gpui/src/elements/div.rs
++++ b/crates/gpui/src/elements/div.rs
+@@ -17,7 +17,7 @@
+ 
+ use crate::{
+     Action, AnyDrag, AnyElement, AnyTooltip, AnyView, App, BackGestureEvent, Bounds, ClickEvent,
+-    DispatchPhase, Display, Element, ElementId, Entity, EntityId, ExternalDragPayload,
++    DispatchPhase, Display, DraggedText, Element, ElementId, Entity, EntityId, ExternalDragPayload,
+     ExternalDragPayloadSource, FileDropEvent, FocusHandle, Global, GlobalElementId, Hitbox,
+     HitboxBehavior, HitboxId, InspectorElementId, IsZero, KeyContext, KeyDownEvent, KeyUpEvent,
+     KeyboardButton, KeyboardClickEvent, LayoutId, LongPressEvent, ModifiersChangedEvent,
+@@ -48,7 +48,8 @@ type StackSafe<T> = stacksafe::StackSafe<T>;
+ #[cfg(not(feature = "stacker"))]
+ type StackSafe<T> = T;
+ 
+-const DRAG_THRESHOLD: f64 = 2.;
++/// How far the pointer moves from a press, in pixels, before the press becomes a drag.
++pub const DRAG_THRESHOLD: f64 = 2.;
+ const DEFAULT_TOOLTIP_SHOW_DELAY: Duration = Duration::from_millis(500);
+ const HOVERABLE_TOOLTIP_HIDE_DELAY: Duration = Duration::from_millis(500);
+ 
+@@ -62,6 +63,14 @@ pub struct GroupStyle {
+     pub style: Box<StyleRefinement>,
+ }
+ 
++/// Redraws `view` for a change of what is hovered. Not while text is dragged: nothing is styled as
++/// hovered then, and the end of the drag redraws everything.
++fn notify_hover(view: EntityId, cx: &mut App) {
++    if !cx.is_dragging::<DraggedText>() {
++        cx.notify(view);
++    }
++}
++
+ /// An event for when a drag is moving over this element, with the given state type.
+ pub struct DragMoveEvent<T> {
+     /// The mouse move event that triggered this drag move event.
+@@ -69,6 +78,10 @@ pub struct DragMoveEvent<T> {
+ 
+     /// The bounds of this element.
+     pub bounds: Bounds<Pixels>,
++
++    /// Whether this element is under the pointer, with nothing in front of it. A drop now would
++    /// reach its `on_drop`.
++    pub hovered: bool,
+     drag: PhantomData<T>,
+     dragged_item: Arc<dyn Any>,
+ }
+@@ -372,6 +385,7 @@ impl Interactivity {
+                         &DragMoveEvent {
+                             event: event.clone(),
+                             bounds: hitbox.bounds,
++                            hovered: hitbox.is_hovered(window),
+                             drag: PhantomData,
+                             dragged_item: Arc::clone(&drag.value),
+                         },
+@@ -3170,7 +3184,7 @@ impl Interactivity {
+                             element: None,
+                             ..reconciled.get()
+                         });
+-                        cx.notify(current_view);
++                        notify_hover(current_view, cx);
+                     }
+                 },
+             );
+@@ -3202,7 +3216,7 @@ impl Interactivity {
+                                     group: None,
+                                     ..reconciled.get()
+                                 });
+-                                cx.notify(current_view);
++                                notify_hover(current_view, cx);
+                             }
+                         }
+                     },
+@@ -3216,7 +3230,64 @@ impl Interactivity {
+         let drop_listeners = mem::take(&mut self.drop_listeners);
+         let click_listeners = mem::take(&mut self.click_listeners);
+         let aux_click_listeners = mem::take(&mut self.aux_click_listeners);
+-        let can_drop_predicate = mem::take(&mut self.can_drop_predicate);
++        let can_drop_predicate = mem::take(&mut self.can_drop_predicate).map(Rc::new);
++
++        // A move of dragged text redraws no view of its own accord, so one that is styled while
++        // text is over it is redrawn as the text comes and goes.
++        let is_text = |drag_type: &TypeId| *drag_type == TypeId::of::<DraggedText>();
++        let text_styled = self
++            .drag_over_styles
++            .iter()
++            .filter(|(drag_type, _)| is_text(drag_type))
++            .map(|_| hitbox.id)
++            .chain(
++                self.group_drag_over_styles
++                    .iter()
++                    .filter(|(drag_type, _)| is_text(drag_type))
++                    .filter_map(|(_, style)| GroupHitboxes::get(&style.group, cx)),
++            )
++            .collect::<Vec<_>>();
++        for hitbox_id in text_styled {
++            let current_view = window.current_view();
++            let mut was_over = cx.is_dragging::<DraggedText>() && hitbox_id.is_hovered(window);
++            window.on_mouse_event_in_phase(
++                crate::window::MOUSE_PHASE_CAPTURE,
++                move |_: &MouseMoveEvent, _, window, cx| {
++                    let is_over = cx.is_dragging::<DraggedText>() && hitbox_id.is_hovered(window);
++                    if is_over != was_over {
++                        was_over = is_over;
++                        window.redraw_view(current_view);
++                    }
++                },
++            );
++        }
++
++        if drop_listeners
++            .iter()
++            .any(|(drop_type, _)| *drop_type == TypeId::of::<DraggedText>())
++        {
++            // The platform asks on every move whether a drop here would do something.
++            let hitbox = hitbox.clone();
++            let can_drop_predicate = can_drop_predicate.clone();
++            window.on_mouse_event_in_phase(crate::window::MOUSE_PHASE_CAPTURE, {
++                move |_: &MouseMoveEvent, phase, window, cx| {
++                    if phase != DispatchPhase::Capture
++                        || window.text_drop_accepted
++                        || !cx.is_dragging::<DraggedText>()
++                        || !hitbox.is_hovered(window)
++                    {
++                        return;
++                    }
++                    let Some(drag) = cx.active_drag.take() else {
++                        return;
++                    };
++                    window.text_drop_accepted = can_drop_predicate
++                        .as_ref()
++                        .is_none_or(|can_drop| can_drop(drag.value.as_ref(), window, cx));
++                    cx.active_drag = Some(drag);
++                }
++            });
++        }
+ 
+         if !drop_listeners.is_empty() {
+             let hitbox = hitbox.clone();
+@@ -3662,7 +3733,7 @@ impl Interactivity {
+                 move |_: &MouseMoveEvent, phase, window, cx| {
+                     let hovered = group_hitbox.is_hovered(window);
+                     if phase == DispatchPhase::Capture && hovered != was_hovered {
+-                        cx.notify(current_view);
++                        notify_hover(current_view, cx);
+                     }
+                 },
+             );
+diff --git a/crates/gpui/src/gpui.rs b/crates/gpui/src/gpui.rs
+index 012d6a1d0aa98b6cb2cccf22329257b7bc92afce..82650d1e441ab9a4919b6084ae96c10000cf482d 100644
+--- a/crates/gpui/src/gpui.rs
++++ b/crates/gpui/src/gpui.rs
+@@ -56,6 +56,7 @@ mod subscription;
+ mod svg_renderer;
+ mod tab_stop;
+ mod taffy;
++mod text_drag_preview;
+ mod text_system;
+ mod util;
+ mod view;
+@@ -144,6 +145,7 @@ pub use styled::*;
+ pub use subscription::*;
+ pub use svg_renderer::*;
+ pub use taffy::{AvailableSpace, LayoutId};
++pub use text_drag_preview::TextDragPreview;
+ pub use text_system::*;
+ pub use util::{FutureExt, Timeout};
+ pub use view::*;
+diff --git a/crates/gpui/src/interactive.rs b/crates/gpui/src/interactive.rs
+index 054c0a605c24ecc1df47169643dd053af4247966..6fedee56971a238a1f0f8d6288480770024e22a6 100644
+--- a/crates/gpui/src/interactive.rs
++++ b/crates/gpui/src/interactive.rs
+@@ -1,6 +1,7 @@
+ use crate::{
+-    BackGestureEvent, Bounds, Capslock, Context, Empty, IntoElement, Keystroke, LongPressEvent,
+-    Modifiers, Pixels, Point, Render, TouchDragEvent, Window, point, seal::Sealed,
++    BackGestureEvent, Bounds, Capslock, Context, Empty, EntityId, IntoElement, Keystroke,
++    LongPressEvent, Modifiers, Pixels, Point, Render, SharedString, TextDragPreview,
++    TouchDragEvent, Window, point, seal::Sealed,
+ };
+ use smallvec::SmallVec;
+ use std::{any::Any, fmt::Debug, ops::Deref, path::PathBuf};
+@@ -753,7 +754,66 @@ impl Render for ExternalPaths {
+     }
+ }
+ 
+-/// A file drop event from the platform, generated when files are dragged and dropped onto the window.
++/// Text being dragged, from another application or from a selection in this one.
++///
++/// An element takes it with `on_drop::<DraggedText>`. The platform offers text from another
++/// application, and shows its user that a drop would do something, only while such an element is
++/// under the pointer. The text is whatever the other application wrote: treat it as untrusted.
++#[derive(Debug, Clone, Default, Eq, PartialEq)]
++pub struct DraggedText {
++    text: SharedString,
++    source: Option<EntityId>,
++    preview: Option<TextDragPreview>,
++}
++
++impl DraggedText {
++    /// Creates dragged text that came from outside the application.
++    pub fn new(text: impl Into<SharedString>) -> Self {
++        Self {
++            text: text.into(),
++            source: None,
++            preview: None,
++        }
++    }
++
++    /// Sets the entity whose text is dragged, so that a drop on it can move the text.
++    pub fn with_source(mut self, source: EntityId) -> Self {
++        self.source = Some(source);
++        self
++    }
++
++    /// Sets what shows under the pointer while the text is dragged.
++    pub fn with_preview(mut self, preview: Option<TextDragPreview>) -> Self {
++        self.preview = preview;
++        self
++    }
++
++    /// The text.
++    pub fn text(&self) -> &SharedString {
++        &self.text
++    }
++
++    /// The entity whose text is dragged, or `None` for text from another application.
++    pub fn source(&self) -> Option<EntityId> {
++        self.source
++    }
++
++    /// What shows under the pointer while the text is dragged, or `None` for text from another
++    /// application, which shows its own.
++    pub fn preview(&self) -> Option<&TextDragPreview> {
++        self.preview.as_ref()
++    }
++}
++
++impl Render for DraggedText {
++    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
++        // the other application draws what it drags, and the window draws the preview
++        Empty
++    }
++}
++
++/// A drop event from the platform, generated when files or text are dragged and dropped onto the
++/// window from another application.
+ #[derive(Debug, Clone)]
+ pub enum FileDropEvent {
+     /// The files have entered the window.
+@@ -763,6 +823,13 @@ pub enum FileDropEvent {
+         /// The paths of the files that are being dragged.
+         paths: ExternalPaths,
+     },
++    /// Text, and no files, has entered the window. The events after it are the ones for files.
++    TextEntered {
++        /// The position of the mouse relative to the window.
++        position: Point<Pixels>,
++        /// The text that is being dragged.
++        text: DraggedText,
++    },
+     /// The files are being dragged over the window
+     Pending {
+         /// The position of the mouse relative to the window.
+diff --git a/crates/gpui/src/scene.rs b/crates/gpui/src/scene.rs
+index f7f56aa5083a0661dc12b9b015e70565c07b1991..73899912403b31aedf10bd51e7d0ab44a993869d 100644
+--- a/crates/gpui/src/scene.rs
++++ b/crates/gpui/src/scene.rs
+@@ -66,8 +66,23 @@ pub struct Scene {
+     pub native_views: Vec<PaintNativeView>,
+     animations: Vec<SpriteAnimation>,
+     sort_keys: Vec<(u64, u32)>,
++    overlay: Option<Overlay>,
+ }
+ 
++/// Text painted above everything else, which moves without the scene being rebuilt. Its primitives
++/// are the last of each kind, by how many there are.
++#[derive(Default)]
++struct Overlay {
++    moved: Point<ScaledPixels>,
++    underlines: usize,
++    monochrome_sprites: usize,
++    subpixel_sprites: usize,
++    polychrome_sprites: usize,
++}
++
++/// Above every primitive painted the usual way. The batches use `u32::MAX` for "none left".
++const OVERLAY_ORDER: DrawOrder = DrawOrder::MAX - 1;
++
+ #[expect(missing_docs)]
+ impl Scene {
+     pub fn clear(&mut self) {
+@@ -86,6 +101,74 @@ impl Scene {
+         self.native_views.clear();
+         self.animations.clear();
+         self.sort_keys.clear();
++        self.overlay = None;
++    }
++
++    /// The primitives text is painted with, in no order between the kinds.
++    pub(crate) fn text_primitives(&self) -> impl Iterator<Item = Primitive> + '_ {
++        let underlines = self.underlines.iter().copied().map(Primitive::from);
++        let monochrome = self.monochrome_sprites.iter().copied().map(Primitive::from);
++        let subpixel = self.subpixel_sprites.iter().copied().map(Primitive::from);
++        let polychrome = self.polychrome_sprites.iter().copied().map(Primitive::from);
++        underlines
++            .chain(monochrome)
++            .chain(subpixel)
++            .chain(polychrome)
++    }
++
++    /// Paints text primitives of an earlier scene above everything in this one, `moved` from where
++    /// they were. Once a scene, before [`Self::finish`].
++    pub(crate) fn set_overlay(&mut self, primitives: &[Primitive], moved: Point<ScaledPixels>) {
++        debug_assert!(self.overlay.is_none(), "one overlay a scene");
++        let mut overlay = Overlay {
++            moved,
++            ..Default::default()
++        };
++        for primitive in primitives {
++            match primitive {
++                Primitive::Underline(_) => overlay.underlines += 1,
++                Primitive::MonochromeSprite(_) => overlay.monochrome_sprites += 1,
++                Primitive::SubpixelSprite(_) => overlay.subpixel_sprites += 1,
++                Primitive::PolychromeSprite(_) => overlay.polychrome_sprites += 1,
++                _ => {
++                    debug_assert!(false, "only text is painted in the overlay");
++                    continue;
++                }
++            }
++            self.push_primitive(primitive.clone().moved(moved), OVERLAY_ORDER);
++        }
++        self.overlay = Some(overlay);
++    }
++
++    /// Moves the overlay of a finished scene to `moved` from where its primitives were painted.
++    /// Returns whether that changed anything.
++    pub(crate) fn move_overlay(&mut self, moved: Point<ScaledPixels>) -> bool {
++        fn last<T>(primitives: &mut [T], count: usize) -> &mut [T] {
++            let start = primitives.len() - count;
++            &mut primitives[start..]
++        }
++        let Some(overlay) = &mut self.overlay else {
++            return false;
++        };
++        let by = moved - overlay.moved;
++        overlay.moved = moved;
++        let shift = |bounds: &mut Bounds<ScaledPixels>, mask: &mut ContentMask<ScaledPixels>| {
++            bounds.origin += by;
++            mask.bounds.origin += by;
++        };
++        for underline in last(&mut self.underlines, overlay.underlines) {
++            shift(&mut underline.bounds, &mut underline.content_mask);
++        }
++        for sprite in last(&mut self.monochrome_sprites, overlay.monochrome_sprites) {
++            shift(&mut sprite.bounds, &mut sprite.content_mask);
++        }
++        for sprite in last(&mut self.subpixel_sprites, overlay.subpixel_sprites) {
++            shift(&mut sprite.bounds, &mut sprite.content_mask);
++        }
++        for sprite in last(&mut self.polychrome_sprites, overlay.polychrome_sprites) {
++            shift(&mut sprite.bounds, &mut sprite.content_mask);
++        }
++        by != Point::default()
+     }
+ 
+     /// Inserts a sprite that [`Self::advance_animations`] keeps moving. The
+@@ -542,7 +625,47 @@ impl Primitive {
+         }
+     }
+ 
+-    fn clipped_bounds(&self) -> Bounds<ScaledPixels> {
++    pub(crate) fn order(&self) -> DrawOrder {
++        match self {
++            Primitive::Shadow(shadow) => shadow.order,
++            Primitive::Quad(quad) => quad.order,
++            Primitive::Path(path) => path.order,
++            Primitive::Underline(underline) => underline.order,
++            Primitive::MonochromeSprite(sprite) => sprite.order,
++            Primitive::SubpixelSprite(sprite) => sprite.order,
++            Primitive::PolychromeSprite(sprite) => sprite.order,
++            Primitive::Surface(surface) => surface.order,
++            Primitive::NativeView(native_view) => native_view.order,
++        }
++    }
++
++    /// A text primitive with less of its color.
++    pub(crate) fn faded(mut self, opacity: f32) -> Self {
++        match &mut self {
++            Primitive::Underline(underline) => underline.color.a *= opacity,
++            Primitive::MonochromeSprite(sprite) => sprite.color.a *= opacity,
++            Primitive::SubpixelSprite(sprite) => sprite.color.a *= opacity,
++            Primitive::PolychromeSprite(sprite) => sprite.opacity *= opacity,
++            _ => {}
++        }
++        self
++    }
++
++    /// A text primitive somewhere else, all of what was visible of it.
++    pub(crate) fn moved(mut self, by: Point<ScaledPixels>) -> Self {
++        let (bounds, mask) = match &mut self {
++            Primitive::Underline(underline) => (&mut underline.bounds, &mut underline.content_mask),
++            Primitive::MonochromeSprite(sprite) => (&mut sprite.bounds, &mut sprite.content_mask),
++            Primitive::SubpixelSprite(sprite) => (&mut sprite.bounds, &mut sprite.content_mask),
++            Primitive::PolychromeSprite(sprite) => (&mut sprite.bounds, &mut sprite.content_mask),
++            _ => return self,
++        };
++        bounds.origin += by;
++        mask.bounds.origin += by;
++        self
++    }
++
++    pub(crate) fn clipped_bounds(&self) -> Bounds<ScaledPixels> {
+         self.transformation()
+             .transform_bounds(*self.bounds())
+             .intersect(&self.content_mask().bounds)
+diff --git a/crates/gpui/src/text_drag_preview.rs b/crates/gpui/src/text_drag_preview.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..b49a6f4c5557fd941c9949fe453a773f26bb8967
+--- /dev/null
++++ b/crates/gpui/src/text_drag_preview.rs
+@@ -0,0 +1,444 @@
++use std::{fmt, rc::Rc};
++
++use crate::{
++    Bounds, ContentMask, DrawOrder, Pixels, Point, Primitive, ScaledPixels, Scene, Window, point,
++    px, size,
++};
++
++/// How much of the text's own color its preview keeps, so that what is under it shows through.
++const OPACITY: f32 = 0.7;
++/// How far the preview reaches from where the text was grabbed. A longer selection would cover the
++/// place it is dragged to.
++const REACH: Point<Pixels> = Point {
++    x: px(480.),
++    y: px(240.),
++};
++
++/// Selected text as a window last painted it, to show under the pointer while it is dragged: its
++/// glyphs, the images between them and the lines through them, without what is behind them.
++///
++/// Create one with [`Window::text_drag_preview`].
++#[derive(Clone)]
++pub struct TextDragPreview(Rc<PaintedText>);
++
++struct PaintedText {
++    primitives: Vec<Primitive>,
++    bounds: Bounds<ScaledPixels>,
++    grabbed_at: Point<ScaledPixels>,
++    scale_factor: f32,
++}
++
++impl PartialEq for TextDragPreview {
++    fn eq(&self, other: &Self) -> bool {
++        Rc::ptr_eq(&self.0, &other.0)
++    }
++}
++
++impl Eq for TextDragPreview {}
++
++impl fmt::Debug for TextDragPreview {
++    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
++        formatter
++            .debug_struct("TextDragPreview")
++            .field("primitives", &self.0.primitives.len())
++            .field("bounds", &self.0.bounds)
++            .finish()
++    }
++}
++
++impl TextDragPreview {
++    /// The text in the places `selected`, one or more to a line, of `scene`.
++    pub(crate) fn new(
++        scene: &Scene,
++        selected: &[Bounds<Pixels>],
++        grabbed_at: Point<Pixels>,
++        scale_factor: f32,
++    ) -> Option<Self> {
++        let reach = Bounds::centered_at(grabbed_at, size(REACH.x * 2., REACH.y * 2.));
++        let selected = selected
++            .iter()
++            // Letters are higher or lower than the middle of their row: it shows whole or not.
++            .filter(|bounds| (bounds.center().y - grabbed_at.y).abs() <= REACH.y)
++            .map(|bounds| {
++                let left = bounds.left().max(reach.left());
++                let right = bounds.right().min(reach.right());
++                Bounds::from_corners(point(left, bounds.top()), point(right, bounds.bottom()))
++            })
++            .map(|bounds| bounds.scale(scale_factor))
++            .filter(|bounds| !bounds.is_empty())
++            .collect::<Vec<_>>();
++        let floating = selected
++            .iter()
++            .flat_map(|selected| floating_over(scene, selected))
++            .collect::<Vec<_>>();
++        let mut primitives = Vec::new();
++        let mut painted: Option<Bounds<ScaledPixels>> = None;
++        for mut primitive in scene.text_primitives() {
++            let bounds = *primitive.bounds();
++            let Some(selected) = selected.iter().find(|selected| match primitive {
++                // A line runs on past the end of the selection.
++                Primitive::Underline(_) => selected.intersects(&bounds),
++                _ => selected.contains(&bounds.center()),
++            }) else {
++                continue;
++            };
++            let is_floating = floating.iter().any(|(above, order)| {
++                primitive.order() >= *order && above.contains(&bounds.center())
++            });
++            if is_floating {
++                continue;
++            }
++            if let Primitive::Underline(underline) = &mut primitive {
++                underline.content_mask = ContentMask {
++                    bounds: underline.content_mask.bounds.intersect(selected),
++                };
++            }
++            let visible = primitive.clipped_bounds();
++            if visible.is_empty() {
++                continue;
++            }
++            painted = Some(painted.map_or(visible, |painted| painted.union(&visible)));
++            primitives.push(primitive.faded(OPACITY));
++        }
++        Some(Self(Rc::new(PaintedText {
++            primitives,
++            bounds: painted?,
++            grabbed_at: grabbed_at.scale(scale_factor),
++            scale_factor,
++        })))
++    }
++
++    /// The preview's primitives, and how far to move them from where they were painted for a
++    /// pointer at `position`: by whole device pixels, which keeps the glyphs as sharp as they were.
++    pub(crate) fn at(
++        &self,
++        position: Point<Pixels>,
++        scale_factor: f32,
++    ) -> Option<(&[Primitive], Point<ScaledPixels>)> {
++        // The glyphs were rasterized for one scale.
++        (self.0.scale_factor == scale_factor).then(|| {
++            let moved = position.scale(scale_factor) - self.0.grabbed_at;
++            (
++                self.0.primitives.as_slice(),
++                moved.map(|distance| ScaledPixels(distance.0.round())),
++            )
++        })
++    }
++}
++
++/// Where the drawing order of the row of text `selected` begins.
++fn first_order(scene: &Scene, selected: &Bounds<ScaledPixels>) -> Option<DrawOrder> {
++    scene
++        .text_primitives()
++        .filter(|primitive| selected.contains(&primitive.bounds().center()))
++        .map(|primitive| primitive.order())
++        .min()
++}
++
++/// What floats over the row of text `selected`, such as a toolbar: the places of the opaque quads
++/// painted after it that reach out of the row, and their order. A background behind some of the
++/// text's words stays within it.
++fn floating_over(
++    scene: &Scene,
++    selected: &Bounds<ScaledPixels>,
++) -> Vec<(Bounds<ScaledPixels>, DrawOrder)> {
++    let Some(first) = first_order(scene, selected) else {
++        return Vec::new();
++    };
++    let height = selected.size.height * 1.25;
++    scene
++        .quads
++        .iter()
++        .filter(|quad| {
++            quad.order > first
++                && quad
++                    .background
++                    .as_solid()
++                    .is_some_and(|color| color.is_opaque())
++        })
++        .map(|quad| (quad.bounds.intersect(&quad.content_mask.bounds), quad.order))
++        .filter(|(bounds, _)| bounds.size.height > height && bounds.intersects(selected))
++        .collect()
++}
++
++impl Window {
++    /// The text this window last painted in the places `selected`, each on one line of it, to show
++    /// under the pointer while it is dragged from `grabbed_at`. `None` when there is none.
++    pub fn text_drag_preview(
++        &self,
++        selected: &[Bounds<Pixels>],
++        grabbed_at: Point<Pixels>,
++    ) -> Option<TextDragPreview> {
++        TextDragPreview::new(
++            &self.rendered_frame.scene,
++            selected,
++            grabbed_at,
++            self.scale_factor(),
++        )
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use std::cell::Cell;
++
++    use super::*;
++    use crate::{
++        AnyWindowHandle, AppContext as _, AtlasTextureId, AtlasTextureKind, AtlasTile, Context,
++        DevicePixels, DraggedText, EntityId, IntoElement, Modifiers, MonochromeSprite, MouseButton,
++        MouseMoveEvent, ParentElement as _, PrimitiveBatch, Quad, Render, Styled as _,
++        TestAppContext, TileId, TransformationMatrix, Underline, black, div, point,
++    };
++
++    fn scaled(x: f32, y: f32, width: f32, height: f32) -> Bounds<ScaledPixels> {
++        Bounds::new(
++            point(ScaledPixels(x), ScaledPixels(y)),
++            size(ScaledPixels(width), ScaledPixels(height)),
++        )
++    }
++
++    fn everywhere() -> ContentMask<ScaledPixels> {
++        ContentMask {
++            bounds: scaled(0., 0., 1000., 1000.),
++        }
++    }
++
++    fn glyph(x: f32, y: f32) -> MonochromeSprite {
++        MonochromeSprite {
++            order: 0,
++            animation: Default::default(),
++            bounds: scaled(x, y, 8., 10.),
++            content_mask: everywhere(),
++            color: black(),
++            tile: AtlasTile {
++                texture_id: AtlasTextureId {
++                    index: 0,
++                    kind: AtlasTextureKind::Monochrome,
++                },
++                tile_id: TileId(0),
++                padding: 0,
++                bounds: Bounds::new(Point::default(), size(DevicePixels(8), DevicePixels(10))),
++            },
++            transformation: TransformationMatrix::unit(),
++        }
++    }
++
++    /// Two underlined rows of ten glyphs on a background, at twice the scale.
++    fn page() -> Scene {
++        let mut scene = Scene::default();
++        scene.insert_primitive(Quad {
++            bounds: scaled(0., 0., 200., 100.),
++            content_mask: everywhere(),
++            background: crate::white().into(),
++            ..Default::default()
++        });
++        for row in 0..2 {
++            let y = row as f32 * 20.;
++            for column in 0..10 {
++                scene.insert_primitive(glyph(column as f32 * 10., y));
++            }
++            scene.insert_primitive(Underline {
++                order: 0,
++                pad: 0,
++                bounds: scaled(0., y + 12., 100., 2.),
++                content_mask: everywhere(),
++                color: black(),
++                thickness: ScaledPixels(2.),
++                wavy: false.into(),
++            });
++        }
++        scene.finish();
++        scene
++    }
++
++    fn row(left: f32, right: f32, y: f32) -> Bounds<Pixels> {
++        Bounds::from_corners(point(px(left), px(y)), point(px(right), px(y + 10.)))
++    }
++
++    #[test]
++    fn it_is_the_selected_text_alone_and_faded() {
++        let scene = page();
++        // From the ninth glyph of the first row to the second of the next.
++        let selected = [row(40., 50., 0.), row(0., 10., 10.)];
++        let preview = TextDragPreview::new(&scene, &selected, point(px(45.), px(5.)), 2.).unwrap();
++        let (primitives, moved) = preview.at(point(px(50.), px(15.)), 2.).unwrap();
++        assert_eq!(moved, point(ScaledPixels(10.), ScaledPixels(20.)));
++        let glyphs = primitives
++            .iter()
++            .filter_map(|primitive| match primitive {
++                Primitive::MonochromeSprite(sprite) => Some((sprite.bounds.origin, sprite.color.a)),
++                _ => None,
++            })
++            .collect::<Vec<_>>();
++        let at = |x, y| (point(ScaledPixels(x), ScaledPixels(y)), OPACITY);
++        assert_eq!(
++            glyphs,
++            [at(80., 0.), at(90., 0.), at(0., 20.), at(10., 20.)]
++        );
++        let lines = primitives
++            .iter()
++            .filter(|primitive| matches!(primitive, Primitive::Underline(_)))
++            .map(|line| line.clipped_bounds())
++            .collect::<Vec<_>>();
++        assert_eq!(lines, [scaled(80., 12., 20., 2.), scaled(0., 32., 20., 2.)]);
++        assert_eq!(primitives.len(), 6, "no background");
++
++        assert!(
++            preview.at(point(px(50.), px(15.)), 1.).is_none(),
++            "its glyphs are for another scale"
++        );
++        let blank = [row(200., 300., 0.)];
++        assert!(TextDragPreview::new(&scene, &blank, Point::default(), 2.).is_none());
++    }
++
++    #[test]
++    fn what_floats_over_the_text_is_no_part_of_it() {
++        let mut scene = Scene::default();
++        let quad = |bounds| Quad {
++            bounds,
++            content_mask: everywhere(),
++            background: black().into(),
++            ..Default::default()
++        };
++        for column in 0..4 {
++            scene.insert_primitive(glyph(column as f32 * 10., 10.));
++        }
++        // A background of the third word, then a toolbar over the end of the row.
++        scene.insert_primitive(quad(scaled(20., 9., 10., 12.)));
++        scene.insert_primitive(glyph(20., 10.));
++        scene.insert_primitive(quad(scaled(28., 0., 50., 24.)));
++        scene.insert_primitive(glyph(31., 8.));
++        scene.finish();
++        let row = Bounds::from_corners(point(px(0.), px(10.)), point(px(40.), px(20.)));
++        let preview = TextDragPreview::new(&scene, &[row], Point::default(), 1.).unwrap();
++        let mut left = preview
++            .0
++            .primitives
++            .iter()
++            .map(|glyph| glyph.bounds().origin.x.0)
++            .collect::<Vec<_>>();
++        left.sort_by(f32::total_cmp);
++        assert_eq!(left, [0., 10., 20., 20., 30.], "all but the toolbar's own");
++    }
++
++    #[test]
++    fn a_long_selection_shows_what_is_near_the_pointer() {
++        let mut scene = Scene::default();
++        for row in 0..100 {
++            // A low letter and a high one.
++            scene.insert_primitive(glyph(0., row as f32 * 10. - 2.));
++            scene.insert_primitive(glyph(10., row as f32 * 10. + 2.));
++            scene.insert_primitive(glyph(900., row as f32 * 10.));
++        }
++        scene.finish();
++        let rows = (0..100)
++            .map(|at| row(0., 1000., at as f32 * 10.))
++            .collect::<Vec<_>>();
++        let grabbed_at = point(px(4.), px(500.));
++        let preview = TextDragPreview::new(&scene, &rows, grabbed_at, 1.).unwrap();
++        let (primitives, _) = preview.at(grabbed_at, 1.).unwrap();
++        assert_eq!(primitives.len(), 96, "48 whole rows, up to its reach");
++    }
++
++    #[test]
++    fn it_is_above_everything_and_moves_within_the_scene() {
++        let page = page();
++        let preview =
++            TextDragPreview::new(&page, &[row(0., 50., 0.)], Point::default(), 2.).unwrap();
++        let (primitives, moved) = preview.at(point(px(30.), px(20.)), 2.).unwrap();
++        let mut scene = Scene::default();
++        scene.set_overlay(primitives, moved);
++        // Painted later, and still below.
++        scene.insert_primitive(glyph(60., 40.));
++        scene.replay(0..page.len(), &page);
++        scene.finish();
++        let batches = scene.batches().collect::<Vec<_>>();
++        let Some(PrimitiveBatch::MonochromeSprites { range, .. }) = batches.last() else {
++            panic!("the preview's glyphs are not on top: {batches:?}");
++        };
++        assert_eq!(range.len(), 10);
++        let first = |scene: &Scene| {
++            let glyph = scene.monochrome_sprites[scene.monochrome_sprites.len() - 10];
++            (glyph.bounds.origin, glyph.content_mask.bounds.origin)
++        };
++        let there = point(ScaledPixels(60.), ScaledPixels(40.));
++        assert_eq!(first(&scene), (there, there));
++
++        let (_, moved) = preview.at(point(px(31.), px(22.)), 2.).unwrap();
++        assert!(scene.move_overlay(moved));
++        let there = point(ScaledPixels(62.), ScaledPixels(44.));
++        assert_eq!(first(&scene), (there, there));
++        assert!(!scene.move_overlay(moved), "it is there already");
++        let underneath = scene.monochrome_sprites.iter().take(21);
++        assert!(
++            underneath
++                .into_iter()
++                .any(|glyph| glyph.bounds.origin.x.0 == 60.)
++        );
++        assert!(!Scene::default().move_overlay(moved));
++    }
++
++    struct Line(Rc<Cell<usize>>);
++
++    impl Render for Line {
++        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
++            self.0.set(self.0.get() + 1);
++            div().size_full().underline().child("some words")
++        }
++    }
++
++    #[gpui::test]
++    fn a_move_takes_it_along_without_drawing_a_frame(cx: &mut TestAppContext) {
++        let renders = Rc::new(Cell::new(0));
++        let window: AnyWindowHandle = cx
++            .add_window({
++                let renders = renders.clone();
++                move |_, _| Line(renders)
++            })
++            .into();
++        let origin = |window: &Window| {
++            let preview = window.rendered_frame.scene.underlines.last().unwrap();
++            (
++                window.rendered_frame.scene.underlines.len(),
++                preview.bounds.origin,
++            )
++        };
++        cx.update_window(window, |_, window, cx| {
++            window.draw(cx).clear(cx);
++            let (lines, painted) = origin(window);
++            assert_eq!(lines, 1);
++            let line = Bounds::new(Point::default(), size(px(200.), px(40.)));
++            let preview = window.text_drag_preview(&[line], Point::default());
++            assert!(preview.is_some());
++            let text = DraggedText::new("some words")
++                .with_source(EntityId::from(7))
++                .with_preview(preview);
++            assert!(cx.start_text_drag(text, window));
++            window.draw(cx).clear(cx);
++            assert_eq!(origin(window).0, 2);
++
++            renders.set(0);
++            let by = point(px(30.), px(12.));
++            window.dispatch_event(
++                crate::PlatformInput::MouseMove(MouseMoveEvent {
++                    position: by,
++                    pressed_button: Some(MouseButton::Left),
++                    modifiers: Modifiers::default(),
++                }),
++                cx,
++            );
++            assert_eq!(
++                origin(window),
++                (2, painted + by.scale(window.scale_factor()))
++            );
++            assert!(!window.invalidator.is_dirty(), "nothing is drawn again");
++            assert!(window.needs_present.get(), "the frame is shown again");
++            assert_eq!(renders.get(), 0);
++
++            cx.stop_active_drag(window);
++            window.draw(cx).clear(cx);
++            assert_eq!(origin(window), (1, painted));
++        })
++        .unwrap();
++    }
++}
+diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
+index c2ddab2e99f166c604a7dc5a46706db21747ec14..9af3201d02785cd1f39cd9be226db1b2d451e0a0 100644
+--- a/crates/gpui/src/window.rs
++++ b/crates/gpui/src/window.rs
+@@ -11,21 +11,21 @@ use crate::{
+     AsyncWindowContext, AtlasKey, AtlasTextureId, AtlasTile, AvailableSpace, Background,
+     BorderStyle, Bounds, BoxShadow, Capslock, Context, Corners, CursorHideMode, CursorStyle,
+     Decorations, DevicePixels, DispatchActionListener, DispatchNodeId, DispatchTree, DisplayId,
+-    Edges, Effect, Entity, EntityId, EventEmitter, FileDropEvent, FontId, Global, GlobalElementId,
+-    GlyphId, GpuSpecs, Hsla, ImageId, InputHandler, InputPreference, IsZero, KeyBinding,
+-    KeyContext, KeyDownEvent, KeyEvent, Keystroke, KeystrokeEvent, LayoutId, LineLayoutIndex,
+-    Modifiers, ModifiersChangedEvent, MonochromeSprite, MouseButton, MouseEvent, MouseMoveEvent,
+-    MouseUpEvent, PaintedPath, Path, PathHash, Pixels, PlatformAtlas, PlatformDisplay,
+-    PlatformInput, PlatformInputHandler, PlatformWindow, Point, PolychromeSprite, Priority,
+-    PromptButton, PromptLevel, Quad, Render, RenderGlyphParams, RenderImage, RenderImageParams,
+-    RenderSvgParams, Replay, ResizeEdge, SMOOTH_SVG_SCALE_FACTOR, SUBPIXEL_VARIANTS_X,
+-    SUBPIXEL_VARIANTS_Y, ScaledPixels, Scene, Shadow, SharedString, Size, SpriteAnimation,
+-    SpriteAnimationId, StrikethroughStyle, Style, SubpixelSprite, Subscription, SystemWindowTab,
+-    SystemWindowTabController, TabStopMap, Task, TextInputConfiguration, TextInputStateChange,
+-    TextRenderingMode, TextStyle, TextStyleRefinement, ThermalState, TransformationMatrix,
+-    Underline, UnderlineStyle, WindowAppearance, WindowBackgroundAppearance, WindowBounds,
+-    WindowControls, WindowDecorations, WindowInsets, WindowOptions, WindowParams, WindowTextSystem,
+-    WindowVisibility, point, prelude::*, px, rems, size, transparent_black,
++    DraggedText, Edges, Effect, Entity, EntityId, EventEmitter, FileDropEvent, FontId, Global,
++    GlobalElementId, GlyphId, GpuSpecs, Hsla, ImageId, InputHandler, InputPreference, IsZero,
++    KeyBinding, KeyContext, KeyDownEvent, KeyEvent, Keystroke, KeystrokeEvent, LayoutId,
++    LineLayoutIndex, Modifiers, ModifiersChangedEvent, MonochromeSprite, MouseButton, MouseEvent,
++    MouseMoveEvent, MouseUpEvent, PaintedPath, Path, PathHash, Pixels, PlatformAtlas,
++    PlatformDisplay, PlatformInput, PlatformInputHandler, PlatformWindow, Point, PolychromeSprite,
++    Priority, PromptButton, PromptLevel, Quad, Render, RenderGlyphParams, RenderImage,
++    RenderImageParams, RenderSvgParams, Replay, ResizeEdge, SMOOTH_SVG_SCALE_FACTOR,
++    SUBPIXEL_VARIANTS_X, SUBPIXEL_VARIANTS_Y, ScaledPixels, Scene, Shadow, SharedString, Size,
++    SpriteAnimation, SpriteAnimationId, StrikethroughStyle, Style, SubpixelSprite, Subscription,
++    SystemWindowTab, SystemWindowTabController, TabStopMap, Task, TextInputConfiguration,
++    TextInputStateChange, TextRenderingMode, TextStyle, TextStyleRefinement, ThermalState,
++    TransformationMatrix, Underline, UnderlineStyle, WindowAppearance, WindowBackgroundAppearance,
++    WindowBounds, WindowControls, WindowDecorations, WindowInsets, WindowOptions, WindowParams,
++    WindowTextSystem, WindowVisibility, point, prelude::*, px, rems, size, transparent_black,
+ };
+ 
+ use crate::gestures::{GestureTuning, RecognizedTouchGesture, TouchGestureRecognizer};
+@@ -1828,6 +1828,8 @@ pub struct Window {
+     pub(crate) focus_lost_listeners: SingleSubscriberSet<AnyObserver>,
+     focus_lost_path: SmallVec<[FocusId; 8]>,
+     default_prevented: bool,
++    /// Whether the last event found an element that takes the text being dragged.
++    pub(crate) text_drop_accepted: bool,
+     mouse_position: Point<Pixels>,
+     mouse_hit_test: HitTest,
+     modifiers: Modifiers,
+@@ -3058,6 +3060,7 @@ impl Window {
+             focus_listeners: SingleSubscriberSet::new(),
+             focus_lost_listeners: SingleSubscriberSet::new(),
+             focus_lost_path: SmallVec::new(),
++            text_drop_accepted: false,
+             default_prevented: true,
+             mouse_position,
+             mouse_hit_test: HitTest::default(),
+@@ -3130,6 +3133,9 @@ impl Window {
+ pub struct DispatchEventResult {
+     pub propagate: bool,
+     pub default_prevented: bool,
++    /// Whether the window takes what another application drags over it: files always, text only
++    /// while an element with `on_drop::<DraggedText>` is under the pointer.
++    pub accepts_drop: bool,
+ }
+ 
+ /// Indicates which region of the window is visible. Content falling outside of this mask will not be
+@@ -4968,6 +4974,13 @@ impl Window {
+             prompt_element.paint(self, cx);
+         } else if let Some(mut drag_element) = active_drag_element {
+             drag_element.paint(self, cx);
++            if let Some((text, moved)) = cx
++                .dragged_text()
++                .and_then(|dragged| dragged.preview())
++                .and_then(|preview| preview.at(self.mouse_position, self.scale_factor))
++            {
++                self.next_frame.scene.set_overlay(text, moved);
++            }
+         } else if let Some(mut tooltip_element) = tooltip_element {
+             tooltip_element.paint(self, cx);
+         }
+@@ -7123,6 +7136,19 @@ impl Window {
+     /// Dispatch a mouse, keyboard, or touch event on the window.
+     #[profiling::function]
+     pub fn dispatch_event(&mut self, event: PlatformInput, cx: &mut App) -> DispatchEventResult {
++        // Escape cancels a text drag that started in this window. The platform handles the key for
++        // a drag from another application.
++        if let PlatformInput::KeyDown(key_down) = &event
++            && key_down.keystroke.key == "escape"
++            && cx.is_dragging::<DraggedText>()
++        {
++            cx.stop_active_drag(self);
++            return DispatchEventResult {
++                propagate: false,
++                default_prevented: true,
++                accepts_drop: false,
++            };
++        }
+         #[cfg(feature = "profiler")]
+         self.window_profiler.begin_input(event.kind_name());
+         let update_count_before = self.invalidator.update_count();
+@@ -7130,10 +7156,19 @@ impl Window {
+         // Hover is suppressed during keyboard modality so that keyboard navigation
+         // doesn't show hover highlights on the item under the mouse cursor.
+         let old_modality = self.last_input_modality;
++        self.text_drop_accepted = false;
+         self.last_input_modality = match &event {
+             PlatformInput::KeyDown(_) => InputModality::Keyboard,
+             PlatformInput::MouseMove(_) | PlatformInput::MouseDown(_) => InputModality::Mouse,
+             PlatformInput::Touch(_) => InputModality::Touch,
++            // A drag from another application is the pointer over the window, even when the last
++            // thing typed here is newer than the last move here.
++            PlatformInput::FileDrop(
++                FileDropEvent::Entered { .. }
++                | FileDropEvent::TextEntered { .. }
++                | FileDropEvent::Pending { .. }
++                | FileDropEvent::Submit { .. },
++            ) => InputModality::Mouse,
+             _ => self.last_input_modality,
+         };
+         if self.last_input_modality != old_modality {
+@@ -7217,6 +7252,27 @@ impl Window {
+                         modifiers: Modifiers::default(),
+                     })
+                 }
++                FileDropEvent::TextEntered { position, text } => {
++                    self.pointer_inside = true;
++                    self.mouse_position = position;
++                    let source_window = self.handle.window_id();
++                    if !cx.restore_platform_drag(source_window) && cx.active_drag.is_none() {
++                        cx.active_drag = Some(AnyDrag {
++                            value: Arc::new(text.clone()),
++                            view: cx.new(|_| text).into(),
++                            cursor_offset: position,
++                            cursor_style: None,
++                            external_payload_source: None,
++                        });
++                    }
++                    // The moves that follow redraw only what the text is over.
++                    self.refresh();
++                    PlatformInput::MouseMove(MouseMoveEvent {
++                        position,
++                        pressed_button: Some(MouseButton::Left),
++                        modifiers: Modifiers::default(),
++                    })
++                }
+                 FileDropEvent::Pending { position } => {
+                     self.pointer_inside = true;
+                     self.mouse_position = position;
+@@ -7283,6 +7339,10 @@ impl Window {
+         } else if let Some(touch_event) = event.touch_event() {
+             self.dispatch_touch_event(touch_event, cx);
+         }
++        if let PlatformInput::FileDrop(FileDropEvent::Exited) = &event {
++            // What the drag was over has heard of it. Now nothing here is under the pointer.
++            self.pointer_inside = false;
++        }
+         if let PlatformInput::LongPress(long_press) = &event {
+             match long_press.phase {
+                 crate::TouchPhase::Started if !self.default_prevented => {
+@@ -7309,6 +7369,8 @@ impl Window {
+         DispatchEventResult {
+             propagate: cx.propagate_event,
+             default_prevented: self.default_prevented,
++            accepts_drop: cx.has_active_drag()
++                && (self.text_drop_accepted || !cx.is_dragging::<DraggedText>()),
+         }
+     }
+ 
+@@ -7565,7 +7627,10 @@ impl Window {
+         self.rendered_frame.mouse_listeners = mouse_listeners;
+ 
+         if cx.has_active_drag() {
+-            if event.is::<MouseMoveEvent>() {
++            if cx.is_dragging::<DraggedText>() && event.is::<MouseMoveEvent>() {
++                // What the text is over redraws itself.
++                self.move_text_drag_preview(cx);
++            } else if event.is::<MouseMoveEvent>() {
+                 // If this was a mouse move event, redraw the window so that the
+                 // active drag can follow the mouse cursor.
+                 self.refresh();
+@@ -7587,6 +7652,23 @@ impl Window {
+         self.reset_cursor_style(cx);
+     }
+ 
++    /// Shows the preview of dragged text where the pointer is now. It moves in the frame that is
++    /// there, since drawing another one for every move would leave it behind the pointer.
++    fn move_text_drag_preview(&mut self, cx: &App) {
++        let Some((_, moved)) = cx
++            .dragged_text()
++            .and_then(|dragged| dragged.preview())
++            .and_then(|preview| preview.at(self.mouse_position, self.scale_factor))
++        else {
++            return;
++        };
++        if self.rendered_frame.scene.move_overlay(moved) {
++            self.needs_present.set(true);
++            self.platform_window.schedule_frame();
++            self.invalidator.wake_platform();
++        }
++    }
++
+     // If modifiers are not excessive (e.g. AltGr), and the input handler is accepting text input,
+     // we prefer the text input over bindings.
+     fn input_preference(&mut self, event: &dyn Any, cx: &mut App) -> InputPreference {
+@@ -9516,6 +9598,7 @@ mod tests {
+     use smallvec::SmallVec;
+ 
+     use crate::executor::TaskExt as _;
++    use crate::{AnyView, DraggedText, EntityId, Modifiers};
+     use crate::{
+         AnyElement, AnyWindowHandle, App, AppContext as _, AtlasKey, BackGestureEvent,
+         BackGesturePhase, Bounds, ContentMask, Context, Corners, CursorStyle, DevicePixels,
+@@ -10953,6 +11036,276 @@ mod tests {
+         assert_eq!(child_bounds.get().size, size(px(300.), px(200.)));
+     }
+ 
++    /// The left half takes text, unless it is told not to, and the right half only files.
++    #[derive(Clone, Default)]
++    struct TextDropView {
++        refuses: Rc<Cell<bool>>,
++        texts: Rc<RefCell<Vec<DraggedText>>>,
++        files: Rc<Cell<usize>>,
++        clicks: Rc<Cell<usize>>,
++    }
++
++    impl Render for TextDropView {
++        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
++            let Self {
++                refuses,
++                texts,
++                files,
++                clicks,
++            } = self.clone();
++            div()
++                .id("files")
++                .size_full()
++                .on_drop(move |_: &ExternalPaths, _, _| files.set(files.get() + 1))
++                .on_click(move |_, _, _| clicks.set(clicks.get() + 1))
++                .child(
++                    div()
++                        .w(px(100.))
++                        .h_full()
++                        .can_drop(move |_, _, _| !refuses.get())
++                        .on_drop(move |text: &DraggedText, _, _| {
++                            texts.borrow_mut().push(text.clone())
++                        }),
++                )
++        }
++    }
++
++    fn text_drop_view(cx: &mut TestAppContext) -> (TextDropView, AnyWindowHandle) {
++        let view = TextDropView::default();
++        let window = cx.add_window({
++            let view = view.clone();
++            move |_, _| view
++        });
++        cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))
++            .unwrap();
++        (view, window.into())
++    }
++
++    fn accepts(
++        event: impl crate::InputEvent,
++        window: AnyWindowHandle,
++        cx: &mut TestAppContext,
++    ) -> bool {
++        cx.update_window(window, |_, window, cx| {
++            let result = window.dispatch_event(event.to_platform_input(), cx);
++            window.draw(cx).clear(cx);
++            result.accepts_drop
++        })
++        .unwrap()
++    }
++
++    #[gpui::test]
++    fn text_from_another_application_is_taken_only_by_what_asks_for_text(cx: &mut TestAppContext) {
++        let (view, window) = text_drop_view(cx);
++        let (text_side, file_side) = (point(px(50.), px(50.)), point(px(150.), px(50.)));
++        let enter = |position| FileDropEvent::TextEntered {
++            position,
++            text: DraggedText::new("words"),
++        };
++
++        // Typing last doesn't stop a drag that comes in without a move over the window.
++        cx.update_window(window, |_, window, cx| {
++            window.dispatch_keystroke(Keystroke::parse("a").unwrap(), cx)
++        })
++        .unwrap();
++        assert!(accepts(enter(text_side), window, cx));
++        assert!(!accepts(
++            FileDropEvent::Pending {
++                position: file_side
++            },
++            window,
++            cx
++        ));
++        assert!(accepts(
++            FileDropEvent::Pending {
++                position: text_side
++            },
++            window,
++            cx
++        ));
++        accepts(
++            FileDropEvent::Submit {
++                position: text_side,
++            },
++            window,
++            cx,
++        );
++        assert_eq!(view.texts.take(), [DraggedText::new("words")]);
++        assert!(!cx.update(|cx| cx.has_active_drag()));
++
++        assert!(!accepts(enter(file_side), window, cx));
++        accepts(
++            FileDropEvent::Submit {
++                position: file_side,
++            },
++            window,
++            cx,
++        );
++        assert!(view.texts.borrow().is_empty());
++        assert_eq!(view.files.get(), 0, "a target for files hears no text");
++
++        view.refuses.set(true);
++        assert!(!accepts(enter(text_side), window, cx));
++        accepts(FileDropEvent::Exited, window, cx);
++        assert!(!cx.update(|cx| cx.has_active_drag()));
++
++        assert!(accepts(
++            FileDropEvent::Entered {
++                position: file_side,
++                paths: ExternalPaths([PathBuf::from("/tmp/file")].into_iter().collect()),
++            },
++            window,
++            cx
++        ));
++        accepts(
++            FileDropEvent::Submit {
++                position: file_side,
++            },
++            window,
++            cx,
++        );
++        assert_eq!(view.files.get(), 1);
++    }
++
++    #[gpui::test]
++    fn an_element_starts_a_text_drag_and_escape_cancels_it(cx: &mut TestAppContext) {
++        let (view, window) = text_drop_view(cx);
++        let position = point(px(50.), px(50.));
++        let start = |cx: &mut TestAppContext| {
++            cx.update_window(window, |_, window, cx| {
++                window.dispatch_event(
++                    MouseDownEvent {
++                        button: MouseButton::Left,
++                        position,
++                        modifiers: Modifiers::default(),
++                        click_count: 1,
++                        first_mouse: false,
++                    }
++                    .to_platform_input(),
++                    cx,
++                );
++                let text = DraggedText::new("mine").with_source(EntityId::from(7));
++                assert!(cx.start_text_drag(text.clone(), window));
++                assert!(!cx.start_text_drag(text, window), "one drag at a time");
++            })
++            .unwrap();
++        };
++        let release = |position: Point<Pixels>, cx: &mut TestAppContext| {
++            accepts(
++                MouseUpEvent {
++                    button: MouseButton::Left,
++                    position,
++                    modifiers: Modifiers::default(),
++                    click_count: 1,
++                },
++                window,
++                cx,
++            )
++        };
++
++        start(cx);
++        cx.update_window(window, |_, window, cx| {
++            window.dispatch_keystroke(Keystroke::parse("escape").unwrap(), cx);
++            assert!(!cx.has_active_drag());
++        })
++        .unwrap();
++        release(position, cx);
++        assert!(view.texts.borrow().is_empty());
++        assert_eq!(view.clicks.get(), 0, "a cancelled drag clicks nothing");
++
++        start(cx);
++        release(position, cx);
++        assert_eq!(
++            view.texts.take(),
++            [DraggedText::new("mine").with_source(EntityId::from(7))]
++        );
++        // Let go where nothing takes text, but still on what was pressed.
++        start(cx);
++        release(point(px(150.), px(50.)), cx);
++        assert!(view.texts.borrow().is_empty());
++        assert_eq!(view.clicks.get(), 0, "ending a drag clicks nothing");
++    }
++
++    /// Two cached views side by side; the left one is styled while text is over it.
++    struct CachedDropTargets([Entity<CountedDropTarget>; 2]);
++
++    struct CountedDropTarget {
++        is_styled: bool,
++        renders: Rc<Cell<usize>>,
++    }
++
++    impl Render for CachedDropTargets {
++        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
++            div()
++                .flex()
++                .size_full()
++                .children(self.0.iter().map(|target| {
++                    AnyView::from(target.clone())
++                        .cached(StyleRefinement::default().w(px(100.)).h_full())
++                }))
++        }
++    }
++
++    impl Render for CountedDropTarget {
++        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
++            self.renders.set(self.renders.get() + 1);
++            // What hovering styles is not hovered by a drag.
++            let target = div().size_full().hover(|style| style.opacity(0.9));
++            if self.is_styled {
++                target.drag_over::<DraggedText>(|style, _, _, _| style.opacity(0.5))
++            } else {
++                target
++            }
++        }
++    }
++
++    #[gpui::test]
++    fn moving_dragged_text_redraws_only_what_it_comes_over_or_leaves(cx: &mut TestAppContext) {
++        let renders: [Rc<Cell<usize>>; 2] = Default::default();
++        let window: AnyWindowHandle = cx
++            .add_window({
++                let renders = renders.clone();
++                move |_, cx| {
++                    CachedDropTargets([0, 1].map(|ix| {
++                        cx.new(|_| CountedDropTarget {
++                            is_styled: ix == 0,
++                            renders: renders[ix].clone(),
++                        })
++                    }))
++                }
++            })
++            .into();
++        let counts = || [0, 1].map(|ix| renders[ix].take());
++        let (left, right) = (point(px(50.), px(50.)), point(px(150.), px(50.)));
++        accepts(
++            FileDropEvent::TextEntered {
++                position: right,
++                text: DraggedText::new("words"),
++            },
++            window,
++            cx,
++        );
++        counts();
++        for (position, expected) in [
++            (point(px(160.), px(50.)), [0, 0]),
++            (left, [1, 0]),
++            (point(px(60.), px(50.)), [0, 0]),
++            (right, [1, 0]),
++        ] {
++            accepts(FileDropEvent::Pending { position }, window, cx);
++            assert_eq!(counts(), expected, "at {position:?}");
++        }
++        accepts(FileDropEvent::Exited, window, cx);
++        assert_eq!(counts(), [1, 1], "hover styles come back");
++        cx.update_window(window, |_, window, _| {
++            assert!(
++                !window.pointer_inside,
++                "nothing is hovered where the drag left"
++            )
++        })
++        .unwrap();
++    }
++
+     struct FileDragView {
+         path: PathBuf,
+         observed_drag_moves: Rc<RefCell<Vec<Point<Pixels>>>>,
+diff --git a/crates/gpui_platform_linux/src/linux.rs b/crates/gpui_platform_linux/src/linux.rs
+index 7d434d8b67db1a0e5b3712fd99ccf57d008b7dda..8def35d48632b1184d84cf45763e4bb9439fd501 100644
+--- a/crates/gpui_platform_linux/src/linux.rs
++++ b/crates/gpui_platform_linux/src/linux.rs
+@@ -1,5 +1,7 @@
+ mod dispatcher;
+ mod display_connection;
++#[cfg(any(feature = "wayland", feature = "x11"))]
++mod external_drag;
+ mod headless;
+ mod keyboard;
+ mod platform;
+diff --git a/crates/gpui_platform_linux/src/linux/external_drag.rs b/crates/gpui_platform_linux/src/linux/external_drag.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..9a0f70f02d6118f9a832f89797c38f94707acb53
+--- /dev/null
++++ b/crates/gpui_platform_linux/src/linux/external_drag.rs
+@@ -0,0 +1,146 @@
++//! Reads what another application drags over a window, the same way for X11 and Wayland.
++
++use gpui::{DraggedText, ExternalPaths};
++use gpui_util::ResultExt as _;
++use http_client::Url;
++use smallvec::SmallVec;
++
++#[cfg(feature = "wayland")]
++pub(crate) const MOZ_URL_MIME_TYPE: &str = "text/x-moz-url";
++
++/// What another application drags.
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub(crate) enum ExternalDragContent {
++    Files(ExternalPaths),
++    Text(DraggedText),
++}
++
++/// How the bytes of a drag type are written.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) enum DragFormat {
++    UriList,
++    MozUrl,
++    Utf8,
++    #[cfg_attr(not(feature = "x11"), expect(dead_code))]
++    Latin1,
++}
++
++impl DragFormat {
++    /// The most bytes another application may hand over. A drag with more is refused.
++    pub(crate) fn max_len(self) -> usize {
++        match self {
++            // Room for a very long list of files.
++            Self::UriList => 16 * 1024 * 1024,
++            Self::MozUrl | Self::Utf8 | Self::Latin1 => 1024 * 1024,
++        }
++    }
++
++    /// What `bytes` hold: files before links, and links as their addresses. `None` when that is
++    /// nothing a window can take.
++    pub(crate) fn decode(self, bytes: &[u8]) -> Option<ExternalDragContent> {
++        let text = match self {
++            Self::UriList => return decode_uri_list(std::str::from_utf8(bytes).ok()?),
++            Self::MozUrl => {
++                // The address and then its title, on a line each.
++                let units: Vec<u16> = bytes
++                    .chunks_exact(2)
++                    .map(|unit| u16::from_ne_bytes([unit[0], unit[1]]))
++                    .collect();
++                let text = String::from_utf16(&units).ok()?;
++                let address = text.lines().next()?.trim_end_matches('\0');
++                web_address(address)?.to_string()
++            }
++            Self::Utf8 => std::str::from_utf8(bytes).ok()?.to_string(),
++            Self::Latin1 => bytes.iter().copied().map(char::from).collect(),
++        };
++        // Some sources count a terminator as part of the text.
++        let text = text.trim_end_matches('\0');
++        (!text.is_empty()).then(|| ExternalDragContent::Text(DraggedText::new(text.to_string())))
++    }
++}
++
++fn web_address(address: &str) -> Option<&str> {
++    let url = Url::parse(address).ok()?;
++    matches!(url.scheme(), "http" | "https").then_some(address)
++}
++
++fn decode_uri_list(list: &str) -> Option<ExternalDragContent> {
++    let entries = || {
++        list.lines()
++            .map(|line| line.trim_end_matches('\0').trim())
++            .filter(|line| !line.is_empty() && !line.starts_with('#'))
++    };
++    let paths: SmallVec<[_; 2]> = entries()
++        .filter_map(|entry| Url::parse(entry).log_err())
++        .filter(|url| url.scheme() == "file")
++        .filter_map(|url| match url.to_file_path() {
++            Ok(path) => Some(path),
++            Err(()) => {
++                log::error!("Failed to turn {url:?} into a file path");
++                None
++            }
++        })
++        .collect();
++    if !paths.is_empty() {
++        return Some(ExternalDragContent::Files(ExternalPaths(paths)));
++    }
++    let links: Vec<&str> = entries().filter_map(web_address).collect();
++    (!links.is_empty()).then(|| ExternalDragContent::Text(DraggedText::new(links.join("\n"))))
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use std::path::PathBuf;
++
++    fn text(text: &str) -> Option<ExternalDragContent> {
++        Some(ExternalDragContent::Text(DraggedText::new(
++            text.to_string(),
++        )))
++    }
++
++    #[test]
++    fn a_uri_list_is_its_files_or_else_its_web_links() {
++        let decode = |list: &str| DragFormat::UriList.decode(list.as_bytes());
++        assert_eq!(
++            decode("# two\r\nfile:///tmp/a%20b\r\nhttps://example.com/\r\n"),
++            Some(ExternalDragContent::Files(ExternalPaths(
++                [PathBuf::from("/tmp/a b")].into_iter().collect()
++            )))
++        );
++        assert_eq!(
++            decode("https://example.com/a?b=1\r\n"),
++            text("https://example.com/a?b=1")
++        );
++        assert_eq!(
++            decode("http://one.example\r\nmailto:a@example.com\r\nhttps://two.example\r\n"),
++            text("http://one.example\nhttps://two.example")
++        );
++        assert_eq!(decode("javascript:alert(1)\r\n"), None);
++        assert_eq!(decode(""), None);
++    }
++
++    #[test]
++    fn a_mozilla_link_is_its_address_without_the_title() {
++        let bytes: Vec<u8> = "https://example.com/é\nThe title"
++            .encode_utf16()
++            .flat_map(u16::to_ne_bytes)
++            .collect();
++        assert_eq!(
++            DragFormat::MozUrl.decode(&bytes),
++            text("https://example.com/é")
++        );
++        assert_eq!(DragFormat::MozUrl.decode(b"x"), None);
++    }
++
++    #[test]
++    fn plain_text_is_kept_as_written() {
++        assert_eq!(
++            DragFormat::Utf8.decode("<b>é</b>\nline\0".as_bytes()),
++            text("<b>é</b>\nline")
++        );
++        assert_eq!(DragFormat::Utf8.decode(b"\xff\xfe"), None);
++        assert_eq!(DragFormat::Utf8.decode(b""), None);
++        assert_eq!(DragFormat::Latin1.decode(b"caf\xe9"), text("café"));
++    }
++}
+diff --git a/crates/gpui_platform_linux/src/linux/platform.rs b/crates/gpui_platform_linux/src/linux/platform.rs
+index f5d8bcccb0aec7895d5322220b81195c3c71081e..fe0e382096649ad574800770926b3036685abd03 100644
+--- a/crates/gpui_platform_linux/src/linux/platform.rs
++++ b/crates/gpui_platform_linux/src/linux/platform.rs
+@@ -1330,8 +1330,33 @@ pub(super) const PIPE_READ_TIMEOUT: Duration = Duration::from_secs(4);
+ 
+ #[cfg(feature = "wayland")]
+ pub(super) fn read_fd_with_timeout(
+-    mut fd: filedescriptor::FileDescriptor,
++    fd: filedescriptor::FileDescriptor,
+     timeout: Duration,
++) -> Result<Vec<u8>> {
++    read_fd(fd, || timeout, usize::MAX)
++}
++
++/// Reads all of `fd`, and fails when that takes longer than `timeout` or is more than `max_len`
++/// bytes.
++#[cfg(feature = "wayland")]
++pub(super) fn read_fd_within(
++    fd: filedescriptor::FileDescriptor,
++    timeout: Duration,
++    max_len: usize,
++) -> Result<Vec<u8>> {
++    let deadline = std::time::Instant::now() + timeout;
++    read_fd(
++        fd,
++        || deadline.saturating_duration_since(std::time::Instant::now()),
++        max_len,
++    )
++}
++
++#[cfg(feature = "wayland")]
++fn read_fd(
++    mut fd: filedescriptor::FileDescriptor,
++    timeout: impl Fn() -> Duration,
++    max_len: usize,
+ ) -> Result<Vec<u8>> {
+     fd.set_non_blocking(true)?;
+     let mut buffer = Vec::new();
+@@ -1342,6 +1367,7 @@ pub(super) fn read_fd_with_timeout(
+             events: filedescriptor::POLLIN,
+             revents: 0,
+         }];
++        let timeout = timeout();
+         let ready = match filedescriptor::poll(&mut poll_fds, Some(timeout)) {
+             Ok(ready) => ready,
+             Err(filedescriptor::Error::Poll(err))
+@@ -1356,6 +1382,9 @@ pub(super) fn read_fd_with_timeout(
+         }
+         match fd.read(&mut chunk) {
+             Ok(0) => return Ok(buffer),
++            Ok(len) if buffer.len() + len > max_len => {
++                anyhow::bail!("more than {max_len} bytes on pipe")
++            }
+             Ok(len) => buffer.extend_from_slice(&chunk[..len]),
+             Err(err)
+                 if err.kind() == std::io::ErrorKind::WouldBlock
+@@ -1933,7 +1962,7 @@ mod tests {
+ 
+     #[cfg(feature = "wayland")]
+     mod read_fd_with_timeout {
+-        use super::super::{PIPE_READ_TIMEOUT, read_fd_with_timeout};
++        use super::super::{PIPE_READ_TIMEOUT, read_fd_with_timeout, read_fd_within};
+         use std::io::Write as _;
+         use std::time::{Duration, Instant};
+ 
+@@ -2025,6 +2054,38 @@ mod tests {
+             writer.join().unwrap();
+             assert_eq!(bytes, payload);
+         }
++
++        #[test]
++        fn a_bounded_read_stops_at_its_size_and_its_total_time() {
++            let mut pipe = filedescriptor::Pipe::new().unwrap();
++            pipe.write.write_all(&[b'x'; 101]).unwrap();
++            drop(pipe.write);
++            let err = read_fd_within(pipe.read, PIPE_READ_TIMEOUT, 100).unwrap_err();
++            assert!(
++                err.to_string().contains("more than 100"),
++                "unexpected error: {err}"
++            );
++
++            // A writer that never stalls for long still can't hold the reader forever.
++            let pipe = filedescriptor::Pipe::new().unwrap();
++            let writer = std::thread::spawn({
++                let mut write = pipe.write;
++                move || {
++                    for _ in 0..40 {
++                        std::thread::sleep(Duration::from_millis(20));
++                        if write.write_all(b"x").is_err() {
++                            break;
++                        }
++                    }
++                }
++            });
++            let err = read_fd_within(pipe.read, Duration::from_millis(200), 100).unwrap_err();
++            writer.join().unwrap();
++            assert!(
++                err.to_string().contains("timed out"),
++                "unexpected error: {err}"
++            );
++        }
+     }
+ }
+ 
+diff --git a/crates/gpui_platform_linux/src/linux/wayland/client.rs b/crates/gpui_platform_linux/src/linux/wayland/client.rs
+index c4185e953d3902268ee201ae047a5ec36cc09288..a9e3d96f503143ca2201b1d265ee21750c10ad5e 100644
+--- a/crates/gpui_platform_linux/src/linux/wayland/client.rs
++++ b/crates/gpui_platform_linux/src/linux/wayland/client.rs
+@@ -22,7 +22,6 @@ use calloop_wayland_source::WaylandSource;
+ use filedescriptor::Pipe;
+ use gpui_util::{ResultExt as _, collections::FxHashMap};
+ use http_client::Url;
+-use smallvec::SmallVec;
+ use wayland_backend::client::ObjectId;
+ use wayland_backend::protocol::WEnum;
+ use wayland_client::event_created_child;
+@@ -89,9 +88,11 @@ use super::{
+ 
+ use crate::linux::{
+     DOUBLE_CLICK_INTERVAL, LinuxCommon, LinuxKeyboardLayout, PIPE_READ_TIMEOUT, SCROLL_LINES,
+-    capslock_from_xkb, cursor_style_to_icon_names, get_xkb_compose_state, is_within_click_distance,
+-    keystroke_from_xkb, keystroke_underlying_dead_key, modifiers_from_xkb, new_xkb_context,
+-    open_uri_internal, read_fd_with_timeout, reveal_path_internal,
++    capslock_from_xkb, cursor_style_to_icon_names,
++    external_drag::{DragFormat, ExternalDragContent, MOZ_URL_MIME_TYPE},
++    get_xkb_compose_state, is_within_click_distance, keystroke_from_xkb,
++    keystroke_underlying_dead_key, modifiers_from_xkb, new_xkb_context, open_uri_internal,
++    read_fd_within, reveal_path_internal,
+     wayland::{
+         clipboard::{Clipboard, DataOffer, FILE_LIST_MIME_TYPE, TEXT_MIME_TYPES},
+         cursor::Cursor,
+@@ -428,11 +429,40 @@ struct DragState<DataOffer = wl_data_offer::WlDataOffer, Window = WaylandWindowS
+     /// Destroying it here would be too early: wlroots ends the whole drag when an
+     /// offer goes before the pointer left, so it couldn't be dropped anywhere else.
+     refused_offer: Option<DataOffer>,
++    /// Set while text is dragged, which is only taken where something under the pointer wants it.
++    text: Option<TextDrag>,
+     window: Option<Window>,
+     position: Point<Pixels>,
+     uri_read_generation: u64,
+ }
+ 
++struct TextDrag {
++    serial: u32,
++    mime_type: String,
++    /// What the source was last told, if anything.
++    accepted: Option<bool>,
++}
++
++/// What a drag's offer turned out to hold, with the mime type it was read from.
++type DragRead = Option<(ExternalDragContent, String)>;
++
++/// The offered types a drag is read from, best first: files, then links, then plain text.
++fn drag_formats(offered: &[String]) -> Vec<(String, DragFormat)> {
++    [
++        (FILE_LIST_MIME_TYPE, DragFormat::UriList),
++        (MOZ_URL_MIME_TYPE, DragFormat::MozUrl),
++    ]
++    .into_iter()
++    .chain(TEXT_MIME_TYPES.map(|mime_type| (mime_type, DragFormat::Utf8)))
++    .filter_map(|(mime_type, format)| {
++        let offered = offered
++            .iter()
++            .find(|offered| offered.eq_ignore_ascii_case(mime_type))?;
++        Some((offered.clone(), format))
++    })
++    .collect()
++}
++
+ impl<DataOffer, Window> DragState<DataOffer, Window> {
+     fn begin_uri_read(&mut self) -> u64 {
+         self.invalidate_uri_read();
+@@ -449,6 +479,8 @@ impl<DataOffer, Window> DragState<DataOffer, Window> {
+ }
+ 
+ trait FileDragDataOffer {
++    /// Tells the source that a drop here copies its `mime_type` data.
++    fn accept_copy(&self, serial: u32, mime_type: &str);
+     /// Tells the source that nothing is taken here.
+     fn refuse(&self, serial: u32);
+     fn finish(&self);
+@@ -456,6 +488,11 @@ trait FileDragDataOffer {
+ }
+ 
+ impl FileDragDataOffer for wl_data_offer::WlDataOffer {
++    fn accept_copy(&self, serial: u32, mime_type: &str) {
++        self.accept(serial, Some(mime_type.to_string()));
++        self.set_actions(DndAction::Copy, DndAction::Copy);
++    }
++
+     fn refuse(&self, serial: u32) {
+         self.accept(serial, None);
+         self.set_actions(DndAction::empty(), DndAction::empty());
+@@ -481,9 +518,26 @@ where
+         }
+     }
+ 
++    /// Tells the source of dragged text whether a drop where the pointer is takes it.
++    fn set_text_accepted(&mut self, accepted: bool) {
++        let (Some(text), Some(data_offer)) = (&mut self.text, &self.data_offer) else {
++            return;
++        };
++        if text.accepted == Some(accepted) {
++            return;
++        }
++        text.accepted = Some(accepted);
++        if accepted {
++            data_offer.accept_copy(text.serial, &text.mime_type);
++        } else {
++            data_offer.refuse(text.serial);
++        }
++    }
++
+     fn handle_leave(&mut self) -> Option<(Window, PlatformInput)> {
+         self.invalidate_uri_read();
+         self.destroy_refused_offer();
++        self.text = None;
+         let window = self.window.clone()?;
+         let data_offer = self.data_offer.clone()?;
+         data_offer.destroy();
+@@ -496,6 +550,14 @@ where
+         self.invalidate_uri_read();
+         // Only an accepted offer may be finished.
+         self.destroy_refused_offer();
++        // The drop may have been sent before the source heard that nothing here takes the text.
++        if self
++            .text
++            .take()
++            .is_some_and(|text| text.accepted != Some(true))
++        {
++            return self.handle_leave();
++        }
+         let window = self.window.clone()?;
+         let data_offer = self.data_offer.clone()?;
+         data_offer.finish();
+@@ -516,27 +578,37 @@ where
+         serial: u32,
+         data_offer: DataOffer,
+         window: Window,
+-        position: Point<Pixels>,
+-        paths: gpui::ExternalPaths,
++        read: DragRead,
+     ) -> Option<(Window, PlatformInput)> {
+         if !self.is_uri_read_current(generation) {
+             data_offer.destroy();
+             return None;
+         }
+-        if paths.paths().is_empty() {
++        let Some((content, mime_type)) = read else {
+             data_offer.refuse(serial);
+             self.destroy_refused_offer();
+             self.refused_offer = Some(data_offer);
+             return None;
+-        }
++        };
+ 
+         self.data_offer = Some(data_offer);
+         self.window = Some(window.clone());
+-        self.position = position;
+-        Some((
+-            window,
+-            PlatformInput::FileDrop(FileDropEvent::Entered { position, paths }),
+-        ))
++        let position = self.position;
++        let event = match content {
++            ExternalDragContent::Files(paths) => {
++                self.text = None;
++                FileDropEvent::Entered { position, paths }
++            }
++            ExternalDragContent::Text(text) => {
++                self.text = Some(TextDrag {
++                    serial,
++                    mime_type,
++                    accepted: None,
++                });
++                FileDropEvent::TextEntered { position, text }
++            }
++        };
++        Some((window, PlatformInput::FileDrop(event)))
+     }
+ }
+ 
+@@ -1121,6 +1193,7 @@ impl WaylandConnection {
+             drag: DragState {
+                 data_offer: None,
+                 refused_offer: None,
++                text: None,
+                 window: None,
+                 position: Point::default(),
+                 uri_read_generation: 0,
+@@ -2920,7 +2993,7 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
+         _: &wl_data_device::WlDataDevice,
+         event: wl_data_device::Event,
+         _: &(),
+-        _: &Connection,
++        connection: &Connection,
+         _: &QueueHandle<Self>,
+     ) {
+         let client = this.get_client();
+@@ -2962,23 +3035,19 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
+                         return;
+                     };
+                     let uri_read_generation = state.drag.begin_uri_read();
++                    state.drag.position = Point::new(x.into(), y.into());
+ 
+                     const ACTIONS: DndAction = DndAction::Copy;
+                     data_offer.set_actions(ACTIONS, ACTIONS);
+ 
+-                    let pipe = Pipe::new().unwrap();
+-                    data_offer.receive(FILE_LIST_MIME_TYPE.to_string(), unsafe {
+-                        BorrowedFd::borrow_raw(pipe.write.as_raw_fd())
+-                    });
+-                    let fd = pipe.read;
+-                    drop(pipe.write);
+-
+-                    let read_task = state.common.borrow().background_executor.spawn(async {
+-                        let buffer = read_fd_with_timeout(fd, PIPE_READ_TIMEOUT)?;
+-                        let text = String::from_utf8(buffer)?;
+-                        anyhow::Ok(text)
+-                    });
+-
++                    let formats = state
++                        .data_offers
++                        .iter()
++                        .find(|wrapper| wrapper.inner.id() == data_offer.id())
++                        .map(|wrapper| drag_formats(wrapper.mime_types()))
++                        .unwrap_or_default();
++                    let background_executor = state.common.borrow().background_executor.clone();
++                    let connection = connection.clone();
+                     let this = this.clone();
+                     state
+                         .common
+@@ -2986,26 +3055,50 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
+                         .foreground_executor
+                         .clone()
+                         .spawn(async move {
+-                            let file_list = match read_task.await {
+-                                Ok(list) => list,
+-                                Err(err) => {
+-                                    log::error!("error reading drag and drop pipe: {err:?}");
+-                                    String::new()
++                            let mut read = None;
++                            for (mime_type, format) in formats {
++                                let is_current = this.0.upgrade().is_some_and(|client| {
++                                    client
++                                        .borrow()
++                                        .drag
++                                        .is_uri_read_current(uri_read_generation)
++                                });
++                                if !is_current {
++                                    break;
+                                 }
+-                            };
+-
+-                            let paths: SmallVec<[_; 2]> = file_list
+-                                .lines()
+-                                .filter_map(|path| Url::parse(path).log_err())
+-                                .filter_map(|url| match url.to_file_path() {
+-                                    Ok(url) => Some(url),
+-                                    Err(()) => {
+-                                        log::error!("Failed turn {url:?} into a file path");
+-                                        None
++                                let pipe = match Pipe::new() {
++                                    Ok(pipe) => pipe,
++                                    Err(err) => {
++                                        log::error!("error opening drag and drop pipe: {err:?}");
++                                        break;
+                                     }
+-                                })
+-                                .collect();
+-                            let position = Point::new(x.into(), y.into());
++                                };
++                                data_offer.receive(mime_type.clone(), unsafe {
++                                    BorrowedFd::borrow_raw(pipe.write.as_raw_fd())
++                                });
++                                connection.flush().log_err();
++                                let fd = pipe.read;
++                                drop(pipe.write);
++
++                                let bytes = background_executor
++                                    .spawn(async move {
++                                        read_fd_within(fd, PIPE_READ_TIMEOUT, format.max_len())
++                                    })
++                                    .await;
++                                match bytes {
++                                    Ok(bytes) => {
++                                        read = format
++                                            .decode(&bytes)
++                                            .map(|content| (content, mime_type));
++                                    }
++                                    Err(err) => {
++                                        log::error!("error reading drag and drop pipe: {err:?}")
++                                    }
++                                }
++                                if read.is_some() {
++                                    break;
++                                }
++                            }
+ 
+                             let Some(client) = this.0.upgrade() else {
+                                 data_offer.destroy();
+@@ -3017,28 +3110,29 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
+                                 serial,
+                                 data_offer,
+                                 drag_window,
+-                                position,
+-                                gpui::ExternalPaths(paths),
++                                read,
+                             );
+ 
+                             drop(state);
+                             if let Some((drag_window, input)) = input {
+-                                drag_window.handle_input(input);
++                                let accepted = drag_window.handle_drag(input);
++                                client.borrow_mut().drag.set_text_accepted(accepted);
+                             }
+                         })
+                         .detach();
+                 }
+             }
+             wl_data_device::Event::Motion { x, y, .. } => {
++                let position = Point::new(x.into(), y.into());
++                state.drag.position = position;
+                 let Some(drag_window) = state.drag.window.clone() else {
+                     return;
+                 };
+-                let position = Point::new(x.into(), y.into());
+-                state.drag.position = position;
+ 
+                 let input = PlatformInput::FileDrop(FileDropEvent::Pending { position });
+                 drop(state);
+-                drag_window.handle_input(input);
++                let accepted = drag_window.handle_drag(input);
++                client.borrow_mut().drag.set_text_accepted(accepted);
+             }
+             wl_data_device::Event::Leave => {
+                 let input = state.drag.handle_leave();
+@@ -3254,6 +3348,7 @@ mod tests {
+     use std::cell::Cell;
+ 
+     use super::*;
++    use smallvec::SmallVec;
+ 
+     #[test]
+     fn ascii_ranges_map_one_to_one() {
+@@ -3328,6 +3423,7 @@ mod tests {
+     struct FakeDataOffer {
+         name: &'static str,
+         refused: Rc<Cell<bool>>,
++        accepted: Rc<RefCell<Vec<Option<String>>>>,
+         finished: Rc<Cell<bool>>,
+         destroyed: Rc<Cell<bool>>,
+     }
+@@ -3337,6 +3433,7 @@ mod tests {
+             Self {
+                 name,
+                 refused: Rc::new(Cell::new(false)),
++                accepted: Rc::default(),
+                 finished: Rc::new(Cell::new(false)),
+                 destroyed: Rc::new(Cell::new(false)),
+             }
+@@ -3344,8 +3441,13 @@ mod tests {
+     }
+ 
+     impl FileDragDataOffer for FakeDataOffer {
++        fn accept_copy(&self, _serial: u32, mime_type: &str) {
++            self.accepted.borrow_mut().push(Some(mime_type.to_string()));
++        }
++
+         fn refuse(&self, _serial: u32) {
+             self.refused.set(true);
++            self.accepted.borrow_mut().push(None);
+         }
+ 
+         fn finish(&self) {
+@@ -3361,6 +3463,7 @@ mod tests {
+         DragState {
+             data_offer: None,
+             refused_offer: None,
++            text: None,
+             window: None,
+             position: Point::default(),
+             uri_read_generation: 0,
+@@ -3378,8 +3481,12 @@ mod tests {
+             1,
+             data_offer,
+             window,
+-            Point::default(),
+-            gpui::ExternalPaths(SmallVec::from_vec(vec![PathBuf::from("/tmp/file")])),
++            Some((
++                ExternalDragContent::Files(gpui::ExternalPaths(SmallVec::from_vec(vec![
++                    PathBuf::from("/tmp/file"),
++                ]))),
++                FILE_LIST_MIME_TYPE.to_string(),
++            )),
+         )
+     }
+ 
+@@ -3398,13 +3505,7 @@ mod tests {
+             let mut drag = drag_state();
+             let data_offer = FakeDataOffer::new("text");
+             let generation = drag.begin_uri_read();
+-            let input = drag.complete_uri_read(
+-                generation,
+-                1,
+-                data_offer.clone(),
+-                "window A",
+-                Point::default(), gpui::ExternalPaths(SmallVec::new()),
+-            );
++            let input = drag.complete_uri_read(generation, 1, data_offer.clone(), "window A", None);
+             assert!(input.is_none(), "the window doesn't hear of it");
+             assert!(data_offer.refused.get());
+             assert!(
+@@ -3424,6 +3525,96 @@ mod tests {
+         }
+     }
+ 
++    fn enter_text(drag: &mut DragState<FakeDataOffer, &'static str>) -> FakeDataOffer {
++        let data_offer = FakeDataOffer::new("text");
++        let generation = drag.begin_uri_read();
++        drag.position = point(px(3.), px(4.));
++        let input = drag.complete_uri_read(
++            generation,
++            1,
++            data_offer.clone(),
++            "window A",
++            Some((
++                ExternalDragContent::Text(gpui::DraggedText::new("words")),
++                "UTF8_STRING".to_string(),
++            )),
++        );
++        let Some((_, PlatformInput::FileDrop(FileDropEvent::TextEntered { position, text }))) =
++            input
++        else {
++            panic!("expected text to enter, got {input:?}");
++        };
++        assert_eq!(position, point(px(3.), px(4.)));
++        assert_eq!(text.text(), "words");
++        data_offer
++    }
++
++    #[test]
++    fn text_is_accepted_only_where_the_window_takes_it() {
++        let mut drag = drag_state();
++        let data_offer = enter_text(&mut drag);
++        for accepted in [false, false, true, true, false, true] {
++            drag.set_text_accepted(accepted);
++        }
++        let accepted = Some("UTF8_STRING".to_string());
++        assert_eq!(
++            *data_offer.accepted.borrow(),
++            [None, accepted.clone(), None, accepted],
++            "the source hears of each change once"
++        );
++        assert!(!data_offer.destroyed.get());
++
++        let input = drag.handle_drop();
++        assert!(matches!(
++            input,
++            Some((_, PlatformInput::FileDrop(FileDropEvent::Submit { .. })))
++        ));
++        assert!(data_offer.finished.get());
++        assert!(data_offer.destroyed.get());
++        assert!(drag.text.is_none());
++    }
++
++    #[test]
++    fn text_dropped_where_nothing_takes_it_only_leaves() {
++        let mut drag = drag_state();
++        let data_offer = enter_text(&mut drag);
++        drag.set_text_accepted(true);
++        drag.set_text_accepted(false);
++        let input = drag.handle_drop();
++        assert!(matches!(
++            input,
++            Some((_, PlatformInput::FileDrop(FileDropEvent::Exited)))
++        ));
++        assert!(!data_offer.finished.get(), "finishing it is an error");
++        assert!(data_offer.destroyed.get());
++    }
++
++    #[test]
++    fn files_are_read_before_links_and_links_before_text() {
++        let offered = [
++            "text/html",
++            "text/plain",
++            "UTF8_STRING",
++            "text/plain;charset=UTF-8",
++            "text/x-moz-url",
++            "text/uri-list",
++        ]
++        .map(str::to_string);
++        let formats = drag_formats(&offered);
++        let mime_types: Vec<&str> = formats.iter().map(|(name, _)| name.as_str()).collect();
++        assert_eq!(
++            mime_types,
++            [
++                "text/uri-list",
++                "text/x-moz-url",
++                "text/plain;charset=UTF-8",
++                "UTF8_STRING",
++                "text/plain"
++            ]
++        );
++        assert!(drag_formats(&["image/png".to_string()]).is_empty());
++    }
++
+     #[test]
+     fn leave_discards_pending_drag_uri_read() {
+         let mut drag = drag_state();
+diff --git a/crates/gpui_platform_linux/src/linux/wayland/clipboard.rs b/crates/gpui_platform_linux/src/linux/wayland/clipboard.rs
+index 564b510618dc245bde2f3d135a0a4f887dd0a907..2c892bbe06b367e1c336a1aa37b3529061a2a0fc 100644
+--- a/crates/gpui_platform_linux/src/linux/wayland/clipboard.rs
++++ b/crates/gpui_platform_linux/src/linux/wayland/clipboard.rs
+@@ -72,6 +72,10 @@ impl<T: ReceiveData> DataOffer<T> {
+         self.mime_types.push(mime_type)
+     }
+ 
++    pub fn mime_types(&self) -> &[String] {
++        &self.mime_types
++    }
++
+     fn has_mime_type(&self, mime_type: &str) -> bool {
+         self.mime_types.iter().any(|t| t == mime_type)
+     }
+diff --git a/crates/gpui_platform_linux/src/linux/wayland/window.rs b/crates/gpui_platform_linux/src/linux/wayland/window.rs
+index ce96817e8947b436af5e761fcadf38cc1dd8f25f..9ab26dc68145b9a1011aac66370afc2a2e614e0b 100644
+--- a/crates/gpui_platform_linux/src/linux/wayland/window.rs
++++ b/crates/gpui_platform_linux/src/linux/wayland/window.rs
+@@ -1616,6 +1616,20 @@ impl WaylandWindowStatePtr {
+         }
+     }
+ 
++    /// Hands the window an event of a drag from another application. Returns whether the window
++    /// takes what is dragged where it is.
++    pub fn handle_drag(&self, input: PlatformInput) -> bool {
++        if self.is_blocked() {
++            return false;
++        }
++        let Some(mut callback) = self.callbacks.borrow_mut().input.take() else {
++            return false;
++        };
++        let result = callback(input);
++        self.callbacks.borrow_mut().input = Some(callback);
++        result.accepts_drop
++    }
++
+     pub fn handle_input(&self, input: PlatformInput) {
+         if self.is_blocked() {
+             return;
+diff --git a/crates/gpui_platform_linux/src/linux/x11/client.rs b/crates/gpui_platform_linux/src/linux/x11/client.rs
+index 6bf56765187579afb2fe15a52ec0a448b2877d67..b1b48627142df670f02b1cfb28e35ec1c31d4702 100644
+--- a/crates/gpui_platform_linux/src/linux/x11/client.rs
++++ b/crates/gpui_platform_linux/src/linux/x11/client.rs
+@@ -10,9 +10,7 @@ use gpui_util::{
+     ResultExt as _,
+     collections::{FxHashMap, FxHashSet},
+ };
+-use http_client::Url;
+ use log::Level;
+-use smallvec::SmallVec;
+ use std::{
+     cell::{RefCell, RefMut},
+     collections::BTreeMap,
+@@ -51,9 +49,11 @@ use super::{
+ };
+ 
+ use crate::linux::{
+-    DEFAULT_CURSOR_ICON_NAME, capslock_from_xkb, cursor_style_to_icon_names, get_xkb_compose_state,
+-    is_within_click_distance, keystroke_from_xkb, keystroke_underlying_dead_key,
+-    log_cursor_icon_warning, modifiers_from_xkb, new_xkb_context, open_uri_internal,
++    DEFAULT_CURSOR_ICON_NAME, capslock_from_xkb, cursor_style_to_icon_names,
++    external_drag::{DragFormat, ExternalDragContent},
++    get_xkb_compose_state, is_within_click_distance, keystroke_from_xkb,
++    keystroke_underlying_dead_key, log_cursor_icon_warning, modifiers_from_xkb, new_xkb_context,
++    open_uri_internal,
+     platform::{DOUBLE_CLICK_INTERVAL, SCROLL_LINES},
+     reveal_path_internal,
+     xdg_desktop_portal::{Event as XDPEvent, XDPEventSource},
+@@ -156,11 +156,60 @@ impl From<xim::ClientError> for EventHandlerError {
+ #[derive(Debug, Default)]
+ pub struct Xdnd {
+     other_window: xproto::Window,
+-    drag_type: u32,
+-    retrieved: bool,
++    /// The offered types still to try, the best one last.
++    drag_types: Vec<(u32, DragFormat)>,
++    /// The type the source was asked for and hasn't answered with yet.
++    requested: Option<(u32, DragFormat)>,
++    content: XdndContent,
++    /// Released before the source had answered.
++    dropped: bool,
++    timestamp: u32,
++    /// The action the source proposes.
++    action: u32,
+     position: Point<Pixels>,
+ }
+ 
++#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
++enum XdndContent {
++    /// Not read yet, or nothing a window can take.
++    #[default]
++    None,
++    Files,
++    /// Text, and whether a drop where the pointer is takes it.
++    Text {
++        accepted: bool,
++    },
++}
++
++impl Xdnd {
++    /// Whether the source is told that a drop would do something. A drag with files counts as one
++    /// before they are read.
++    fn is_accepted(&self) -> bool {
++        match self.content {
++            XdndContent::None => self
++                .requested
++                .is_some_and(|(_, format)| format == DragFormat::UriList),
++            XdndContent::Files => true,
++            XdndContent::Text { accepted } => accepted,
++        }
++    }
++
++    /// The action the source is told of, `None` when a drop would do nothing. Text is only ever
++    /// copied, so that its source doesn't delete it.
++    fn status_action(&self, atoms: &XcbAtoms) -> Option<u32> {
++        self.is_accepted().then_some(match self.content {
++            XdndContent::Text { .. } => atoms.XdndActionCopy,
++            XdndContent::None | XdndContent::Files => self.action,
++        })
++    }
++
++    fn set_accepted(&mut self, accepts: bool) {
++        if let XdndContent::Text { accepted } = &mut self.content {
++            *accepted = accepts;
++        }
++    }
++}
++
+ #[derive(Debug)]
+ struct PointerDeviceState {
+     horizontal: ScrollAxisState,
+@@ -885,6 +934,27 @@ impl X11Client {
+             .map(|window_reference| window_reference.window.clone())
+     }
+ 
++    /// Hands the window what was dropped on it and tells the source whether it was taken.
++    fn finish_xdnd_drop(&self, window: &X11WindowStatePtr, x_window: xproto::Window) {
++        let mut state = self.0.borrow_mut();
++        let xdnd = std::mem::take(&mut state.xdnd_state);
++        let accepted = xdnd.content != XdndContent::None && xdnd.is_accepted();
++        xdnd_send_finished(
++            &state.xcb_connection,
++            &state.atoms,
++            x_window,
++            xdnd.other_window,
++            accepted,
++        );
++        drop(state);
++        let position = xdnd.position;
++        if accepted {
++            window.handle_input(PlatformInput::FileDrop(FileDropEvent::Submit { position }));
++        } else if xdnd.content != XdndContent::None {
++            window.handle_input(PlatformInput::FileDrop(FileDropEvent::Exited {}));
++        }
++    }
++
+     fn handle_event(&self, event: Event) -> Option<()> {
+         match event {
+             Event::UnmapNotify(event) => {
+@@ -932,28 +1002,26 @@ impl X11Client {
+                 }
+ 
+                 if event.type_ == state.atoms.XdndEnter {
+-                    state.xdnd_state.other_window = atom;
+-                    if (arg1 & 0x1) == 0x1 {
+-                        state.xdnd_state.drag_type = xdnd_get_supported_atom(
+-                            &state.xcb_connection,
+-                            &state.atoms,
+-                            state.xdnd_state.other_window,
+-                        );
++                    let offered = if (arg1 & 0x1) == 0x1 {
++                        xdnd_get_type_list(&state.xcb_connection, &state.atoms, atom)
+                     } else {
+-                        if let Some(atom) = [arg2, arg3, arg4]
+-                            .into_iter()
+-                            .find(|atom| xdnd_is_atom_supported(*atom, &state.atoms))
+-                        {
+-                            state.xdnd_state.drag_type = atom;
+-                        }
+-                    }
++                        vec![arg2, arg3, arg4]
++                    };
++                    state.xdnd_state = Xdnd {
++                        other_window: atom,
++                        drag_types: xdnd_drag_types(&offered, &state.atoms),
++                        ..Xdnd::default()
++                    };
+                 } else if event.type_ == state.atoms.XdndLeave {
+-                    let position = state.xdnd_state.position;
++                    let xdnd = std::mem::take(&mut state.xdnd_state);
+                     drop(state);
+-                    window
+-                        .handle_input(PlatformInput::FileDrop(FileDropEvent::Pending { position }));
+-                    window.handle_input(PlatformInput::FileDrop(FileDropEvent::Exited {}));
+-                    self.0.borrow_mut().xdnd_state = Xdnd::default();
++                    if xdnd.content != XdndContent::None {
++                        let position = xdnd.position;
++                        window.handle_input(PlatformInput::FileDrop(FileDropEvent::Pending {
++                            position,
++                        }));
++                        window.handle_input(PlatformInput::FileDrop(FileDropEvent::Exited {}));
++                    }
+                 } else if event.type_ == state.atoms.XdndPosition {
+                     if let Ok(pos) = get_reply(
+                         || "Failed to query pointer position",
+@@ -964,81 +1032,90 @@ impl X11Client {
+                             px(pos.win_y as f32 / state.scale_factor),
+                         );
+                     }
+-                    if !state.xdnd_state.retrieved {
+-                        check_reply(
+-                            || "Failed to convert selection for drag and drop",
+-                            state.xcb_connection.convert_selection(
+-                                event.window,
+-                                state.atoms.XdndSelection,
+-                                state.xdnd_state.drag_type,
+-                                state.atoms.XDND_DATA,
+-                                arg3,
+-                            ),
+-                        )
+-                        .log_err();
++                    state.xdnd_state.timestamp = arg3;
++                    state.xdnd_state.action = arg4;
++                    if state.xdnd_state.content == XdndContent::None
++                        && state.xdnd_state.requested.is_none()
++                    {
++                        xdnd_request_next_type(&mut state, event.window);
++                    }
++                    if state.xdnd_state.content != XdndContent::None {
++                        let position = state.xdnd_state.position;
++                        drop(state);
++                        let accepted =
++                            window.handle_drag(PlatformInput::FileDrop(FileDropEvent::Pending {
++                                position,
++                            }));
++                        state = self.0.borrow_mut();
++                        state.xdnd_state.set_accepted(accepted);
+                     }
+                     xdnd_send_status(
+                         &state.xcb_connection,
+                         &state.atoms,
+                         event.window,
+                         state.xdnd_state.other_window,
+-                        arg4,
++                        state.xdnd_state.status_action(&state.atoms),
+                     );
+-                    let position = state.xdnd_state.position;
+-                    drop(state);
+-                    window
+-                        .handle_input(PlatformInput::FileDrop(FileDropEvent::Pending { position }));
+                 } else if event.type_ == state.atoms.XdndDrop {
+-                    xdnd_send_finished(
+-                        &state.xcb_connection,
+-                        &state.atoms,
+-                        event.window,
+-                        state.xdnd_state.other_window,
+-                    );
+-                    let position = state.xdnd_state.position;
+-                    drop(state);
+-                    window
+-                        .handle_input(PlatformInput::FileDrop(FileDropEvent::Submit { position }));
+-                    self.0.borrow_mut().xdnd_state = Xdnd::default();
++                    if state.xdnd_state.requested.is_some() {
++                        // The answer is on its way; the drop goes through once it is here.
++                        state.xdnd_state.dropped = true;
++                    } else {
++                        drop(state);
++                        self.finish_xdnd_drop(&window, event.window);
++                    }
+                 }
+             }
+             Event::SelectionNotify(event) => {
+                 let window = self.get_window(event.requestor)?;
+-                let state = self.0.borrow_mut();
+-                let reply = get_reply(
+-                    || "Failed to get XDND_DATA",
+-                    state.xcb_connection.get_property(
+-                        false,
+-                        event.requestor,
+-                        state.atoms.XDND_DATA,
+-                        AtomEnum::ANY,
+-                        0,
+-                        1024,
+-                    ),
+-                )
+-                .log_err();
+-                let Some(reply) = reply else {
++                let mut state = self.0.borrow_mut();
++                if event.selection != state.atoms.XdndSelection {
+                     return Some(());
++                }
++                let (_, format) = state
++                    .xdnd_state
++                    .requested
++                    .take_if(|(drag_type, _)| *drag_type == event.target)?;
++                let content = (event.property != x11rb::NONE)
++                    .then(|| xdnd_read_content(&mut state, event.requestor, format))
++                    .flatten();
++                let position = state.xdnd_state.position;
++                let input = match content {
++                    Some(ExternalDragContent::Files(paths)) => {
++                        state.xdnd_state.content = XdndContent::Files;
++                        FileDropEvent::Entered { position, paths }
++                    }
++                    Some(ExternalDragContent::Text(text)) => {
++                        state.xdnd_state.content = XdndContent::Text { accepted: false };
++                        FileDropEvent::TextEntered { position, text }
++                    }
++                    None => {
++                        xdnd_request_next_type(&mut state, event.requestor);
++                        let is_waiting = state.xdnd_state.requested.is_some();
++                        let was_dropped = state.xdnd_state.dropped;
++                        drop(state);
++                        if was_dropped && !is_waiting {
++                            self.finish_xdnd_drop(&window, event.requestor);
++                        }
++                        return Some(());
++                    }
+                 };
+-                if let Ok(file_list) = str::from_utf8(&reply.value) {
+-                    let paths: SmallVec<[_; 2]> = file_list
+-                        .lines()
+-                        .filter_map(|path| Url::parse(path).log_err())
+-                        .filter_map(|url| match url.to_file_path() {
+-                            Ok(url) => Some(url),
+-                            Err(()) => {
+-                                log::error!("Failed turn {url:?} into a file path");
+-                                None
+-                            }
+-                        })
+-                        .collect();
+-                    let input = PlatformInput::FileDrop(FileDropEvent::Entered {
+-                        position: state.xdnd_state.position,
+-                        paths: gpui::ExternalPaths(paths),
+-                    });
++                drop(state);
++                let accepted = window.handle_drag(PlatformInput::FileDrop(input));
++                let mut state = self.0.borrow_mut();
++                state.xdnd_state.set_accepted(accepted);
++                if state.xdnd_state.dropped {
+                     drop(state);
+-                    window.handle_input(input);
+-                    self.0.borrow_mut().xdnd_state.retrieved = true;
++                    self.finish_xdnd_drop(&window, event.requestor);
++                } else {
++                    // The pointer may rest now, and the source then sends no position to answer.
++                    xdnd_send_status(
++                        &state.xcb_connection,
++                        &state.atoms,
++                        event.requestor,
++                        state.xdnd_state.other_window,
++                        state.xdnd_state.status_action(&state.atoms),
++                    );
+                 }
+             }
+             Event::ConfigureNotify(event) => {
+@@ -2388,41 +2465,84 @@ fn check_gtk_frame_extents_supported(
+     supported_atom_ids.contains(&atoms._GTK_FRAME_EXTENTS)
+ }
+ 
+-fn xdnd_is_atom_supported(atom: u32, atoms: &XcbAtoms) -> bool {
+-    atom == atoms.TEXT
+-        || atom == atoms.STRING
+-        || atom == atoms.UTF8_STRING
+-        || atom == atoms.TEXT_PLAIN
+-        || atom == atoms.TEXT_PLAIN_UTF8
+-        || atom == atoms.TextUriList
++/// The offered types a drag is read from, the best one last: files, then links, then plain text.
++fn xdnd_drag_types(offered: &[u32], atoms: &XcbAtoms) -> Vec<(u32, DragFormat)> {
++    [
++        (atoms.STRING, DragFormat::Latin1),
++        (atoms.TEXT_PLAIN, DragFormat::Utf8),
++        (atoms.UTF8_STRING, DragFormat::Utf8),
++        (atoms.TEXT_PLAIN_UTF8, DragFormat::Utf8),
++        (atoms.TextMozUrl, DragFormat::MozUrl),
++        (atoms.TextUriList, DragFormat::UriList),
++    ]
++    .into_iter()
++    .filter(|(atom, _)| offered.contains(atom))
++    .collect()
+ }
+ 
+-fn xdnd_get_supported_atom(
++fn xdnd_get_type_list(
+     xcb_connection: &XCBConnection,
+-    supported_atoms: &XcbAtoms,
+-    target: xproto::Window,
+-) -> u32 {
+-    if let Some(reply) = get_reply(
++    atoms: &XcbAtoms,
++    source: xproto::Window,
++) -> Vec<u32> {
++    get_reply(
+         || "Failed to get XDnD supported atoms",
+-        xcb_connection.get_property(
+-            false,
+-            target,
+-            supported_atoms.XdndTypeList,
++        xcb_connection.get_property(false, source, atoms.XdndTypeList, AtomEnum::ANY, 0, 1024),
++    )
++    .log_with_level(Level::Warn)
++    .and_then(|reply| Some(reply.value32()?.collect()))
++    .unwrap_or_default()
++}
++
++/// Asks the source for the best type it offers that wasn't tried yet.
++fn xdnd_request_next_type(state: &mut X11ClientState, window: xproto::Window) {
++    let Some((drag_type, format)) = state.xdnd_state.drag_types.pop() else {
++        return;
++    };
++    let requested = check_reply(
++        || "Failed to convert selection for drag and drop",
++        state.xcb_connection.convert_selection(
++            window,
++            state.atoms.XdndSelection,
++            drag_type,
++            state.atoms.XDND_DATA,
++            state.xdnd_state.timestamp,
++        ),
++    );
++    if requested.log_err().is_some() {
++        state.xdnd_state.requested = Some((drag_type, format));
++    }
++}
++
++/// What the source left on `window`. `None` when that is nothing to take, too long, or sent in
++/// pieces, which sources only do with a lot of data.
++fn xdnd_read_content(
++    state: &mut X11ClientState,
++    window: xproto::Window,
++    format: DragFormat,
++) -> Option<ExternalDragContent> {
++    let reply = get_reply(
++        || "Failed to get XDND_DATA",
++        state.xcb_connection.get_property(
++            true,
++            window,
++            state.atoms.XDND_DATA,
+             AtomEnum::ANY,
+             0,
+-            1024,
++            (format.max_len() / 4) as u32,
+         ),
+     )
+-    .log_with_level(Level::Warn)
+-        && let Some(atoms) = reply.value32()
+-    {
+-        for atom in atoms {
+-            if xdnd_is_atom_supported(atom, supported_atoms) {
+-                return atom;
+-            }
+-        }
++    .log_err()?;
++    if reply.bytes_after > 0 {
++        log::error!("dragged data is longer than {} bytes", format.max_len());
++        return None;
++    }
++    if reply.format != 8 {
++        // The pieces of this type would mix with an answer for another one.
++        state.xdnd_state.drag_types.clear();
++        return None;
+     }
+-    0
++    format.decode(&reply.value)
+ }
+ 
+ fn xdnd_send_finished(
+@@ -2430,12 +2550,14 @@ fn xdnd_send_finished(
+     atoms: &XcbAtoms,
+     source: xproto::Window,
+     target: xproto::Window,
++    accepted: bool,
+ ) {
++    let action = if accepted { atoms.XdndActionCopy } else { 0 };
+     let message = ClientMessageEvent {
+         format: 32,
+         window: target,
+         type_: atoms.XdndFinished,
+-        data: ClientMessageData::from([source, 1, atoms.XdndActionCopy, 0, 0]),
++        data: ClientMessageData::from([source, u32::from(accepted), action, 0, 0]),
+         sequence: 0,
+         response_type: xproto::CLIENT_MESSAGE_EVENT,
+     };
+@@ -2452,13 +2574,19 @@ fn xdnd_send_status(
+     atoms: &XcbAtoms,
+     source: xproto::Window,
+     target: xproto::Window,
+-    action: u32,
++    action: Option<u32>,
+ ) {
+     let message = ClientMessageEvent {
+         format: 32,
+         window: target,
+         type_: atoms.XdndStatus,
+-        data: ClientMessageData::from([source, 1, 0, 0, action]),
++        data: ClientMessageData::from([
++            source,
++            u32::from(action.is_some()),
++            0,
++            0,
++            action.unwrap_or_default(),
++        ]),
+         sequence: 0,
+         response_type: xproto::CLIENT_MESSAGE_EVENT,
+     };
+diff --git a/crates/gpui_platform_linux/src/linux/x11/window.rs b/crates/gpui_platform_linux/src/linux/x11/window.rs
+index f86d6094cd213bc77a9b78c1454277b3b5632d88..c544641047716d2292fd7ecd2e3606dff0263af7 100644
+--- a/crates/gpui_platform_linux/src/linux/x11/window.rs
++++ b/crates/gpui_platform_linux/src/linux/x11/window.rs
+@@ -53,6 +53,7 @@ x11rb::atom_manager! {
+         STRING,
+         TEXT_PLAIN_UTF8: b"text/plain;charset=utf-8",
+         TEXT_PLAIN: b"text/plain",
++        TextMozUrl: b"text/x-moz-url",
+         XDND_DATA,
+         WM_PROTOCOLS,
+         WM_DELETE_WINDOW,
+@@ -1214,6 +1215,20 @@ impl X11WindowStatePtr {
+         }
+     }
+ 
++    /// Hands the window an event of a drag from another application. Returns whether the window
++    /// takes what is dragged where it is.
++    pub fn handle_drag(&self, input: PlatformInput) -> bool {
++        if self.is_blocked() {
++            return false;
++        }
++        let Some(mut callback) = self.callbacks.borrow_mut().input.take() else {
++            return false;
++        };
++        let result = callback(input);
++        self.callbacks.borrow_mut().input = Some(callback);
++        result.accepts_drop
++    }
++
+     pub fn handle_input(&self, input: PlatformInput) {
+         if self.is_blocked() {
+             return;
+diff --git a/crates/gpui_platform_macos/src/window.rs b/crates/gpui_platform_macos/src/window.rs
+index bba2d6f87400ead69fe1bc16cb9fe25bb6e9295c..5dc6407686a63044d3b3c496be7855d244fa02c0 100644
+--- a/crates/gpui_platform_macos/src/window.rs
++++ b/crates/gpui_platform_macos/src/window.rs
+@@ -8,14 +8,14 @@ use anyhow::Result;
+ use block2::RcBlock;
+ use dispatch2::DispatchQueue;
+ use gpui::{
+-    AnyWindowHandle, BackgroundExecutor, Bounds, Capslock, CursorStyle, ExternalDragPayload,
+-    ExternalPaths, FileDropEvent, ForegroundExecutor, FrameRequestSource, KeyDownEvent,
+-    KeybindingKeystroke, Keystroke, Modifiers, ModifiersChangedEvent, MouseButton, MouseDownEvent,
+-    MouseMoveEvent, MouseUpEvent, Pixels, PlatformAtlas, PlatformDisplay, PlatformFrameSignal,
+-    PlatformInput, PlatformInputHandler, PlatformWindow, Point, PromptButton, PromptLevel,
+-    RequestFrameOptions, SharedString, Size, SystemWindowTab, WindowAppearance,
+-    WindowBackgroundAppearance, WindowBounds, WindowControlArea, WindowKind, WindowParams,
+-    WindowVisibility, point, px, size,
++    AnyWindowHandle, BackgroundExecutor, Bounds, Capslock, CursorStyle, DispatchEventResult,
++    DraggedText, ExternalDragPayload, ExternalPaths, FileDropEvent, ForegroundExecutor,
++    FrameRequestSource, KeyDownEvent, KeybindingKeystroke, Keystroke, Modifiers,
++    ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
++    PlatformAtlas, PlatformDisplay, PlatformFrameSignal, PlatformInput, PlatformInputHandler,
++    PlatformWindow, Point, PromptButton, PromptLevel, RequestFrameOptions, SharedString, Size,
++    SystemWindowTab, WindowAppearance, WindowBackgroundAppearance, WindowBounds, WindowControlArea,
++    WindowKind, WindowParams, WindowVisibility, point, px, size,
+ };
+ #[cfg(any(test, feature = "test-support"))]
+ use image::RgbaImage;
+@@ -43,6 +43,7 @@ use objc2_app_kit::{
+     NSAlert, NSAlertStyle, NSAppearance, NSAutoresizingMaskOptions, NSBackingStoreType, NSBeep,
+     NSButton, NSColor, NSDragOperation, NSDraggingContext, NSDraggingImageComponent,
+     NSDraggingImageComponentIconKey, NSDraggingItem, NSEventModifierFlags, NSEventType,
++    NSPasteboard, NSPasteboardType, NSPasteboardTypeString, NSPasteboardTypeURL,
+     NSPasteboardWriting, NSRequestUserAttentionType, NSScreen, NSTrackingArea,
+     NSTrackingAreaOptions, NSView, NSViewLayerContentsRedrawPolicy, NSVisualEffectBlendingMode,
+     NSVisualEffectMaterial, NSVisualEffectState, NSWindow, NSWindowAnimationBehavior,
+@@ -1129,7 +1130,11 @@ impl MacWindow {
+             let () = msg_send![
+                 native_window,
+                 registerForDraggedTypes:
+-                    &*NSArray::from_slice(&[NSFilenamesPboardType])
++                    &*NSArray::from_slice(&[
++                        NSFilenamesPboardType,
++                        NSPasteboardTypeURL,
++                        NSPasteboardTypeString,
++                    ])
+             ];
+             let () = msg_send![
+                 native_window,
+@@ -4060,9 +4065,13 @@ extern "C" fn dragging_entered(
+     let is_source_window = is_drag_from_this_window(this, dragging_info);
+     let window_state = unsafe { get_window_state(this) };
+     let position = drag_event_position(&window_state, dragging_info);
+-    let paths = external_paths_from_event(dragging_info);
+-    if let Some(event) = paths.map(|paths| FileDropEvent::Entered { position, paths })
+-        && send_file_drop_event(window_state, event)
++    let event = match external_paths_from_event(dragging_info) {
++        Some(paths) => Some(FileDropEvent::Entered { position, paths }),
++        None => external_text_from_event(dragging_info)
++            .map(|text| FileDropEvent::TextEntered { position, text }),
++    };
++    if let Some(event) = event
++        && send_file_drop_event(window_state, event).is_some_and(|result| result.accepts_drop)
+     {
+         if is_source_window {
+             return NSDragOperation::Move;
+@@ -4080,7 +4089,9 @@ extern "C" fn dragging_updated(
+     let is_source_window = is_drag_from_this_window(this, dragging_info);
+     let window_state = unsafe { get_window_state(this) };
+     let position = drag_event_position(&window_state, dragging_info);
+-    if send_file_drop_event(window_state, FileDropEvent::Pending { position }) {
++    if send_file_drop_event(window_state, FileDropEvent::Pending { position })
++        .is_some_and(|result| result.accepts_drop)
++    {
+         if is_source_window {
+             NSDragOperation::Move
+         } else {
+@@ -4103,7 +4114,30 @@ extern "C" fn perform_drag_operation(
+ ) -> Bool {
+     let window_state = unsafe { get_window_state(this) };
+     let position = drag_event_position(&window_state, dragging_info);
+-    send_file_drop_event(window_state, FileDropEvent::Submit { position }).to_objc()
++    send_file_drop_event(window_state, FileDropEvent::Submit { position })
++        .is_some()
++        .to_objc()
++}
++
++/// The web address or else the text another application drags. `None` when it is empty or longer
++/// than a drag may be.
++fn external_text_from_event(dragging_info: *mut AnyObject) -> Option<DraggedText> {
++    const MAX_LENGTH: NSUInteger = 1024 * 1024;
++
++    let pasteboard: *mut NSPasteboard = unsafe { msg_send![dragging_info, draggingPasteboard] };
++    let pasteboard = unsafe { pasteboard.as_ref() }?;
++    let string = |string_type: &NSPasteboardType| {
++        pasteboard
++            .stringForType(string_type)
++            .filter(|string| (1..=MAX_LENGTH).contains(&string.length()))
++            .map(|string| string.to_string())
++    };
++    unsafe {
++        string(NSPasteboardTypeURL)
++            .filter(|url| url.starts_with("http://") || url.starts_with("https://"))
++            .or_else(|| string(NSPasteboardTypeString))
++    }
++    .map(DraggedText::new)
+ }
+ 
+ fn external_paths_from_event(dragging_info: *mut AnyObject) -> Option<ExternalPaths> {
+@@ -4219,9 +4253,9 @@ async fn synthetic_drag(
+ fn send_file_drop_event(
+     window_state: Rc<Mutex<MacWindowState>>,
+     file_drop_event: FileDropEvent,
+-) -> bool {
++) -> Option<DispatchEventResult> {
+     let external_files_dragged = match file_drop_event {
+-        FileDropEvent::Entered { .. } => Some(true),
++        FileDropEvent::Entered { .. } | FileDropEvent::TextEntered { .. } => Some(true),
+         FileDropEvent::Exited | FileDropEvent::Ended => Some(false),
+         _ => None,
+     };
+@@ -4229,15 +4263,15 @@ fn send_file_drop_event(
+     let mut lock = window_state.lock();
+     if let Some(mut callback) = lock.event_callback.take() {
+         drop(lock);
+-        callback(PlatformInput::FileDrop(file_drop_event));
++        let result = callback(PlatformInput::FileDrop(file_drop_event));
+         let mut lock = window_state.lock();
+         lock.event_callback = Some(callback);
+         if let Some(external_files_dragged) = external_files_dragged {
+             lock.external_files_dragged = external_files_dragged;
+         }
+-        true
++        Some(result)
+     } else {
+-        false
++        None
+     }
+ }
+ 
+diff --git a/crates/gpui_platform_windows/src/clipboard.rs b/crates/gpui_platform_windows/src/clipboard.rs
+index f81b2f439943bb83081990ca5f34a1eacf1d2947..890cd3b5385fdf4c6f606c4014c980b4c1f9614b 100644
+--- a/crates/gpui_platform_windows/src/clipboard.rs
++++ b/crates/gpui_platform_windows/src/clipboard.rs
+@@ -162,15 +162,32 @@ fn set_clipboard_bytes<T>(data: &[T], format: u32) -> Result<()> {
+ }
+ 
+ fn get_clipboard_string(format: u32) -> Option<String> {
+-    let locked = get_clipboard_data(format)?;
++    Some(wide_string(&get_clipboard_data(format)?))
++}
++
++/// The text another application drags, in memory it handed over as `CF_UNICODETEXT`. `None` when
++/// it is empty or longer than a drag may be.
++pub(crate) fn dragged_text(global: HGLOBAL) -> Option<String> {
++    const MAX_SIZE: usize = 1024 * 1024;
++
++    let locked = LockedGlobal::lock(global)?;
++    if locked.size > MAX_SIZE {
++        log::error!("dragged text is longer than {MAX_SIZE} bytes");
++        return None;
++    }
++    let text = wide_string(&locked).replace("\r\n", "\n");
++    (!text.is_empty()).then_some(text)
++}
++
++fn wide_string(locked: &LockedGlobal) -> String {
+     let bytes = locked.as_bytes();
+     let words_len = bytes.len() / std::mem::size_of::<u16>();
+     if words_len == 0 {
+-        return Some(String::new());
++        return String::new();
+     }
+     let slice = unsafe { std::slice::from_raw_parts(bytes.as_ptr() as *const u16, words_len) };
+     let actual_len = slice.iter().position(|&c| c == 0).unwrap_or(words_len);
+-    Some(String::from_utf16_lossy(&slice[..actual_len]))
++    String::from_utf16_lossy(&slice[..actual_len])
+ }
+ 
+ fn is_image_format(format: u32) -> bool {
+diff --git a/crates/gpui_platform_windows/src/window.rs b/crates/gpui_platform_windows/src/window.rs
+index 3f9d3a7b8a57f5bd80e5271e94ea3b19fa55315d..c7b2528cf946e5dd78a4caf03133e163ea714943 100644
+--- a/crates/gpui_platform_windows/src/window.rs
++++ b/crates/gpui_platform_windows/src/window.rs
+@@ -1179,12 +1179,31 @@ impl accesskit::ActionHandler for A11yActionHandler {
+ struct WindowsDragDropHandler(pub Rc<WindowsWindowInner>);
+ 
+ impl WindowsDragDropHandler {
+-    fn handle_drag_drop(&self, input: PlatformInput) {
+-        if let Some(mut func) = self.0.state.callbacks.input.take() {
+-            func(input);
+-            self.0.state.callbacks.input.set(Some(func));
++    /// Hands the window an event of the drag. Returns what a drop where the pointer is would do.
++    fn handle_drag_drop(&self, event: FileDropEvent) -> DROPEFFECT {
++        let Some(mut func) = self.0.state.callbacks.input.take() else {
++            return DROPEFFECT_NONE;
++        };
++        let result = func(PlatformInput::FileDrop(event));
++        self.0.state.callbacks.input.set(Some(func));
++        if result.accepts_drop {
++            DROPEFFECT_COPY
++        } else {
++            DROPEFFECT_NONE
+         }
+     }
++
++    fn position(&self, point: &POINTL) -> Point<Pixels> {
++        let mut position = POINT {
++            x: point.x,
++            y: point.y,
++        };
++        unsafe { ScreenToClient(self.0.hwnd, &mut position) }
++            .ok()
++            .log_err();
++        let scale_factor = self.0.state.scale_factor.get();
++        logical_point(position.x as f32, position.y as f32, scale_factor)
++    }
+ }
+ 
+ #[allow(non_snake_case)]
+@@ -1198,17 +1217,16 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
+     ) -> windows::core::Result<()> {
+         unsafe {
+             let idata_obj = pdataobj.ok()?;
+-            let config = FORMATETC {
+-                cfFormat: CF_HDROP.0,
++            let format = |format: CLIPBOARD_FORMAT| FORMATETC {
++                cfFormat: format.0,
+                 ptd: std::ptr::null_mut() as _,
+                 dwAspect: DVASPECT_CONTENT.0,
+                 lindex: -1,
+                 tymed: TYMED_HGLOBAL.0 as _,
+             };
+-            let cursor_position = POINT { x: pt.x, y: pt.y };
+-            if idata_obj.QueryGetData(&config as _) == S_OK {
+-                *pdweffect = DROPEFFECT_COPY;
+-                let Some(mut idata) = idata_obj.GetData(&config as _).log_err() else {
++            let position = self.position(pt);
++            let event = if idata_obj.QueryGetData(&format(CF_HDROP)) == S_OK {
++                let Some(mut idata) = idata_obj.GetData(&format(CF_HDROP)).log_err() else {
+                     return Ok(());
+                 };
+                 if idata.u.hGlobal.is_invalid() {
+@@ -1222,26 +1240,35 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
+                     }
+                 });
+                 ReleaseStgMedium(&mut idata);
+-                let mut cursor_position = cursor_position;
+-                ScreenToClient(self.0.hwnd, &mut cursor_position)
+-                    .ok()
+-                    .log_err();
+-                let scale_factor = self.0.state.scale_factor.get();
+-                let input = PlatformInput::FileDrop(FileDropEvent::Entered {
+-                    position: logical_point(
+-                        cursor_position.x as f32,
+-                        cursor_position.y as f32,
+-                        scale_factor,
+-                    ),
++                Some(FileDropEvent::Entered {
++                    position,
+                     paths: ExternalPaths(paths),
+-                });
+-                self.handle_drag_drop(input);
++                })
++            } else if idata_obj.QueryGetData(&format(CF_UNICODETEXT)) == S_OK {
++                // A dragged link is its address in this format.
++                idata_obj
++                    .GetData(&format(CF_UNICODETEXT))
++                    .log_err()
++                    .and_then(|mut idata| {
++                        let text = dragged_text(idata.u.hGlobal);
++                        ReleaseStgMedium(&mut idata);
++                        Some(FileDropEvent::TextEntered {
++                            position,
++                            text: DraggedText::new(text?),
++                        })
++                    })
+             } else {
+-                *pdweffect = DROPEFFECT_NONE;
+-            }
++                None
++            };
++            *pdweffect = event.map_or(DROPEFFECT_NONE, |event| self.handle_drag_drop(event));
+             self.0
+                 .drop_target_helper
+-                .DragEnter(self.0.hwnd, idata_obj, &cursor_position, *pdweffect)
++                .DragEnter(
++                    self.0.hwnd,
++                    idata_obj,
++                    &POINT { x: pt.x, y: pt.y },
++                    *pdweffect,
++                )
+                 .log_err();
+         }
+         Ok(())
+@@ -1253,26 +1280,15 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
+         pt: &POINTL,
+         pdweffect: *mut DROPEFFECT,
+     ) -> windows::core::Result<()> {
+-        let mut cursor_position = POINT { x: pt.x, y: pt.y };
++        let position = self.position(pt);
++        let effect = self.handle_drag_drop(FileDropEvent::Pending { position });
+         unsafe {
+-            *pdweffect = DROPEFFECT_COPY;
++            *pdweffect = effect;
+             self.0
+                 .drop_target_helper
+-                .DragOver(&cursor_position, *pdweffect)
+-                .log_err();
+-            ScreenToClient(self.0.hwnd, &mut cursor_position)
+-                .ok()
++                .DragOver(&POINT { x: pt.x, y: pt.y }, effect)
+                 .log_err();
+         }
+-        let scale_factor = self.0.state.scale_factor.get();
+-        let input = PlatformInput::FileDrop(FileDropEvent::Pending {
+-            position: logical_point(
+-                cursor_position.x as f32,
+-                cursor_position.y as f32,
+-                scale_factor,
+-            ),
+-        });
+-        self.handle_drag_drop(input);
+ 
+         Ok(())
+     }
+@@ -1281,8 +1297,7 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
+         unsafe {
+             self.0.drop_target_helper.DragLeave().log_err();
+         }
+-        let input = PlatformInput::FileDrop(FileDropEvent::Exited);
+-        self.handle_drag_drop(input);
++        self.handle_drag_drop(FileDropEvent::Exited);
+ 
+         Ok(())
+     }
+@@ -1295,26 +1310,15 @@ impl IDropTarget_Impl for WindowsDragDropHandler_Impl {
+         pdweffect: *mut DROPEFFECT,
+     ) -> windows::core::Result<()> {
+         let idata_obj = pdataobj.ok()?;
+-        let mut cursor_position = POINT { x: pt.x, y: pt.y };
+         unsafe {
+             *pdweffect = DROPEFFECT_COPY;
+             self.0
+                 .drop_target_helper
+-                .Drop(idata_obj, &cursor_position, *pdweffect)
+-                .log_err();
+-            ScreenToClient(self.0.hwnd, &mut cursor_position)
+-                .ok()
++                .Drop(idata_obj, &POINT { x: pt.x, y: pt.y }, *pdweffect)
+                 .log_err();
+         }
+-        let scale_factor = self.0.state.scale_factor.get();
+-        let input = PlatformInput::FileDrop(FileDropEvent::Submit {
+-            position: logical_point(
+-                cursor_position.x as f32,
+-                cursor_position.y as f32,
+-                scale_factor,
+-            ),
+-        });
+-        self.handle_drag_drop(input);
++        let position = self.position(pt);
++        self.handle_drag_drop(FileDropEvent::Submit { position });
+ 
+         Ok(())
+     }

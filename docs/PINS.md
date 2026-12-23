@@ -11,7 +11,7 @@ silently**: a pin change is its own pull request that updates this table.
 | gpuicn | `=0.16.3` (tag `v0.16.3`), crate mode, `syntect` on native | crates.io `gpuicn` | 2026-12-23, release automation |
 | GPUI Kit | `gpui-kit =1.1.0` (`69b14e8`), features `gpui-pre` (Kit's name for "use GPUI"; it pulls the official crates), `x11` and `component` | gpuicn `release-pins.toml` `[gpui_kit]` | 2026-12-21, Claude for Arya |
 | GPUI runtime | `gpui_platform =0.3.0` (official GPUI, zed-industries/gpui tag `v0.3.0`, `531fd5d`) | gpuicn `release-pins.toml` `[gpui]` | 2026-12-16, Claude for Arya |
-| GPUI patches | Upstream v0.3.0 with Matty’s seventeen local patches | [Pinned commit, order and expected tree](../patches/gpui/series.json) | 2026-12-22, Claude for Arya |
+| GPUI patches | Upstream v0.3.0 with Matty’s nineteen local patches | [Pinned commit, order and expected tree](../patches/gpui/series.json) | 2026-12-22, Claude for Arya |
 | GPUI Kit patches | `gpui-base` 1.1.0 from crates.io with Matty's two local patches (no break right after a link's `https://`, #2151; text drawn for the first time redraws the whole window to learn the selection order only while a selection runs across texts) | [patches/gpui-base](../patches/gpui-base) and the checksum in `scripts/prepare-gpui.py` | 2026-12-22, Claude for Arya |
 | gpui-icons | `=0.11.0` (Lucide 1.89.0) | gpuicn `release-pins.toml` `[gpui_icons]` | 2026-12-16, Claude for Arya |
 | IBM Plex Sans and Mono fonts | Google Fonts static instances (Plex Sans v23, Plex Mono v20; Mono Medium given the typographic family name "IBM Plex Mono" so it joins its family), `crates/matty-app/assets/fonts` | Google Fonts API, OFL | 2026-11-07, Claude for Arya |
@@ -86,6 +86,12 @@ such as text, going on Wayland until it leaves the window; it goes once
 upstream does the same. The eighteenth raises a window with an activation
 token another program handed over, such as a notification service's:
 Wayland compositors keep a window that asks without one in the background.
+The nineteenth lets a view take text dragged from another app with
+`on_drop::<DraggedText>`, next to `ExternalPaths` for files, on Wayland, X11,
+Windows and macOS, and lets an element start a drag itself
+(`App::start_drag`). A move of dragged text redraws only what it is over.
+zed-industries/gpui#444, #445 and #641 rework outgoing drags and
+`FileDropEvent::Ended`: port it onto them when they are in the pin.
 Cargo points all 19 GPUI packages at the
 same workspace because sibling crates use path dependencies. Mixing sources
 would give the same GPUI types separate identities. gpuicn builds against
