@@ -20,6 +20,7 @@ Fixed, Removed.
 
 ### Fixed
 
+- Zooming a large picture no longer stutters. Matty shrank it again at each size before it drew the next frame.
 - The System, Light and Dark buttons in Settings › Appearance show their icons, with the words centered. The arrow on "Replying to" lines, the tick on the chosen search date and the moon by a member's late local time show again too.
 
 ## [1.2.0] - 2026-12-23

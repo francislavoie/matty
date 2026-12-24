@@ -1,0 +1,615 @@
+diff --git a/crates/gpui/src/assets.rs b/crates/gpui/src/assets.rs
+index 024615d..255995e 100644
+--- a/crates/gpui/src/assets.rs
++++ b/crates/gpui/src/assets.rs
+@@ -11,7 +11,9 @@ use std::{
+ 
+ mod downscale;
+ 
+-pub(crate) use downscale::{downscale_bgra, image_atlas_size};
++pub(crate) use downscale::{
++    ImageShrinks, SHRINK_IN_FRAME_PIXELS, downscale_bgra, draft_bgra, image_atlas_size,
++};
+ 
+ /// A source of assets for this app to use.
+ pub trait AssetSource: 'static + Send + Sync {
+diff --git a/crates/gpui/src/assets/downscale.rs b/crates/gpui/src/assets/downscale.rs
+index 5712534..c54b834 100644
+--- a/crates/gpui/src/assets/downscale.rs
++++ b/crates/gpui/src/assets/downscale.rs
+@@ -4,7 +4,13 @@
+ //! much smaller than its source skips most of its pixels and aliases. Averaging the source
+ //! pixels down to about the drawn size first avoids that.
+ 
+-use crate::{DevicePixels, Size, size};
++use crate::{
++    BackgroundExecutor, DevicePixels, EntityId, ForegroundExecutor, ImageId, RenderImage, Size,
++    size,
++};
++use gpui_util::collections::FxHashMap;
++use parking_lot::Mutex;
++use std::sync::Arc;
+ 
+ /// An image is shrunk only when it's drawn this many times smaller than its source. Below that,
+ /// a bilinear tap still covers the pixels between samples well enough.
+@@ -242,3 +248,378 @@ mod tests {
+         assert_eq!(shrunk, [0, 0, 255, 128]);
+     }
+ }
++
++/// A shrink of a source larger than this many pixels may take longer than a frame (about 10 ns a
++/// source pixel), so a picture already drawn at another size is shrunk to a new one off the main
++/// thread, and keeps its other size on screen until then. A smaller source, or a picture drawn for
++/// the first time, is shrunk in the frame, as before.
++pub(crate) const SHRINK_IN_FRAME_PIXELS: i64 = 1_000_000;
++
++/// How many atlas sizes of one picture are remembered as stand-ins for a size still shrinking.
++const SIZES_KEPT: usize = 8;
++
++/// How many pictures' atlas sizes are remembered.
++const PICTURES_KEPT: usize = 512;
++
++/// How many drafts are remembered for replacing; past that a draft stays until the atlas lets it go.
++const DRAFTS_KEPT: usize = 1024;
++
++/// Finished shrinks kept per picture, oldest dropped first.
++const DONE_KEPT: usize = 4;
++
++/// Frames a finished shrink waits to be drawn before it is thrown away.
++const RESULT_FRAMES: u32 = 120;
++
++/// One picture's frame: its image and frame index.
++type Picture = (ImageId, usize);
++
++/// Shrinks of pictures that would take longer than a frame, run off the main thread.
++///
++/// Each picture has at most one shrink running. While it runs, a newer size asked for replaces
++/// the one waiting, and a result for a size no longer wanted is thrown away. A finished result is
++/// kept until the picture is next drawn at that size, or for [`RESULT_FRAMES`] frames.
++pub(crate) struct ImageShrinks {
++    executor: BackgroundExecutor,
++    foreground: ForegroundExecutor,
++    /// Draws the views that drew a picture again once its shrinks are done.
++    wake: std::rc::Rc<dyn Fn(&[EntityId])>,
++    jobs: Arc<Mutex<FxHashMap<Picture, ShrinkJob>>>,
++    /// The sizes each picture was stored at in the atlas, newest last.
++    sizes: FxHashMap<Picture, (u64, Vec<Size<DevicePixels>>)>,
++    /// Pictures stored as a quick draft at a size, to replace with their proper shrink.
++    drafts: gpui_util::collections::FxHashSet<(Picture, Size<DevicePixels>)>,
++    frame: u64,
++}
++
++#[derive(Default)]
++struct ShrinkJob {
++    /// The size being shrunk to now.
++    running: Option<Size<DevicePixels>>,
++    /// The size asked for last while another ran: the next to run. A newer ask replaces it.
++    wanted: Option<Size<DevicePixels>>,
++    /// Finished shrinks, with how many frames each has waited to be drawn. A picture drawn at two
++    /// sizes at once (a thumbnail and the viewer) has both.
++    done: Vec<(Size<DevicePixels>, Vec<u8>, u32)>,
++    /// The views to draw again when the running shrinks are done.
++    waiters: Vec<EntityId>,
++}
++
++impl ImageShrinks {
++    pub(crate) fn new(
++        executor: BackgroundExecutor,
++        foreground: ForegroundExecutor,
++        wake: std::rc::Rc<dyn Fn(&[EntityId])>,
++    ) -> Self {
++        Self {
++            executor,
++            foreground,
++            wake,
++            jobs: Arc::default(),
++            sizes: FxHashMap::default(),
++            drafts: Default::default(),
++            frame: 0,
++        }
++    }
++
++    /// Notes that `picture` is in the atlas at `size`.
++    pub(crate) fn stored(&mut self, picture: Picture, size: Size<DevicePixels>) {
++        let frame = self.frame;
++        let (seen, sizes) = self.sizes.entry(picture).or_default();
++        *seen = frame;
++        if sizes.last() != Some(&size) {
++            sizes.retain(|kept| *kept != size);
++            sizes.push(size);
++            if sizes.len() > SIZES_KEPT {
++                sizes.remove(0);
++            }
++        }
++    }
++
++    /// The sizes `picture` was stored at, best stand-in for `size` first: the smallest at least as
++    /// large, then the larger of the rest.
++    pub(crate) fn stand_ins(
++        &self,
++        picture: Picture,
++        size: Size<DevicePixels>,
++    ) -> Vec<Size<DevicePixels>> {
++        let mut sizes = self
++            .sizes
++            .get(&picture)
++            .map(|(_, sizes)| sizes.clone())
++            .unwrap_or_default();
++        sizes.retain(|kept| *kept != size);
++        let larger =
++            |kept: &Size<DevicePixels>| kept.width >= size.width && kept.height >= size.height;
++        sizes.sort_by_key(|kept| {
++            let area = i64::from(kept.width.0) * i64::from(kept.height.0);
++            if larger(kept) { (0, area) } else { (1, -area) }
++        });
++        sizes
++    }
++
++    /// Notes that `picture` is stored at `size` as a quick draft.
++    pub(crate) fn drafted(&mut self, picture: Picture, size: Size<DevicePixels>) {
++        if self.drafts.len() >= DRAFTS_KEPT {
++            self.drafts.clear();
++        }
++        self.drafts.insert((picture, size));
++    }
++
++    /// Whether `picture` is stored at `size` as a draft still to replace.
++    pub(crate) fn is_draft(&self, picture: Picture, size: Size<DevicePixels>) -> bool {
++        self.drafts.contains(&(picture, size))
++    }
++
++    /// Notes that the draft of `picture` at `size` was replaced.
++    pub(crate) fn replaced(&mut self, picture: Picture, size: Size<DevicePixels>) {
++        self.drafts.remove(&(picture, size));
++    }
++
++    /// The finished shrink of `picture` to `size`, if there is one.
++    pub(crate) fn take(&self, picture: Picture, size: Size<DevicePixels>) -> Option<Vec<u8>> {
++        let mut jobs = self.jobs.lock();
++        let job = jobs.get_mut(&picture)?;
++        let index = job.done.iter().position(|(done, _, _)| *done == size)?;
++        let (_, bytes, _) = job.done.remove(index);
++        if job.running.is_none() && job.wanted.is_none() && job.done.is_empty() {
++            jobs.remove(&picture);
++        }
++        Some(bytes)
++    }
++
++    /// Asks for `picture` shrunk from `source` to `size` off the main thread, for the view
++    /// `waiter`, which draws again when it is done. One shrink runs at a time per picture; while it
++    /// runs, the newest size asked for is the one to run next. Returns whether that size is done
++    /// already, to [`take`](Self::take) now.
++    pub(crate) fn request(
++        &self,
++        picture: Picture,
++        data: &Arc<RenderImage>,
++        source: Size<DevicePixels>,
++        size: Size<DevicePixels>,
++        waiter: EntityId,
++    ) -> bool {
++        let mut jobs = self.jobs.lock();
++        let job = jobs.entry(picture).or_default();
++        if job.done.iter().any(|(done, _, _)| *done == size) {
++            return true;
++        }
++        if !job.waiters.contains(&waiter) {
++            job.waiters.push(waiter);
++        }
++        if job.running == Some(size) {
++            return false;
++        }
++        if job.running.is_some() {
++            job.wanted = Some(size);
++            return false;
++        }
++        job.running = Some(size);
++        drop(jobs);
++        let (jobs, data) = (self.jobs.clone(), data.clone());
++        let shrinking = self.executor.spawn(async move {
++            let mut size = size;
++            loop {
++                let Some(pixels) = data.as_bytes(picture.1) else {
++                    return jobs
++                        .lock()
++                        .remove(&picture)
++                        .map(|job| job.waiters)
++                        .unwrap_or_default();
++                };
++                let bytes = downscale_bgra(pixels, source, size);
++                let mut jobs = jobs.lock();
++                let Some(job) = jobs.get_mut(&picture) else {
++                    return Vec::new();
++                };
++                job.done.push((size, bytes, 0));
++                if job.done.len() > DONE_KEPT {
++                    job.done.remove(0);
++                }
++                job.running = None;
++                match job.wanted.take() {
++                    Some(wanted) if !job.done.iter().any(|(done, _, _)| *done == wanted) => {
++                        size = wanted;
++                        job.running = Some(size);
++                    }
++                    _ => return std::mem::take(&mut job.waiters),
++                }
++            }
++        });
++        let wake = self.wake.clone();
++        self.foreground
++            .spawn(async move {
++                let waiters = shrinking.await;
++                wake(&waiters);
++            })
++            .detach();
++        false
++    }
++
++    /// Ages finished shrinks, throws away those never drawn, and forgets the sizes of pictures not
++    /// drawn for longest once there are too many.
++    pub(crate) fn finish_frame(&mut self) {
++        self.frame += 1;
++        self.jobs.lock().retain(|_, job| {
++            for (_, _, frames) in &mut job.done {
++                *frames += 1;
++            }
++            job.done.retain(|(_, _, frames)| *frames <= RESULT_FRAMES);
++            job.running.is_some() || job.wanted.is_some() || !job.done.is_empty()
++        });
++        if self.sizes.len() > PICTURES_KEPT {
++            let mut seen: Vec<u64> = self.sizes.values().map(|(seen, _)| *seen).collect();
++            seen.sort_unstable();
++            let cut = seen[self.sizes.len() - PICTURES_KEPT];
++            self.sizes.retain(|_, (seen, _)| *seen >= cut);
++        }
++    }
++
++    #[cfg(test)]
++    pub(crate) fn jobs(&self) -> usize {
++        self.jobs.lock().len()
++    }
++}
++
++#[cfg(test)]
++mod shrink_tests {
++    use super::*;
++    use crate::{TestDispatcher, size};
++    use image::{Frame, RgbaImage};
++
++    fn shrinks() -> (ImageShrinks, BackgroundExecutor) {
++        let dispatcher = Arc::new(TestDispatcher::new(0));
++        let executor = BackgroundExecutor::new(dispatcher.clone());
++        let foreground = ForegroundExecutor::new(dispatcher);
++        (
++            ImageShrinks::new(executor.clone(), foreground, std::rc::Rc::new(|_| {})),
++            executor,
++        )
++    }
++
++    fn view() -> EntityId {
++        EntityId::from(1u64)
++    }
++
++    fn picture(width: u32, height: u32) -> Arc<RenderImage> {
++        Arc::new(RenderImage::new(vec![Frame::new(RgbaImage::new(
++            width, height,
++        ))]))
++    }
++
++    fn device_size(width: i32, height: i32) -> Size<DevicePixels> {
++        size(DevicePixels(width), DevicePixels(height))
++    }
++
++    #[test]
++    fn a_picture_drawn_at_two_sizes_gets_both_once() {
++        let (mut shrinks, executor) = shrinks();
++        let data = picture(400, 200);
++        let key = (data.id, 0);
++        let source = device_size(400, 200);
++        // A thumbnail and the viewer ask every frame, each for its own size.
++        for _ in 0..3 {
++            shrinks.request(key, &data, source, device_size(200, 100), view());
++            shrinks.request(key, &data, source, device_size(100, 50), view());
++        }
++        executor.run_until_parked();
++        let bytes = shrinks
++            .take(key, device_size(100, 50))
++            .expect("the viewer's size");
++        assert_eq!(bytes.len(), 100 * 50 * 4);
++        assert!(
++            shrinks.take(key, device_size(200, 100)).is_some(),
++            "the thumbnail's"
++        );
++        assert_eq!(shrinks.jobs(), 0, "nothing is left once drawn");
++        shrinks.finish_frame();
++    }
++
++    #[test]
++    fn one_shrink_runs_at_a_time_per_picture() {
++        let (shrinks, executor) = shrinks();
++        let data = picture(400, 200);
++        let key = (data.id, 0);
++        for width in [300, 250, 200, 150] {
++            shrinks.request(
++                key,
++                &data,
++                device_size(400, 200),
++                device_size(width, width / 2),
++                view(),
++            );
++        }
++        assert_eq!(shrinks.jobs(), 1);
++        // The first size runs, then only the last one asked for.
++        executor.run_until_parked();
++        assert!(shrinks.take(key, device_size(150, 75)).is_some());
++        assert!(shrinks.take(key, device_size(250, 125)).is_none());
++        assert!(shrinks.take(key, device_size(200, 100)).is_none());
++    }
++
++    #[test]
++    fn a_result_never_drawn_is_dropped() {
++        let (mut shrinks, executor) = shrinks();
++        let data = picture(400, 200);
++        let key = (data.id, 0);
++        shrinks.request(
++            key,
++            &data,
++            device_size(400, 200),
++            device_size(100, 50),
++            view(),
++        );
++        executor.run_until_parked();
++        for _ in 0..=RESULT_FRAMES {
++            shrinks.finish_frame();
++        }
++        assert_eq!(shrinks.jobs(), 0);
++        assert_eq!(shrinks.take(key, device_size(100, 50)), None);
++    }
++
++    #[test]
++    fn the_sizes_kept_are_bounded_and_the_nearest_larger_stands_in_first() {
++        let (mut shrinks, _) = shrinks();
++        let key = (ImageId(1), 0);
++        for width in [400, 300, 200, 100] {
++            shrinks.stored(key, device_size(width, width));
++        }
++        assert_eq!(
++            shrinks.stand_ins(key, device_size(250, 250)),
++            [300, 400, 200, 100].map(|width| device_size(width, width))
++        );
++        for width in 0..20 {
++            shrinks.stored(key, device_size(width + 1, width + 1));
++        }
++        assert_eq!(shrinks.stand_ins(key, device_size(0, 0)).len(), SIZES_KEPT);
++        for id in 0..(PICTURES_KEPT + 100) {
++            shrinks.stored((ImageId(id + 10), 0), device_size(10, 10));
++            shrinks.finish_frame();
++        }
++        assert!(shrinks.sizes.len() <= PICTURES_KEPT);
++    }
++}
++
++/// A quick shrink of BGRA8 `pixels` from `from` to `to`, taking the source pixel at the middle of
++/// each destination pixel: about a nanosecond a destination pixel, to show while the proper
++/// shrink ([`downscale_bgra`]) runs off the main thread.
++pub(crate) fn draft_bgra(
++    pixels: &[u8],
++    from: Size<DevicePixels>,
++    to: Size<DevicePixels>,
++) -> Vec<u8> {
++    let (from_width, from_height) = (from.width.0.max(1) as usize, from.height.0.max(1) as usize);
++    let (to_width, to_height) = (to.width.0.max(1) as usize, to.height.0.max(1) as usize);
++    let columns: Vec<usize> = (0..to_width)
++        .map(|x| ((2 * x + 1) * from_width / (2 * to_width)).min(from_width - 1) * 4)
++        .collect();
++    let mut output = vec![0; to_width * to_height * 4];
++    for (y, output_row) in output.chunks_exact_mut(to_width * 4).enumerate() {
++        let source_y = ((2 * y + 1) * from_height / (2 * to_height)).min(from_height - 1);
++        let source_row = &pixels[source_y * from_width * 4..][..from_width * 4];
++        for (pixel, &column) in output_row.chunks_exact_mut(4).zip(&columns) {
++            pixel.copy_from_slice(&source_row[column..column + 4]);
++        }
++    }
++    output
++}
+diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
+index b2519a4..cb88a22 100644
+--- a/crates/gpui/src/window.rs
++++ b/crates/gpui/src/window.rs
+@@ -1788,6 +1788,7 @@ pub struct Window {
+     is_minimizable: bool,
+     sprite_atlas: Arc<dyn PlatformAtlas>,
+     image_atlas_cache: WindowImageAtlasCache,
++    image_shrinks: crate::assets::ImageShrinks,
+     last_atlas_scale_factor: f32,
+     text_system: Rc<WindowTextSystem>,
+     glyph_cache: WindowGlyphCache,
+@@ -3029,6 +3030,22 @@ impl Window {
+             is_minimizable,
+             sprite_atlas,
+             image_atlas_cache: WindowImageAtlasCache::new(MAX_INACTIVE_IMAGE_ATLAS_BYTES),
++            image_shrinks: {
++                let app = cx.to_async();
++                crate::assets::ImageShrinks::new(
++                    cx.background_executor().clone(),
++                    cx.foreground_executor().clone(),
++                    std::rc::Rc::new(move |views: &[EntityId]| {
++                        if let Some(app) = app.app.upgrade() {
++                            app.borrow_mut().update(|cx| {
++                                for view in views {
++                                    cx.notify(*view);
++                                }
++                            });
++                        }
++                    }),
++                )
++            },
+             last_atlas_scale_factor: scale_factor,
+             text_system,
+             glyph_cache: WindowGlyphCache::new(),
+@@ -4726,6 +4743,7 @@ impl Window {
+             self.sprite_atlas.as_ref(),
+             &self.rendered_frame.painted_images,
+         );
++        self.image_shrinks.finish_frame();
+         let current_focus_path = self.rendered_frame.focus_path();
+         let current_window_active = self.rendered_frame.window_active;
+         let mut focus_before_listeners = self.focus;
+@@ -6438,7 +6456,7 @@ impl Window {
+         // the renderers would otherwise sample only some of its pixels.
+         let source_size = data.size(frame_index);
+         let scale_factor = self.scale_factor();
+-        let params = RenderImageParams {
++        let mut params = RenderImageParams {
+             image_id: data.id,
+             frame_index,
+             size: crate::assets::image_atlas_size(
+@@ -6448,6 +6466,12 @@ impl Window {
+                     .map(|pixels| pixels.as_f32() * scale_factor),
+             ),
+         };
++        // A large picture shrunk to a new size draws the size it has until the shrink is done.
++        if params.size != source_size
++            && let Some(stand_in) = self.shrink_off_frame(&data, frame_index, source_size, params)?
++        {
++            params.size = stand_in;
++        }
+         let frame_size = params.size;
+         let tile_bytes = (frame_size.width.0.max(0) as usize)
+             .saturating_mul(frame_size.height.0.max(0) as usize)
+@@ -6471,6 +6495,7 @@ impl Window {
+                 Ok(Some((params.size, bytes)))
+             })?
+             .expect("Callback above only returns Some");
++        self.image_shrinks.stored((data.id, frame_index), params.size);
+ 
+         let frame_bytes = if frame_size.width.0 > 512 || frame_size.height.0 > 512 {
+             self.sprite_atlas
+@@ -6545,6 +6570,84 @@ impl Window {
+         Ok(())
+     }
+ 
++    /// For a picture to be drawn at `params.size`, shrunk from `source`: when that shrink would
++    /// take longer than a frame (see [`crate::assets::SHRINK_IN_FRAME_PIXELS`]) and the picture is
++    /// in the atlas at another size, returns that size to draw this frame and shrinks to the new
++    /// size off the main thread; the view draws again once it is done. Drawn shrunk for the first
++    /// time, such a picture is stored as a quick draft that the proper shrink replaces. Returns
++    /// `None` to draw at `params.size`: it is stored, or it shrinks in this frame as before.
++    fn shrink_off_frame(
++        &mut self,
++        data: &Arc<RenderImage>,
++        frame_index: usize,
++        source: Size<DevicePixels>,
++        params: RenderImageParams,
++    ) -> Result<Option<Size<DevicePixels>>> {
++        let picture = (data.id, frame_index);
++        let size = params.size;
++        let key = AtlasKey::from(params);
++        let stored = |atlas: &dyn PlatformAtlas, key: AtlasKey| -> Result<bool> {
++            Ok(atlas.get_or_insert_with(key, &mut || Ok(None))?.is_some())
++        };
++        if stored(self.sprite_atlas.as_ref(), key.clone())? {
++            // A draft is replaced once its proper shrink is done.
++            if self.image_shrinks.is_draft(picture, size) {
++                if let Some(bytes) = self.image_shrinks.take(picture, size) {
++                    self.sprite_atlas.remove(&key);
++                    self.store_shrunk(key, size, bytes)?;
++                    self.image_shrinks.replaced(picture, size);
++                } else {
++                    let view = self.current_view();
++                    self.image_shrinks.request(picture, data, source, size, view);
++                }
++            }
++            return Ok(None);
++        }
++        if let Some(bytes) = self.image_shrinks.take(picture, size) {
++            self.store_shrunk(key, size, bytes)?;
++            return Ok(None);
++        }
++        let pixels = i64::from(source.width.0) * i64::from(source.height.0);
++        if pixels <= crate::assets::SHRINK_IN_FRAME_PIXELS {
++            return Ok(None);
++        }
++        let view = self.current_view();
++        for stand_in in self.image_shrinks.stand_ins(picture, size) {
++            let stand_in_key = AtlasKey::from(RenderImageParams {
++                size: stand_in,
++                ..params
++            });
++            if !stored(self.sprite_atlas.as_ref(), stand_in_key)? {
++                continue;
++            }
++            // Done since it was last asked for: draw it now.
++            if self.image_shrinks.request(picture, data, source, size, view)
++                && let Some(bytes) = self.image_shrinks.take(picture, size)
++            {
++                self.store_shrunk(key, size, bytes)?;
++                return Ok(None);
++            }
++            return Ok(Some(stand_in));
++        }
++        // Drawn for the first time, and too large to shrink in a frame: a quick draft now, which
++        // the proper shrink replaces.
++        if let Some(pixels) = data.as_bytes(frame_index) {
++            self.store_shrunk(key, size, crate::assets::draft_bgra(pixels, source, size))?;
++            self.image_shrinks.drafted(picture, size);
++            self.image_shrinks.request(picture, data, source, size, view);
++        }
++        Ok(None)
++    }
++
++    /// Stores `bytes` in the atlas as the picture `key` at `size`.
++    fn store_shrunk(&self, key: AtlasKey, size: Size<DevicePixels>, bytes: Vec<u8>) -> Result<()> {
++        let mut bytes = Some(bytes);
++        self.sprite_atlas.get_or_insert_with(key, &mut || {
++            Ok(bytes.take().map(|bytes| (size, Cow::Owned(bytes))))
++        })?;
++        Ok(())
++    }
++
+     /// Paint a surface into the scene for the next frame at the current z-index.
+     ///
+     /// This method should only be called as part of the paint phase of element drawing.
+diff --git a/crates/gpui_renderer_wgpu/src/wgpu_atlas.rs b/crates/gpui_renderer_wgpu/src/wgpu_atlas.rs
+index 1ab804d..1b25bf2 100644
+--- a/crates/gpui_renderer_wgpu/src/wgpu_atlas.rs
++++ b/crates/gpui_renderer_wgpu/src/wgpu_atlas.rs
+@@ -514,6 +514,39 @@ impl WgpuAtlasTextures {
+         bounds: Bounds<DevicePixels>,
+         bytes: &[u8],
+     ) {
++        // A picture with a texture of its own is written now, from the bytes given: copying a
++        // large one for the next flush cost more than the write.
++        if let Some(texture) = self.storage.get(id)
++            && texture.dedicated
++            && texture.cpu_data.is_none()
++        {
++            let data = swizzle_upload_data(bytes, texture.format);
++            let bytes_per_pixel = texture.bytes_per_pixel() as u32;
++            self.queue.write_texture(
++                wgpu::TexelCopyTextureInfo {
++                    texture: &texture.texture,
++                    mip_level: 0,
++                    origin: wgpu::Origin3d {
++                        x: bounds.origin.x.0 as u32,
++                        y: bounds.origin.y.0 as u32,
++                        z: 0,
++                    },
++                    aspect: wgpu::TextureAspect::All,
++                },
++                &data,
++                wgpu::TexelCopyBufferLayout {
++                    offset: 0,
++                    bytes_per_row: Some(bounds.size.width.0 as u32 * bytes_per_pixel),
++                    rows_per_image: None,
++                },
++                wgpu::Extent3d {
++                    width: bounds.size.width.0 as u32,
++                    height: bounds.size.height.0 as u32,
++                    depth_or_array_layers: 1,
++                },
++            );
++            return;
++        }
+         let data = self
+             .storage
+             .get(id)

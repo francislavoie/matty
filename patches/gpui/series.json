@@ -1,7 +1,7 @@
 {
   "upstream": "https://github.com/zed-industries/gpui.git",
   "commit": "531fd5df2f7fb9c6f8406f885c5254dfa5755ba9",
-  "tree": "352b38e39ac1f98c1bfc3815a875a7bb6778dacb",
+  "tree": "55e5e5fae5ce3621b1906c1426b40638d8780a9c",
   "patches": [
     "01-apple-video.patch",
     "02-scoped-redraw.patch",
@@ -22,6 +22,7 @@
     "17-wayland-refused-drag.patch",
     "18-activation-token.patch",
     "19-dragged-text.patch",
-    "20-text-drag-out.patch"
+    "20-text-drag-out.patch",
+    "21-image-shrink-off-the-frame.patch"
   ]
 }
