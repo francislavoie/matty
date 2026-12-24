@@ -50,6 +50,10 @@ impl WindowHost for MainWindow {
         &mut self.asked_public_link
     }
 
+    fn pdf_waiters(&mut self) -> &mut Vec<crate::window_host::PdfWaiter> {
+        &mut self.pdf_waiters
+    }
+
     fn typing_task(&mut self) -> &mut Option<Task<()>> {
         &mut self._typing_task
     }

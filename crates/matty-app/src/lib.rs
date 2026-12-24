@@ -83,6 +83,7 @@ pub mod nudges;
 pub mod offline;
 pub mod palette;
 pub mod paused_summary;
+pub mod pdf_viewer;
 pub mod people_lists;
 pub mod perf;
 mod pointer_menu;

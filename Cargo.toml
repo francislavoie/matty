@@ -63,6 +63,8 @@ async-channel = "2"
 # Generates and runs the Dart side of the phone app's bridge (docs/mobile.md).
 # The same version as in apps/mobile/pubspec.yaml and scripts/mobile.
 flutter_rust_bridge = "=2.13.0"
+# Renders PDF attachments to pages for the viewer; pure Rust, no unsafe.
+hayro = { version = "0.10", default-features = false, features = ["embed-fonts", "embed-cmaps"] }
 futures-lite = "2.6"
 getrandom = "0.3"
 # Raises the open file limit at launch (#206), without unsafe code.
@@ -159,6 +161,13 @@ fluent-bundle = { opt-level = 1 }
 fluent-syntax = { opt-level = 1 }
 harfrust = { opt-level = 3 }
 cosmic-text = { opt-level = 3 }
+# The PDF viewer's renderer: unoptimized, a page takes seconds.
+hayro = { opt-level = 3 }
+hayro-interpret = { opt-level = 3 }
+hayro-syntax = { opt-level = 3 }
+hayro-font = { opt-level = 3 }
+vello_cpu = { opt-level = 3 }
+vello_common = { opt-level = 3 }
 
 [profile.release]
 opt-level = "s"
@@ -171,6 +180,13 @@ strip = "debuginfo"
 # in #675: scroll frames about 8% faster for a 5% larger binary, where
 # opt-level 3 everywhere was 10% faster but 35% larger.
 [profile.release.package]
+# The PDF viewer's renderer, as in dev: the numbers in #2087 are at 3.
+hayro = { opt-level = 3 }
+hayro-interpret = { opt-level = 3 }
+hayro-syntax = { opt-level = 3 }
+hayro-font = { opt-level = 3 }
+vello_cpu = { opt-level = 3 }
+vello_common = { opt-level = 3 }
 gpui = { opt-level = 3 }
 gpui_sum_tree = { opt-level = 3 }
 gpui_renderer_wgpu = { opt-level = 3 }

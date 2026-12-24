@@ -547,6 +547,15 @@ pub fn file_name(file_id: &str) -> Option<String> {
         .or_else(|| (file_id == "file-spec").then(|| "Matty spec.pdf".to_owned()))
 }
 
+/// Lena's review notes: a made-up twelve-page PDF (text in embedded
+/// fonts, vector charts, a table and one picture) for the PDF viewer.
+pub const PDF_FIXTURE: &[u8] = include_bytes!("../assets/preview/review-notes.pdf");
+
+/// A fixture file's bytes for the PDF viewer, as sync would fetch them.
+pub fn pdf(file_id: &str) -> Option<std::sync::Arc<[u8]>> {
+    (file_id == "f-notes").then(|| std::sync::Arc::from(PDF_FIXTURE))
+}
+
 /// The review notes' download, for its card (#151):
 /// `MATTY_PREVIEW=downloading` shows it arriving, `downloaded` saved, and
 /// `download-failed` failed; any other preview shows none.

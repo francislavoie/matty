@@ -1058,7 +1058,7 @@ pub fn listed_file(
 }
 
 type ImageHandler = dyn Fn(usize, &mut Window, &mut App);
-type FileHandler = dyn Fn(SharedString, &mut Window, &mut App);
+pub(crate) type FileHandler = dyn Fn(SharedString, &mut Window, &mut App);
 
 /// A post's files under its text: image thumbnails first, then cards.
 /// `on_image` gets the index among the images, for a lightbox; `on_file`
@@ -1070,7 +1070,7 @@ pub fn post_files(
     on_file: impl Fn(SharedString, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> gpui_kit::Div {
-    post_files_with_menu(prefix, files, on_image, on_file, None, cx)
+    post_files_with_menu(prefix, files, on_image, on_file, None, None, cx)
 }
 
 /// What a right-click on one of a post's files does: the file's id and
@@ -1084,6 +1084,7 @@ pub fn post_files_with_menu(
     on_image: impl Fn(usize, &mut Window, &mut App) + 'static,
     on_file: impl Fn(SharedString, &mut Window, &mut App) + 'static,
     on_menu: Option<Rc<FileMenu>>,
+    on_download: Option<Rc<FileHandler>>,
     cx: &App,
 ) -> gpui_kit::Div {
     let with_menu = |attachment: Attachment, file_id: &SharedString| match &on_menu {
@@ -1141,15 +1142,26 @@ pub fn post_files_with_menu(
             shown @ (Shown::Card | Shown::Missing) => {
                 let file_id = file.id.clone();
                 let open = on_file.clone();
-                cards.push(with_menu(
-                    file_card(id, file, matches!(shown, Shown::Missing), cx).on_click(
-                        move |_, window, cx| {
-                            cx.stop_propagation();
-                            open(file_id.clone(), window, cx)
-                        },
-                    ),
-                    &file.id,
-                ));
+                let mut card = file_card(id, file, matches!(shown, Shown::Missing), cx).on_click(
+                    move |_, window, cx| {
+                        cx.stop_propagation();
+                        open(file_id.clone(), window, cx)
+                    },
+                );
+                // A card whose click previews the file (a PDF in the
+                // viewer) keeps Download a click away.
+                if let Some(download) = on_download
+                    .clone()
+                    .filter(|_| crate::pdf_viewer::opens(&file.name, file.size))
+                {
+                    let file_id = file.id.clone();
+                    card = card.action(
+                        LucideIcon::Download,
+                        t!("chan-download"),
+                        move |_, window, cx| download(file_id.clone(), window, cx),
+                    );
+                }
+                cards.push(with_menu(card, &file.id));
             }
         }
     }
@@ -1871,6 +1883,69 @@ mod tests {
             assert_eq!(opened.borrow().len(), clicks + 1);
         }
         assert!(opened.borrow().iter().all(|id| id.as_ref() == "f1"));
+    }
+
+    /// A PDF card and a zip card, in a view that previews files: what each
+    /// click asked for.
+    struct PreviewingProbe {
+        asked: Rc<std::cell::RefCell<Vec<String>>>,
+    }
+
+    impl gpui_kit::Render for PreviewingProbe {
+        fn render(
+            &mut self,
+            _: &mut Window,
+            cx: &mut gpui_kit::Context<Self>,
+        ) -> impl gpui_kit::IntoElement {
+            let (opened, saved) = (self.asked.clone(), self.asked.clone());
+            let zip = PostFile {
+                id: "f2".into(),
+                name: "assets.zip".into(),
+                ..notes()
+            };
+            div().size(gpui_kit::px(600.)).child(post_files_with_menu(
+                "probe",
+                &[notes(), zip],
+                |_, _, _| {},
+                move |file, _, _| opened.borrow_mut().push(format!("open {file}")),
+                None,
+                Some(Rc::new(
+                    move |file: SharedString, _: &mut Window, _: &mut App| {
+                        saved.borrow_mut().push(format!("download {file}"))
+                    },
+                )),
+                cx,
+            ))
+        }
+    }
+
+    /// #2087: a PDF card, which opens in the viewer, has a Download button
+    /// of its own: a click on it downloads without opening, a click on the
+    /// rest of the card opens it. A card that just downloads has none.
+    #[gpui_kit::test]
+    fn a_pdf_card_downloads_from_its_button_and_opens_from_the_rest(
+        cx: &mut gpui_kit::TestAppContext,
+    ) {
+        use gpui_kit::{Modifiers, point, px, test::TestQueryExt as _};
+        cx.update(|cx| {
+            crate::ui::theme::init(cx);
+            crate::settings::SettingsStore::init(None, cx);
+        });
+        let asked = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let window = cx.add_window({
+            let asked = asked.clone();
+            move |_, _| PreviewingProbe { asked }
+        });
+        let mut cx = gpui_kit::VisualTestContext::from_window(window.into(), cx);
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let buttons = cx.update(|window, _| window.find_all_by_label("Download").len());
+        assert_eq!(buttons, 1, "only the PDF card has a Download button");
+        let button = cx.update(|window, _| window.find_by_label("Download").bounds());
+        cx.simulate_click(button.center(), Modifiers::none());
+        assert_eq!(*asked.borrow(), ["download f1"], "the viewer doesn't open");
+        cx.simulate_click(point(px(40.), px(20.)), Modifiers::none());
+        assert_eq!(*asked.borrow(), ["download f1", "open f1"]);
     }
 
     fn file(name: &str, size: u64) -> Upload {

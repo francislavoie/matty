@@ -13331,6 +13331,249 @@ mod tests {
         });
     }
 
+    /// Zooming a PDF only stretches the pages shown: they are asked for
+    /// sharp once the zoom has rested, not at every step on the way.
+    #[gpui_kit::test]
+    fn a_zoomed_pdf_renders_sharp_only_once_the_zoom_rests(cx: &mut TestAppContext) {
+        use crate::surface::{PDF_ZOOM_REST, PdfViewer as _, PostHost as _};
+        cx.executor().allow_parking();
+        let (view, cx) = general_view(cx);
+        cx.update(|_, cx| {
+            cx.subscribe(&view, |view, event: &ChannelEvent, cx| {
+                if let ChannelEvent::Post(PostEvent::ViewPdf(id)) = event {
+                    let bytes = crate::preview::pdf(id).unwrap();
+                    view.update(cx, |view, cx| view.set_pdf_bytes(id, bytes, cx));
+                }
+            })
+            .detach();
+        });
+        // A narrow window, so the pages open well below the pixel cap.
+        cx.simulate_resize(gpui_kit::size(px(520.), px(700.)));
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                view.view_post_file("f-notes".into(), window, cx)
+            })
+        });
+        let doc = |cx: &mut VisualTestContext| {
+            cx.update(|_, cx| view.read(cx).pdf.as_ref().unwrap().doc.clone())
+        };
+        for _ in 0..400 {
+            cx.run_until_parked();
+            cx.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                window.simulate_next_frame(cx);
+            });
+            let doc = doc(cx);
+            if cx.update(|_, cx| doc.read(cx).has_page(0)) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let doc = doc(cx);
+        let asked = |cx: &mut VisualTestContext| cx.update(|_, cx| doc.read(cx).asked(0));
+        let before = asked(cx).expect("page 0 was asked for");
+        let lightbox = cx.update(|_, cx| view.read(cx).lightbox.clone());
+        for zoom in [1.5, 2., 2.5, 3.] {
+            lightbox.update(cx, |lightbox, cx| lightbox.set_zoom(zoom, cx));
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+        }
+        assert_eq!(asked(cx), Some(before), "nothing sharper while zooming");
+        cx.executor().advance_clock(PDF_ZOOM_REST);
+        cx.run_until_parked();
+        let after = asked(cx).unwrap();
+        assert!(after > before, "sharper once it rests: {before} -> {after}");
+    }
+
+    /// #2086: a PDF's card opens its pages as one strip in the lightbox.
+    /// The pages render as they come into view; the wheel scrolls by its
+    /// own amount and never zooms, Ctrl with the wheel zooms, Right goes
+    /// to the next page and "N of M" follows; Escape lets the document go.
+    #[gpui_kit::test]
+    fn a_pdfs_card_opens_its_pages_as_a_strip(cx: &mut TestAppContext) {
+        use crate::surface::{PdfViewer as _, PostHost as _};
+        use gpui_kit::{Modifiers, ScrollDelta, ScrollEvent};
+        use gpuicn::lightbox::LightboxLayout;
+        cx.executor().allow_parking();
+        let (view, cx) = general_view(cx);
+        // The window fetches the file, as the main window does.
+        cx.update(|_, cx| {
+            cx.subscribe(&view, |view, event: &ChannelEvent, cx| {
+                if let ChannelEvent::Post(PostEvent::ViewPdf(id)) = event {
+                    let bytes = crate::preview::pdf(id).unwrap();
+                    view.update(cx, |view, cx| view.set_pdf_bytes(id, bytes, cx));
+                }
+            })
+            .detach();
+        });
+        let rendered = |cx: &mut VisualTestContext| {
+            cx.update(|_, cx| {
+                let view = view.read(cx);
+                view.pdf
+                    .as_ref()
+                    .map(|pdf| pdf.doc.read(cx).rendered())
+                    .unwrap_or_default()
+            })
+        };
+        // The worker renders on a thread of its own: wait for it.
+        let wait_for = |cx: &mut VisualTestContext, page: usize| {
+            for _ in 0..400 {
+                cx.run_until_parked();
+                // A page that came is swapped in on the next frame.
+                cx.update(|window, cx| {
+                    window.draw(cx).clear(cx);
+                    window.simulate_next_frame(cx);
+                });
+                if rendered(cx).contains(&page) {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            panic!("page {page} never rendered");
+        };
+        let lightbox = cx.update(|_, cx| view.read(cx).lightbox.clone());
+        let read = |cx: &mut VisualTestContext| {
+            lightbox.read_with(cx, |lightbox, _| {
+                (lightbox.index(), lightbox.zoom(), lightbox.scroll())
+            })
+        };
+
+        // What a click on the card runs; the test window is too short to
+        // show the card itself.
+        cx.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                view.view_post_file("f-notes".into(), window, cx)
+            })
+        });
+        wait_for(cx, 0);
+        let (open, layout, pages) = cx.update(|_, cx| {
+            let view = view.read(cx);
+            let lightbox = view.lightbox.read(cx);
+            (
+                view.lightbox_handle.is_open(),
+                lightbox.layout(),
+                lightbox.images().len(),
+            )
+        });
+        assert_eq!((open, layout, pages), (true, LightboxLayout::Strip, 12));
+        // The zoom it opens at is gpuicn's to choose (fitted to the width,
+        // or, with strips at actual size, at most 125% of the pages).
+        let opened = read(cx).1;
+        assert_eq!(read(cx), (0, opened, px(0.)));
+
+        let middle = cx.update(|window, _| {
+            let size = window.viewport_size();
+            gpui_kit::point(size.width / 2., size.height / 2.)
+        });
+        let wheel = |cx: &mut VisualTestContext, y: f32, modifiers: Modifiers| {
+            cx.simulate_event(ScrollEvent {
+                position: middle,
+                delta: ScrollDelta::Pixels(gpui_kit::point(px(0.), px(y))),
+                modifiers,
+                ..Default::default()
+            });
+            cx.run_until_parked();
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+        };
+        wheel(cx, -40., Modifiers::none());
+        assert_eq!(
+            read(cx),
+            (0, opened, px(40.)),
+            "40 px of scroll, not a page"
+        );
+
+        cx.simulate_keystrokes("right");
+        wait_for(cx, 1);
+        assert_eq!(read(cx).0, 1, "Right shows page 2, and it renders");
+
+        wheel(cx, -40., Modifiers::control());
+        assert!(read(cx).1 < opened, "Ctrl with the wheel zooms");
+        let out = read(cx).1;
+        wheel(cx, 80., Modifiers::control());
+        assert!(read(cx).1 > out);
+
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let (open, gone, layout) = cx.update(|_, cx| {
+            let view = view.read(cx);
+            (
+                view.lightbox_handle.is_open(),
+                view.pdf.is_none(),
+                view.lightbox.read(cx).layout(),
+            )
+        });
+        assert_eq!((open, gone, layout), (false, true, LightboxLayout::Single));
+    }
+
+    /// #2087: a PDF closed while its worker is still busy (a page stuck in
+    /// hayro) downloads when opened again instead of starting a second
+    /// worker; once the worker ends, it opens in the viewer again.
+    #[gpui_kit::test]
+    fn a_pdf_with_a_busy_worker_downloads_instead_of_reopening(cx: &mut TestAppContext) {
+        use crate::surface::{PdfViewer as _, PostHost as _};
+        cx.executor().allow_parking();
+        let (view, cx) = general_view(cx);
+        let opened_files = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        cx.update(|_, cx| {
+            let opened_files = opened_files.clone();
+            cx.subscribe(&view, move |view, event: &ChannelEvent, cx| match event {
+                ChannelEvent::Post(PostEvent::ViewPdf(id)) => {
+                    let bytes = crate::preview::pdf(id).unwrap();
+                    view.update(cx, |view, cx| view.set_pdf_bytes(id, bytes, cx));
+                }
+                ChannelEvent::Post(PostEvent::OpenFile(id)) => {
+                    opened_files.borrow_mut().push(id.clone())
+                }
+                _ => {}
+            })
+            .detach();
+            view.update(cx, |view, _| {
+                view.pdf_fault = crate::pdf_viewer::Fault::Slow {
+                    page: 0,
+                    ms: 1500,
+                    others_ms: 0,
+                }
+            });
+        });
+        let settle = |cx: &mut VisualTestContext, ms: u64| {
+            for _ in 0..ms / 10 {
+                cx.run_until_parked();
+                cx.update(|window, cx| window.draw(cx).clear(cx));
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        };
+        let open = |cx: &mut VisualTestContext| {
+            cx.update(|window, cx| {
+                view.update(cx, |view, cx| {
+                    view.view_post_file("f-notes".into(), window, cx)
+                })
+            });
+        };
+        let shown = |cx: &mut VisualTestContext| {
+            cx.update(|_, cx| {
+                let view = view.read(cx);
+                view.lightbox_handle.is_open() && view.pdf.is_some()
+            })
+        };
+        open(cx);
+        settle(cx, 300);
+        assert!(shown(cx), "it opens in the viewer");
+        // The first page is stuck rendering; Escape closes the viewer.
+        cx.simulate_keystrokes("escape");
+        settle(cx, 50);
+        assert!(!shown(cx));
+        open(cx);
+        settle(cx, 50);
+        assert!(!shown(cx), "no second worker for the same file");
+        assert_eq!(*opened_files.borrow(), [SharedString::from("f-notes")]);
+        // Once the stuck page finishes, the worker ends and it opens again.
+        settle(cx, 1800);
+        open(cx);
+        settle(cx, 100);
+        assert!(shown(cx), "the worker ended, so it opens in the viewer");
+    }
+
     /// #152: the keyboard journey. Enter on a post with images opens the
     /// lightbox on its first, Left and Right move between the post's
     /// images, and Escape closes it with focus back on the same post.

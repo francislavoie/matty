@@ -348,6 +348,8 @@ struct View {
     /// server id once up.
     uploads: HashMap<String, UploadJob>,
     copying: HashSet<String>,
+    /// PDF files the viewer waits for.
+    pdfs: HashSet<String>,
     /// The open channel's bookmarks and App bindings, and this view's App
     /// calls (#226).
     extras: extras::Extras,
@@ -710,6 +712,9 @@ pub struct Update {
     /// that it couldn't be had.
     pub copy_image: Option<Arc<Image>>,
     pub copy_failed: bool,
+    /// PDFs' bytes for the viewer, or `None` when they can't be had, by
+    /// file id.
+    pub pdfs: Vec<(SharedString, Option<Arc<[u8]>>)>,
     /// A download's progress, where it was saved, or the failure, by file id.
     pub download: Option<(SharedString, matty_sync::DownloadState)>,
     /// A tray file's progress, by the tray's id.
@@ -2128,6 +2133,17 @@ impl Live {
             file.preview = Some(UploadSource::Image(image.clone()));
         }
         file.missing = self.missing_images.contains(file.id.as_ref());
+    }
+
+    /// Fetches PDF file `file_id` for the viewer, through the media cache
+    /// or the server as an original file image is; it comes as
+    /// [`Update::pdfs`].
+    pub fn load_pdf(&mut self, file_id: &str) {
+        self.view.pdfs.insert(file_id.to_owned());
+        self.sync.send(Command::LoadImage {
+            file_id: file_id.to_owned(),
+            size: ImageSize::Original,
+        });
     }
 
     /// The full-size images already here for `file_ids`; sync is asked
@@ -4719,6 +4735,12 @@ impl Live {
                 bytes,
                 content_type,
             } => {
+                if *size == ImageSize::Original && self.view.pdfs.remove(file_id) {
+                    update
+                        .pdfs
+                        .push((file_id.as_str().into(), Some(bytes.clone())));
+                    return update;
+                }
                 let Some(format) = image_format(bytes, content_type) else {
                     // Not a picture Matty can read: the tile says so rather
                     // than waiting for ever.
@@ -4777,6 +4799,11 @@ impl Live {
                 self.thumbnails.insert(file_id.clone(), image);
                 self.missing_images.remove(file_id);
                 self.file_image_changed(file_id, &mut update);
+            }
+            ChangeSet::ImageMissing { file_id, size }
+                if *size == ImageSize::Original && self.view.pdfs.remove(file_id) =>
+            {
+                update.pdfs.push((file_id.as_str().into(), None));
             }
             ChangeSet::ImageMissing { file_id, size } => {
                 self.copy_failed(file_id, *size, &mut update);

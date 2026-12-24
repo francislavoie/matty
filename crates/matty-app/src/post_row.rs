@@ -479,7 +479,7 @@ pub(crate) fn post_message<H: PostHost>(
     // While editing, the files are in the edit box, where they can go.
     if !post.files.is_empty() && parts.editor.is_none() {
         let (image_view, image_post) = (view.clone(), post.clone());
-        let file_view = view.clone();
+        let (file_view, download_view) = (view.clone(), view.clone());
         let (menu_view, menu_post) = (view.clone(), id.clone());
         let menu: Rc<crate::attachments::FileMenu> = Rc::new(move |file, at, window, cx| {
             with(&menu_view, cx, |this, cx| {
@@ -494,8 +494,19 @@ pub(crate) fn post_message<H: PostHost>(
                     this.open_post_image(&image_post, index, window, cx)
                 })
             },
-            move |file, _, cx| with(&file_view, cx, |this, cx| this.open_post_file(file, cx)),
+            move |file, window, cx| {
+                file_view
+                    .update(cx, |this, cx| this.view_post_file(file, window, cx))
+                    .ok();
+            },
             Some(menu),
+            // A card whose click previews the file (a PDF in the viewer)
+            // keeps Download a click away.
+            Some(
+                Rc::new(move |file: SharedString, _: &mut Window, cx: &mut App| {
+                    with(&download_view, cx, |this, cx| this.save_post_file(file, cx))
+                }) as Rc<crate::attachments::FileHandler>,
+            ),
             cx,
         ));
     }

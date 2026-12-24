@@ -664,6 +664,8 @@ pub struct MainWindow {
     /// The file whose public link this window asked for, to copy when it
     /// comes; another window's ask leaves the clipboard alone.
     asked_public_link: Option<SharedString>,
+    /// The panes waiting on a PDF this window fetches for its viewer.
+    pdf_waiters: Vec<crate::window_host::PdfWaiter>,
     /// Channels opened in order, for Back and Forward; `history_at` is the
     /// one shown now.
     history: Vec<SharedString>,
@@ -1589,6 +1591,7 @@ impl MainWindow {
             announcement: None,
             announcement_closed: None,
             asked_public_link: None,
+            pdf_waiters: Vec::new(),
             queued: preview::queued(),
             outbox: Vec::new(),
             outbox_menu: cx.new(|cx| MenuState::new([], cx).compact().consume_dismissing_press()),
