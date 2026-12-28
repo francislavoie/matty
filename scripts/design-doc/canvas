@@ -21,13 +21,16 @@ import hashlib
 import json
 import re
 from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 GAP, ROW_GAP = 80, 120
 MOST_PAGES, MOST_FILES = 40, 512  # what a canvas can hold
 
-capture = SourceFileLoader("capture", str(HERE / "capture")).load_module()
+loader = SourceFileLoader("capture", str(HERE / "capture"))
+capture = module_from_spec(spec_from_loader("capture", loader))
+loader.exec_module(capture)
 
 
 def rows(page, artboards, columns):

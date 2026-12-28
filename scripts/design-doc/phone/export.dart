@@ -208,7 +208,16 @@ Map<String, Object?> _deco(Decoration d) {
         'border': [_side(b.top), _side(b.right), _side(b.bottom), _side(b.left)],
       if (d.borderRadius != null) 'radius': _radius(d.borderRadius),
       if (d.shape == BoxShape.circle) 'round': 'circle',
-      if (d.gradient != null) 'gradient': [for (final c in d.gradient!.colors) _hex(c)],
+      if (d.gradient case LinearGradient(:final end, :final colors, :final stops))
+        'gradient': {
+          'to': '$end',
+          'stops': [
+            for (final (i, c) in colors.indexed)
+              {'c': _hex(c), 'at': stops?[i] ?? i / (colors.length - 1)},
+          ],
+        }
+      else if (d.gradient != null)
+        'gradient': {'to': '${d.gradient}'},
       if (d.boxShadow != null)
         'shadow': [
           for (final s in d.boxShadow!)

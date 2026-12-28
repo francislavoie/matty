@@ -303,12 +303,24 @@ def radius(n):
     return px(r[0]) if len(set(r)) == 1 else " ".join(px(v) for v in r)
 
 
+GRADIENTS = {
+    "Alignment.centerRight": "right",
+    "Alignment.centerLeft": "left",
+    "Alignment.topCenter": "top",
+    "Alignment.bottomCenter": "bottom",
+}
+
+
 def look(n):
     c = {}
     if vis(n.get("bg")):
         c["background"] = color(n["bg"])
-    if n.get("gradient"):
-        notes.add("gradient")
+    if fade := n.get("gradient"):
+        if to := GRADIENTS.get(fade["to"]):
+            stops = ", ".join(f"{color(stop['c'])} {round(stop['at'] * 100)}%" for stop in fade["stops"])
+            c["background"] = f"linear-gradient(to {to}, {stops})"
+        else:
+            notes.add("gradient " + fade["to"])
     if n.get("image"):
         notes.add("image in box")
     s = n.get("side")
@@ -1141,11 +1153,13 @@ def arrange(n, c):
             for i, k in enumerate(flow):
                 if i not in full and k.kind not in FIX and not (k.kind == "text"):
                     place[i]["flex"] = "none"
-            if len(gaps) and max(gaps) > 40 and not full and n.fill:
-                i = gaps.index(max(gaps))
+            i = gaps.index(max(gaps)) if gaps else 0
+            # Such as faces that lie a little over each other, with the last ones in the gap.
+            filled = any(flow[i].x < f.x < flow[i].X < f.X < flow[i + 1].x for f in fl) if gaps else False
+            if len(gaps) and max(gaps) > 40 and not full and n.fill and not filled:
                 place[i + 1]["margin-left"] = "auto"
                 eq = [g for j, g in enumerate(gaps) if j != i]
-            elif full and max([0] + [g for i, g in enumerate(gaps) if i in full]) > 24:
+            elif full and max([0] + [g for i, g in enumerate(gaps) if i in full and not flow[i].css]) > 24:
                 eq = [g for i, g in enumerate(gaps) if i not in full] or [0]
             else:
                 eq = list(gaps)

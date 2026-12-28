@@ -470,7 +470,7 @@ class const TeamTitle({super.key}) extends StatelessWidget {
         if (only) TeamTile(team.id, team.name, size: 32),
         Flexible(
           child: Text(
-            only ? team.name : core.accounts.current?.name ?? core.me?.server ?? '',
+            only ? team.name : core.accounts.current?.name ?? 'Demo',
             overflow: .ellipsis,
             style: TextTheme.of(context).titleLarge,
           ),
