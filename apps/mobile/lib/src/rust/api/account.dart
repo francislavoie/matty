@@ -316,14 +316,19 @@ class Elsewhere {
   /// The server ended the session, so the user has to sign in again.
   final bool ended;
 
+  /// Something to notify the user about, said once.
+  final Notice? notice;
+
   const Elsewhere({
     required this.mentions,
     required this.unread,
     required this.ended,
+    this.notice,
   });
 
   @override
-  int get hashCode => mentions.hashCode ^ unread.hashCode ^ ended.hashCode;
+  int get hashCode =>
+      mentions.hashCode ^ unread.hashCode ^ ended.hashCode ^ notice.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -332,7 +337,8 @@ class Elsewhere {
           runtimeType == other.runtimeType &&
           mentions == other.mentions &&
           unread == other.unread &&
-          ended == other.ended;
+          ended == other.ended &&
+          notice == other.notice;
 }
 
 @freezed

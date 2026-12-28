@@ -1,3 +1,4 @@
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'core.dart';
@@ -5,12 +6,27 @@ import 'parts.dart';
 import 'src/rust/api/actions.dart' as rust;
 import 'src/rust/api/rows.dart';
 
-/// Asks for an emoji.
+/// The groups of emoji, in the order the picker lists them.
+enum const _Group(final String id, final String label, final IconData icon) {
+  own('', 'This server’s', LucideIcons.building2),
+  smileys('smileys-emotion', 'Smileys and emotion', LucideIcons.smile),
+  people('people-body', 'People', LucideIcons.hand),
+  animals('animals-nature', 'Animals and nature', LucideIcons.leaf),
+  food('food-drink', 'Food and drink', LucideIcons.coffee),
+  travel('travel-places', 'Travel and places', LucideIcons.plane),
+  activities('activities', 'Activities', LucideIcons.trophy),
+  objects('objects', 'Objects', LucideIcons.lightbulb),
+  symbols('symbols', 'Symbols', LucideIcons.heart),
+  flags('flags', 'Flags', LucideIcons.flag),
+}
+
+/// Asks for an emoji, which comes in the user's skin tone.
 Future<EmojiChoice?> pickEmoji(BuildContext context) async {
   final core = Core.read(context);
   final choice = await openSheet<EmojiChoice>(context, (_) => const EmojiPicker());
-  if (choice != null) core.countEmoji(choice.name);
-  return choice;
+  if (choice == null) return null;
+  core.countEmoji(choice.name);
+  return core.toned(choice);
 }
 
 class const EmojiPicker({super.key}) extends StatefulWidget {
@@ -20,6 +36,16 @@ class const EmojiPicker({super.key}) extends StatefulWidget {
 
 class _EmojiPickerState extends State<EmojiPicker> {
   final _all = rust.emojiChoices();
+  late final _groups = {
+    for (final group in _Group.values)
+      if (_all.where((choice) => choice.group == group.id).toList() case final choices
+          when choices.isNotEmpty)
+        group: choices,
+  };
+  final _headings = {for (final group in _Group.values) group: GlobalKey()};
+  final _scroll = ScrollController();
+  final _list = GlobalKey();
+  late _Group _shown = _groups.keys.first;
   String _filter = '';
 
   /// Two rows of them on most phones. One that was deleted since is left out.
@@ -30,6 +56,39 @@ class _EmojiPickerState extends State<EmojiPicker> {
       .toList();
 
   @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_follow);
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  /// Marks the group whose heading went past the top last.
+  void _follow() {
+    if (_list.currentContext?.findRenderObject() case final RenderBox list) {
+      var shown = _groups.keys.first;
+      for (final group in _groups.keys) {
+        if (_headings[group]!.currentContext?.findRenderObject() case final RenderBox heading) {
+          if (heading.localToGlobal(.zero, ancestor: list).dy <= 8) shown = group;
+        }
+      }
+      if (shown != _shown) setState(() => _shown = shown);
+    }
+  }
+
+  void _go(_Group group) {
+    if (_headings[group]!.currentContext case final heading?) {
+      Scrollable.ensureVisible(heading);
+      // The last ones cannot come up to the top.
+      setState(() => _shown = group);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final found = _all.where((choice) => choice.words.contains(_filter)).toList();
     return FractionallySizedBox(
@@ -38,26 +97,82 @@ class _EmojiPickerState extends State<EmojiPicker> {
         padding: .only(bottom: MediaQuery.viewInsetsOf(context).bottom),
         child: Column(
           children: [
-            SearchBox(
-              'Search emoji',
-              onChanged: (text) => setState(() => _filter = text.toLowerCase()),
+            Row(
+              children: [
+                Expanded(
+                  child: SearchBox(
+                    'Search emoji',
+                    onChanged: (text) => setState(() => _filter = text.toLowerCase()),
+                  ),
+                ),
+                const _ToneButton(),
+                const SizedBox(width: 8),
+              ],
             ),
             Expanded(
               child: found.isEmpty
                   ? const EmptyNote('No emoji has that name.')
                   : CustomScrollView(
+                      key: _list,
+                      controller: _scroll,
                       keyboardDismissBehavior: .onDrag,
                       slivers: [
-                        if (_filter.isEmpty && _used.isNotEmpty) ...[
-                          const SliverToBoxAdapter(child: ListHeading('Frequently used')),
-                          _grid(_used),
-                          const SliverToBoxAdapter(child: ListHeading('All emoji')),
+                        if (_filter.isNotEmpty)
+                          _grid(found)
+                        else ...[
+                          if (_used.isNotEmpty) ...[
+                            const SliverToBoxAdapter(child: ListHeading('Frequently used')),
+                            _grid(_used),
+                          ],
+                          for (final MapEntry(key: group, value: choices) in _groups.entries) ...[
+                            SliverToBoxAdapter(
+                              child: ListHeading(group.label, key: _headings[group]),
+                            ),
+                            _grid(choices),
+                          ],
                         ],
-                        _grid(found),
-                        SliverPadding(padding: .only(bottom: MediaQuery.paddingOf(context).bottom)),
+                        const SliverPadding(padding: .only(bottom: 8)),
                       ],
                     ),
             ),
+            if (_filter.isEmpty) _bar(context),
+            SizedBox(height: MediaQuery.paddingOf(context).bottom),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Goes to a group with a tap.
+  Widget _bar(BuildContext context) {
+    final colors = ColorScheme.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: colors.outlineVariant)),
+      ),
+      child: Padding(
+        padding: const .symmetric(horizontal: 8),
+        child: Row(
+          children: [
+            for (final group in _groups.keys)
+              Expanded(
+                child: Semantics(
+                  button: true,
+                  selected: group == _shown,
+                  label: group.label,
+                  child: InkResponse(
+                    onTap: () => _go(group),
+                    child: SizedBox(
+                      height: 48,
+                      child: Icon(
+                        group.icon,
+                        size: 20,
+                        color: group == _shown ? colors.primary : colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),
@@ -74,21 +189,61 @@ class _EmojiPickerState extends State<EmojiPicker> {
       itemCount: choices.length,
       itemBuilder: (context, index) {
         final choice = choices[index];
+        final EmojiChoice(:name, :emoji) = Core.of(context).toned(choice);
         return Semantics(
           button: true,
-          label: choice.name.replaceAll('_', ' '),
+          label: name.replaceAll('_', ' '),
           excludeSemantics: true,
           onTap: () => Navigator.pop(context, choice),
           child: InkResponse(
             onTap: () => Navigator.pop(context, choice),
             child: Center(
-              child: EmojiGlyph(name: choice.name, emoji: choice.emoji, size: 28),
+              child: EmojiGlyph(name: name, emoji: emoji, size: 28),
             ),
           ),
         );
       },
     ),
   );
+}
+
+/// Shows the skin tone of the emoji, and changes it for all of them.
+class const _ToneButton() extends StatelessWidget {
+  static const _hands = ['✋', '✋🏻', '✋🏼', '✋🏽', '✋🏾', '✋🏿'];
+  static const _names = ['Yellow', 'Light', 'Medium light', 'Medium', 'Medium dark', 'Dark'];
+
+  @override
+  Widget build(BuildContext context) {
+    final core = Core.of(context);
+    return PopupMenuButton<int>(
+      tooltip: 'Skin tone',
+      initialValue: core.skinTone,
+      onSelected: (tone) => core.skinTone = tone,
+      itemBuilder: (_) => [
+        for (final (tone, hand) in _hands.indexed)
+          PopupMenuItem(
+            value: tone,
+            child: Row(
+              spacing: 12,
+              children: [
+                Text(hand, style: const TextStyle(fontSize: 22)),
+                Text(_names[tone]),
+              ],
+            ),
+          ),
+      ],
+      child: SizedBox.square(
+        dimension: 44,
+        child: Center(
+          child: Text(
+            _hands[core.skinTone],
+            textScaler: .noScaling,
+            style: const TextStyle(fontSize: 24),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// One emoji: a character, or the picture of a server's own.

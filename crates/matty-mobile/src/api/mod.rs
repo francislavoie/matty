@@ -4,7 +4,7 @@
 //! [`suggestions`] while they type, [`attachments`], messages that
 //! [`burn`] once read, their own [`choices`], [`own_emoji`], what [`integrations`] ask and
 //! managing them ([`hooks`]),
-//! help with a [`search`] and the [`rows`] it draws.
+//! help with a [`search`] and with [`writing`] Markdown, and the [`rows`] it draws.
 
 pub mod account;
 pub mod actions;
@@ -23,4 +23,5 @@ pub mod search;
 pub mod sections;
 pub mod suggestions;
 pub mod teams;
+pub mod writing;
 pub mod you;

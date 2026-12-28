@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use super::rows::CoreEvent;
+use crate::api::rows::Notice;
 use crate::frb_generated::StreamSink;
 use crate::{account, session, watch};
 
@@ -272,6 +273,8 @@ pub struct Elsewhere {
     pub unread: bool,
     /// The server ended the session, so the user has to sign in again.
     pub ended: bool,
+    /// Something to notify the user about, said once.
+    pub notice: Option<Notice>,
 }
 
 /// Keeps an account that is not open connected, and says what is unread on it.

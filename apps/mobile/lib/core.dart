@@ -34,6 +34,9 @@ const _appearanceKey = 'appearance';
 /// How often each emoji was picked, as JSON, next to it.
 const _emojiUseKey = 'emoji-use';
 
+/// The skin tone of the emoji the user picks, from 1 to 5, next to it.
+const _skinToneKey = 'skin-tone';
+
 /// The saved replies that come first in a channel, as JSON.
 const _replyPinsKey = 'reply-pins';
 
@@ -384,6 +387,9 @@ class MattyCore extends ChangeNotifier {
       if (await keychain.read(key: _emojiUseKey) case final used?) {
         _emojiUse = (jsonDecode(used) as Map<String, dynamic>).cast();
       }
+      if (await keychain.read(key: _skinToneKey) case final tone?) {
+        _skinTone = int.tryParse(tone) ?? 0;
+      }
       if (await keychain.read(key: _replyPinsKey) case final pins?) {
         _replyPins = {
           for (final MapEntry(:key, :value) in (jsonDecode(pins) as Map<String, dynamic>).entries)
@@ -417,6 +423,26 @@ class MattyCore extends ChangeNotifier {
     _emojiUse = .fromEntries(used.take(100));
     unawaited(keychain.write(key: _emojiUseKey, value: jsonEncode(_emojiUse)));
   }
+
+  /// From 1 to 5, lightest first, or 0 for the usual yellow.
+  int get skinTone => _skinTone;
+  int _skinTone = 0;
+  set skinTone(int tone) {
+    _skinTone = tone;
+    unawaited(keychain.write(key: _skinToneKey, value: '$tone'));
+    notifyListeners();
+  }
+
+  /// [choice] in the user's skin tone, when it comes in one.
+  EmojiChoice toned(EmojiChoice choice) => _skinTone == 0 || choice.tones.isEmpty
+      ? choice
+      : EmojiChoice(
+          name: choice.tones[_skinTone - 1].name,
+          emoji: choice.tones[_skinTone - 1].emoji,
+          words: choice.words,
+          group: choice.group,
+          tones: choice.tones,
+        );
 
   /// By channel, the slots of the saved replies pinned there, in that order.
   Map<String, List<int>> _replyPins = {};
@@ -504,6 +530,7 @@ class MattyCore extends ChangeNotifier {
       _watched[other.key] = rust
           .watchAccount(account: other.account, files: files.path, cache: cache.path)
           .listen((now) {
+            if (now.notice case final notice?) return notices.add((other, notice));
             elsewhere[other.key] = now;
             if (now.ended) {
               _unwatch(other);
@@ -532,6 +559,19 @@ class MattyCore extends ChangeNotifier {
 
   /// Whether anything is unread there.
   bool isUnread(SavedAccount account) => elsewhere[account.key]?.unread ?? false;
+
+  /// What to notify the user about, and whose account it came to.
+  final notices = StreamController<(SavedAccount, Notice)>.broadcast();
+
+  /// By account key, whether its server can notify this phone while the app is
+  /// closed, once it has said.
+  final canNotify = <String, bool>{};
+
+  void knowCanNotify(SavedAccount account, bool can) {
+    if (canNotify[account.key] == can) return;
+    canNotify[account.key] = can;
+    notifyListeners();
+  }
 
   void _unwatch(SavedAccount account) {
     elsewhere.remove(account.key);
@@ -841,6 +881,8 @@ class MattyCore extends ChangeNotifier {
 
   void _apply(CoreEvent event) {
     switch (event) {
+      case CoreEvent_Notice(:final notice):
+        if (accounts.current case final account?) notices.add((account, notice));
       case CoreEvent_SignedOut():
         if (event.expired) leaving.add(null);
         _forget();
@@ -865,6 +907,11 @@ class MattyCore extends ChangeNotifier {
         needsSecret = event.needsSecret;
       case CoreEvent_Home():
         me = event.me;
+        if (accounts.current case final open?
+            when event.me.site.isNotEmpty && open.site != event.me.site) {
+          open.site = event.me.site;
+          unawaited(accounts.save());
+        }
         teams = event.teams;
         // Some servers only let people of one team write to each other.
         if (teamId != event.teamId) people = null;

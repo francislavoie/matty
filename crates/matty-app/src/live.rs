@@ -21,6 +21,7 @@ use matty_api::models::{
 };
 use matty_api::{AccessToken, ApiError, Client, ProbeError, ServerCapabilities, SignedIn};
 use matty_model::messages::{patched, permalink};
+use matty_model::notices;
 use matty_model::presence::OFFLINE_AFTER;
 pub use matty_model::presence::TYPING_FOR;
 use matty_model::rights::{ChannelPermissions, DEFAULT_CHANNEL, INTEGRATIONS, Roles, Unknown};
@@ -769,39 +770,10 @@ pub struct Arrival {
 
 impl Arrival {
     pub(crate) fn new(arrived: &matty_sync::Arrived, me: &str, user: &UserPrefs) -> Self {
-        use matty_notify::ChannelKind;
         let post = &arrived.post;
-        let channel_kind = match arrived.channel_type.as_str() {
-            "P" => ChannelKind::Private,
-            "D" => ChannelKind::Direct,
-            "G" => ChannelKind::Group,
-            _ => ChannelKind::Public,
-        };
         Self {
             me: me.to_owned(),
-            event: Event {
-                post_id: post.id.clone(),
-                channel_id: post.channel_id.clone(),
-                root_id: post.root_id.clone(),
-                author_id: post.user_id.clone(),
-                author_name: arrived.sender_name.trim_start_matches('@').to_owned(),
-                author_label: arrived.sender_name.clone(),
-                team_name: arrived.team_display_name.clone(),
-                channel_name: arrived.channel_display_name.clone(),
-                channel_kind,
-                message: post.message.clone(),
-                preview: notification_preview(&post.message, post.file_ids.len()),
-                system: post.kind.starts_with("system_") && !added(post, me),
-                from_webhook: matty_model::authors::from_webhook(post),
-                from_bot: post.props.get("from_bot").is_some_and(truthy),
-                silent: post
-                    .props
-                    .get("silent_notification")
-                    .is_some_and(|value| value.as_bool() == Some(true)),
-                forced: post.props.get("force_notification").is_some_and(truthy),
-                server_mentioned: arrived.mentioned,
-                followed_thread: arrived.followed,
-            },
+            event: arrived.event(me),
             user: user.clone(),
             channel: ChannelPrefs::from_props(&arrived.channel_props),
             collapsed_threads: arrived.collapsed_threads,
@@ -816,10 +788,10 @@ impl Arrival {
             joined: matches!(
                 post.kind.as_str(),
                 "system_join_channel" | "system_add_to_channel"
-            ) && !added(post, me),
+            ) && !notices::says_added(post, me),
             auto_reply: post.kind == matty_model::authors::AUTO_REPLY
                 || post.props.contains_key(crate::dnd::AUTO_REPLY_PROP)
-                || post.props.get("from_auto_responder").is_some_and(truthy),
+                || notices::has(post, "from_auto_responder"),
         }
     }
 
@@ -861,48 +833,6 @@ impl Arrival {
     /// Why it notifies or not, given what the window shows (#1875).
     pub fn why(&self, app: AppState) -> matty_notify::Why {
         matty_notify::why(&self.event, &self.user, &self.channel, &self.app(app)).0
-    }
-}
-
-/// A system message saying someone added the user to the channel: the
-/// one system message that notifies.
-fn added(post: &ServerPost, me: &str) -> bool {
-    post.kind == "system_add_to_channel"
-        && post
-            .props
-            .get("addedUserId")
-            .and_then(serde_json::Value::as_str)
-            == Some(me)
-}
-
-/// Whether a post prop is set the way JavaScript reads it as true.
-fn truthy(value: &serde_json::Value) -> bool {
-    match value {
-        serde_json::Value::Null => false,
-        serde_json::Value::Bool(set) => *set,
-        serde_json::Value::Number(number) => number.as_f64().is_some_and(|n| n != 0.0),
-        serde_json::Value::String(text) => !text.is_empty(),
-        serde_json::Value::Array(_) | serde_json::Value::Object(_) => true,
-    }
-}
-
-/// A post's text as its notification shows it: plain, without the
-/// Markdown, its emoji drawn, blank lines closed up; or what it attached
-/// when it has no text.
-fn notification_preview(message: &str, files: usize) -> String {
-    let plain = crate::emoji::with_glyphs(&channel::plain_text(message));
-    let lines: Vec<&str> = plain
-        .lines()
-        .map(str::trim_end)
-        .filter(|line| !line.trim().is_empty())
-        .collect();
-    if !lines.is_empty() {
-        return lines.join("\n");
-    }
-    match files {
-        0 => String::new(),
-        1 => "Sent a file".to_owned(),
-        count => format!("Sent {count} files"),
     }
 }
 
@@ -6601,20 +6531,6 @@ pub(crate) mod tests {
     }
     use matty_api::models::Status;
     use matty_model::sidebar::{SidebarChannel, Unreads};
-
-    #[test]
-    fn a_notification_previews_plain_text() {
-        assert_eq!(
-            notification_preview(
-                "**Done** and live :tada:\n\nsee [the PR](https://x.test/1)",
-                0
-            ),
-            "Done and live 🎉\nsee the PR"
-        );
-        assert_eq!(notification_preview("", 1), "Sent a file");
-        assert_eq!(notification_preview("", 3), "Sent 3 files");
-        assert_eq!(notification_preview("", 0), "");
-    }
 
     /// #755: an SVG reads as one from its bytes, whatever the server says,
     /// and only the file itself shows it.

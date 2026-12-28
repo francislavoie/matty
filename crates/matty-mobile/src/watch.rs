@@ -11,6 +11,7 @@ use matty_model::sidebar::{SidebarSection, TeamWithUnreads, total_unreads};
 use matty_sync::{ChangeSet, Command, Connection, SyncHandle};
 
 use crate::api::account::Elsewhere;
+use crate::notices::Notices;
 use crate::session::{self, Workspace};
 
 /// One account's sync engine, which stops once this is dropped.
@@ -45,9 +46,23 @@ pub fn start(
             let mut sidebars = HashMap::new();
             let mut joined: Arc<[TeamWithUnreads]> = Arc::default();
             let mut last = None;
+            let mut notices = Notices::default();
             while let Ok(change) = changes.recv_blocking() {
                 let mut ended = false;
+                notices.learn(&change);
                 match change {
+                    ChangeSet::Arrived(arrived) => {
+                        if let Some(notice) = notices.arrived(&arrived)
+                            && let Some(last) = &last
+                            && !emit(Elsewhere {
+                                notice: Some(notice),
+                                ..Elsewhere::clone(last)
+                            })
+                        {
+                            return;
+                        }
+                        continue;
+                    }
                     ChangeSet::Sidebar { team_id, sections } => {
                         sidebars.insert(team_id, sections);
                     }
@@ -71,6 +86,7 @@ pub fn start(
                     mentions: i32::try_from(mentions).unwrap_or(i32::MAX),
                     unread,
                     ended,
+                    notice: None,
                 };
                 if last.as_ref() != Some(&now) && !emit(now.clone()) || ended {
                     return;

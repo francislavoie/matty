@@ -246,6 +246,13 @@ pub fn holds_word(text: &str, words: &[String]) -> bool {
     })
 }
 
+/// Whether the user hid a message by `author_id` saying `text`, the person or a
+/// word in it.
+pub fn hides(preferences: &[Preference], author_id: &str, text: &str) -> bool {
+    names_in(preferences, HIDDEN_PEOPLE).contains(author_id)
+        || holds_word(text, &muted_words(preferences))
+}
+
 /// When each timed mute ends, by channel.
 pub fn mute_ends(preferences: &[Preference]) -> HashMap<String, i64> {
     preferences
@@ -267,6 +274,19 @@ pub fn mute_until(channel: &str, until: Option<i64>) -> Preference {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hidden_person_or_a_muted_word_hides_a_message() {
+        let kept = [
+            preference(HIDDEN_PEOPLE, "cyd", "true"),
+            preference(HIDDEN_PEOPLE, "bea", "false"),
+            words_preference(&["spoiler".into()]),
+        ];
+        assert!(hides(&kept, "cyd", "Hi"));
+        assert!(hides(&kept, "bea", "A spoiler!"));
+        assert!(!hides(&kept, "bea", "Hi"));
+        assert!(!hides(&[], "cyd", "Hi"));
+    }
 
     #[test]
     fn muted_words_match_whole_words_and_phrases() {

@@ -20,6 +20,7 @@ import 'api/search.dart';
 import 'api/sections.dart';
 import 'api/suggestions.dart';
 import 'api/teams.dart';
+import 'api/writing.dart';
 import 'api/you.dart';
 
 import 'dart:async';
@@ -198,6 +199,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NameStyle dco_decode_box_autoadd_name_style(dynamic raw);
 
   @protected
+  Notice dco_decode_box_autoadd_notice(dynamic raw);
+
+  @protected
   NotifyChange dco_decode_box_autoadd_notify_change(dynamic raw);
 
   @protected
@@ -223,6 +227,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ReplyTo dco_decode_box_autoadd_reply_to(dynamic raw);
+
+  @protected
+  Selected dco_decode_box_autoadd_selected(dynamic raw);
 
   @protected
   SendPriority dco_decode_box_autoadd_send_priority(dynamic raw);
@@ -361,6 +368,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   EmojiChoice dco_decode_emoji_choice(dynamic raw);
+
+  @protected
+  EmojiTone dco_decode_emoji_tone(dynamic raw);
 
   @protected
   double dco_decode_f_32(dynamic raw);
@@ -516,6 +526,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<EmojiChoice> dco_decode_list_emoji_choice(dynamic raw);
 
   @protected
+  List<EmojiTone> dco_decode_list_emoji_tone(dynamic raw);
+
+  @protected
   List<FileRow> dco_decode_list_file_row(dynamic raw);
 
   @protected
@@ -596,6 +609,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<(String, String)> dco_decode_list_record_string_string(dynamic raw);
 
   @protected
+  List<Replier> dco_decode_list_replier(dynamic raw);
+
+  @protected
   List<Reply> dco_decode_list_reply(dynamic raw);
 
   @protected
@@ -648,6 +664,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Noted dco_decode_noted(dynamic raw);
+
+  @protected
+  Notice dco_decode_notice(dynamic raw);
 
   @protected
   NotifyChange dco_decode_notify_change(dynamic raw);
@@ -738,6 +757,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NameStyle? dco_decode_opt_box_autoadd_name_style(dynamic raw);
+
+  @protected
+  Notice? dco_decode_opt_box_autoadd_notice(dynamic raw);
 
   @protected
   NotifyLevel? dco_decode_opt_box_autoadd_notify_level(dynamic raw);
@@ -836,6 +858,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   (String, String) dco_decode_record_string_string(dynamic raw);
 
   @protected
+  Replier dco_decode_replier(dynamic raw);
+
+  @protected
   Reply dco_decode_reply(dynamic raw);
 
   @protected
@@ -858,6 +883,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SectionSort dco_decode_section_sort(dynamic raw);
+
+  @protected
+  Selected dco_decode_selected(dynamic raw);
 
   @protected
   SendPriority dco_decode_send_priority(dynamic raw);
@@ -900,6 +928,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TextFile dco_decode_text_file(dynamic raw);
+
+  @protected
+  TextFormat dco_decode_text_format(dynamic raw);
 
   @protected
   TextInput dco_decode_text_input(dynamic raw);
@@ -1107,6 +1138,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NameStyle sse_decode_box_autoadd_name_style(SseDeserializer deserializer);
 
   @protected
+  Notice sse_decode_box_autoadd_notice(SseDeserializer deserializer);
+
+  @protected
   NotifyChange sse_decode_box_autoadd_notify_change(
     SseDeserializer deserializer,
   );
@@ -1136,6 +1170,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ReplyTo sse_decode_box_autoadd_reply_to(SseDeserializer deserializer);
+
+  @protected
+  Selected sse_decode_box_autoadd_selected(SseDeserializer deserializer);
 
   @protected
   SendPriority sse_decode_box_autoadd_send_priority(
@@ -1276,6 +1313,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   EmojiChoice sse_decode_emoji_choice(SseDeserializer deserializer);
+
+  @protected
+  EmojiTone sse_decode_emoji_tone(SseDeserializer deserializer);
 
   @protected
   double sse_decode_f_32(SseDeserializer deserializer);
@@ -1439,6 +1479,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<EmojiChoice> sse_decode_list_emoji_choice(SseDeserializer deserializer);
 
   @protected
+  List<EmojiTone> sse_decode_list_emoji_tone(SseDeserializer deserializer);
+
+  @protected
   List<FileRow> sse_decode_list_file_row(SseDeserializer deserializer);
 
   @protected
@@ -1531,6 +1574,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<Replier> sse_decode_list_replier(SseDeserializer deserializer);
+
+  @protected
   List<Reply> sse_decode_list_reply(SseDeserializer deserializer);
 
   @protected
@@ -1587,6 +1633,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Noted sse_decode_noted(SseDeserializer deserializer);
+
+  @protected
+  Notice sse_decode_notice(SseDeserializer deserializer);
 
   @protected
   NotifyChange sse_decode_notify_change(SseDeserializer deserializer);
@@ -1705,6 +1754,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  Notice? sse_decode_opt_box_autoadd_notice(SseDeserializer deserializer);
+
+  @protected
   NotifyLevel? sse_decode_opt_box_autoadd_notify_level(
     SseDeserializer deserializer,
   );
@@ -1815,6 +1867,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  Replier sse_decode_replier(SseDeserializer deserializer);
+
+  @protected
   Reply sse_decode_reply(SseDeserializer deserializer);
 
   @protected
@@ -1837,6 +1892,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   SectionSort sse_decode_section_sort(SseDeserializer deserializer);
+
+  @protected
+  Selected sse_decode_selected(SseDeserializer deserializer);
 
   @protected
   SendPriority sse_decode_send_priority(SseDeserializer deserializer);
@@ -1879,6 +1937,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TextFile sse_decode_text_file(SseDeserializer deserializer);
+
+  @protected
+  TextFormat sse_decode_text_format(SseDeserializer deserializer);
 
   @protected
   TextInput sse_decode_text_input(SseDeserializer deserializer);
@@ -2151,6 +2212,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_notice(Notice self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_notify_change(
     NotifyChange self,
     SseSerializer serializer,
@@ -2188,6 +2252,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_reply_to(ReplyTo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_selected(Selected self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_send_priority(
@@ -2350,6 +2417,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_emoji_choice(EmojiChoice self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_emoji_tone(EmojiTone self, SseSerializer serializer);
 
   @protected
   void sse_encode_f_32(double self, SseSerializer serializer);
@@ -2556,6 +2626,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_emoji_tone(
+    List<EmojiTone> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_file_row(List<FileRow> self, SseSerializer serializer);
 
   @protected
@@ -2685,6 +2761,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_replier(List<Replier> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_reply(List<Reply> self, SseSerializer serializer);
 
   @protected
@@ -2755,6 +2834,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_noted(Noted self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_notice(Notice self, SseSerializer serializer);
 
   @protected
   void sse_encode_notify_change(NotifyChange self, SseSerializer serializer);
@@ -2907,6 +2989,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_notice(
+    Notice? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_notify_level(
     NotifyLevel? self,
     SseSerializer serializer,
@@ -3054,6 +3142,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_replier(Replier self, SseSerializer serializer);
+
+  @protected
   void sse_encode_reply(Reply self, SseSerializer serializer);
 
   @protected
@@ -3076,6 +3167,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_section_sort(SectionSort self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_selected(Selected self, SseSerializer serializer);
 
   @protected
   void sse_encode_send_priority(SendPriority self, SseSerializer serializer);
@@ -3121,6 +3215,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_text_file(TextFile self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_text_format(TextFormat self, SseSerializer serializer);
 
   @protected
   void sse_encode_text_input(TextInput self, SseSerializer serializer);

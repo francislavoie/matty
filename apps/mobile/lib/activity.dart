@@ -137,7 +137,10 @@ Future<void> _showMenu(BuildContext context, ActivityRow row) {
         (LucideIcons.alarmClockOff, 'Bring back now', () => choices.snooze(what: what, id: id)),
     ],
     if (!mention) ...[
-      if (!row.unread) (LucideIcons.mail, 'Mark as unread', () => rust.unreadThread(rootId: id)),
+      if (row.unread)
+        (LucideIcons.checkCheck, 'Mark as read', () => rust.readThread(rootId: id))
+      else
+        (LucideIcons.mail, 'Mark as unread', () => rust.unreadThread(rootId: id)),
       (
         pinned ? LucideIcons.pinOff : LucideIcons.pin,
         pinned ? 'Unpin' : 'Pin to top',
@@ -330,6 +333,13 @@ class const ActivityTile(final ActivityRow row, {super.key, final VoidCallback? 
                         style: text.bodyLarge,
                         child: SpanText(row.spans, maxLines: 3),
                       ),
+                    if (row.replies > 0)
+                      _Mark(LucideIcons.messageSquareText, switch ((row.replies, row.newReplies)) {
+                        (1, 0) => '1 reply',
+                        (final all, 0) => '$all replies',
+                        (1, _) => '1 new reply',
+                        (final all, final unread) => '$all replies, $unread new',
+                      }),
                     if (row.note.isNotEmpty) _Mark(LucideIcons.stickyNote, row.note),
                   ],
                 ),

@@ -52,11 +52,17 @@ class const ServersScreen({super.key}) extends StatelessWidget {
               title: Semantics(
                 value: core.isUnread(account) ? 'Unread' : null,
                 child: Text(
-                  account.info.host,
+                  account.name,
                   style: TextStyle(fontWeight: core.isUnread(account) ? .w600 : .w400),
                 ),
               ),
-              subtitle: Text(account.expired ? 'Sign in again' : account.info.name),
+              subtitle: Text(
+                account.expired
+                    ? 'Sign in again'
+                    : account.name == account.info.host
+                    ? account.info.name
+                    : '${account.info.name} · ${account.info.host}',
+              ),
               selected: account == accounts.current,
               onTap: () => openServer(context, account),
               trailing: account == accounts.current

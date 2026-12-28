@@ -37,8 +37,14 @@ class SavedAccount(
 
   /// The server ended the session, so the user has to sign in again.
   var bool expired = false,
+
+  /// What the server's admin calls it, or empty until that is known.
+  var String site = '',
 }) {
   String get key => info.key;
+
+  /// What the user knows the server by.
+  String get name => site.isEmpty ? info.host : site;
 }
 
 /// The accounts on this phone, in the order they were added.
@@ -102,6 +108,7 @@ class Accounts {
                     if (words is List<Object?>) channel: [...words.whereType()],
                 },
                 expired: expired,
+                site: kept['site'] as String? ?? '',
               ),
       ];
       complete = all.length == accounts.length;
@@ -149,7 +156,7 @@ class Accounts {
     // Nobody is signed in only because the keychain could not be read.
     if (_unread && all.isEmpty) return false;
     final accounts = [
-      for (final SavedAccount(:account, :team, :searches, :pinned, :words, :expired) in all)
+      for (final SavedAccount(:account, :team, :searches, :pinned, :words, :expired, :site) in all)
         {
           'account': account,
           'team': team,
@@ -157,6 +164,7 @@ class Accounts {
           'pinned': pinned,
           'words': words,
           'expired': expired,
+          'site': site,
         },
     ];
     final ending = _ending.map((account, since) => MapEntry(account, since.millisecondsSinceEpoch));

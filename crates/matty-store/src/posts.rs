@@ -998,6 +998,9 @@ pub fn mark_channel_threads_read(
 pub fn set_following(conn: &Connection, thread_id: &str, following: bool) -> Result<()> {
     conn.prepare_cached("UPDATE threads SET is_following = ?2 WHERE id = ?1")?
         .execute(params![thread_id, following])?;
+    // Nobody has replied to it yet, so it has no thread.
+    conn.prepare_cached("UPDATE posts SET is_following = ?2 WHERE id = ?1")?
+        .execute(params![thread_id, following])?;
     Ok(())
 }
 

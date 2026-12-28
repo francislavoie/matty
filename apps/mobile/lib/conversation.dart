@@ -29,6 +29,7 @@ import 'src/rust/api/rows.dart';
 import 'src/rust/api/suggestions.dart' show Correction, Question, askBeforeSending;
 import 'suggestions.dart';
 import 'transitions.dart';
+import 'writing.dart';
 
 /// Opens a channel, or the thread [rootId] starts. Its messages come from the
 /// phone in a few milliseconds, so it waits for them: the screen slides in
@@ -44,6 +45,7 @@ Future<void> openConversation(
   String rootId = '',
   String showing = '',
   bool replace = false,
+  bool replying = false,
   Future<bool> Function()? ready,
 }) async {
   final core = Core.read(context);
@@ -157,7 +159,8 @@ Future<void> openConversation(
     return _close(core, channel, rootId);
   }
   final route = BuiltFirstRoute(
-    builder: (_) => Conversation(channel: channel, rootId: rootId, showing: showing),
+    builder: (_) =>
+        Conversation(channel: channel, rootId: rootId, showing: showing, replying: replying),
   );
   unawaited(replace ? Navigator.pushReplacement(context, route) : Navigator.push(context, route));
 }
@@ -195,6 +198,9 @@ class const Conversation({
 
   /// The message it opens at, when that is not the newest.
   final String showing = '',
+
+  /// It opens ready to write in.
+  final bool replying = false,
 }) extends StatefulWidget {
   @override
   State<Conversation> createState() => _ConversationState();
@@ -956,6 +962,7 @@ class _ConversationState extends State<Conversation> with ForAccount {
             else
               Composer(
                 key: _composer,
+                autofocus: widget.replying,
                 longest: core.longestMessage,
                 draft: core.draft(channel.id, widget.rootId)?.text,
                 onLeave: _keep,
@@ -1090,16 +1097,17 @@ class _ConversationState extends State<Conversation> with ForAccount {
     final newDay = at == 0 || !moment.sameDay(Moment(posts[at - 1].createdAt));
     // Whether older replies could not be loaded, when there are any.
     final failed = _isThread && at == 1 ? _core.olderReplies[widget.rootId] : null;
+    void open({bool replying = false}) => openConversation(
+      context,
+      widget.channel,
+      rootId: post.rootId.isEmpty ? post.id : post.rootId,
+      replying: replying,
+    );
     final message = Message(
       post,
       showsAuthor: !post.continues || newDay || (_isThread && at == 1),
-      onOpenThread: _isThread
-          ? null
-          : () => openConversation(
-              context,
-              widget.channel,
-              rootId: post.rootId.isEmpty ? post.id : post.rootId,
-            ),
+      onOpenThread: _isThread ? null : open,
+      onReply: _isThread ? null : () => open(replying: true),
       onEdit: () => setState(() {
         _stopEditing();
         _editing = post;
@@ -1211,6 +1219,9 @@ class const _NoWriting(final List<Widget> children) extends StatelessWidget {
 class const Composer({
   super.key,
   required final String hint,
+
+  /// The keyboard comes with it.
+  final bool autofocus = false,
 
   /// What was written here before and not sent.
   required final String? draft,
@@ -1486,11 +1497,12 @@ class _ComposerState extends State<Composer> {
                       },
                       minLines: 1,
                       maxLines: 6,
-                      autofocus: widget.onCancelEdit != null,
+                      autofocus: widget.autofocus || widget.onCancelEdit != null,
                       // Only while a changed message is saved: this closes the keyboard.
                       readOnly: widget.busy && widget.onCancelEdit != null,
                       textCapitalization: .sentences,
                       enableInlinePrediction: true,
+                      contextMenuBuilder: formatMenu,
                       decoration: InputDecoration(hintText: widget.hint, hintMaxLines: 1),
                     ),
                   ),

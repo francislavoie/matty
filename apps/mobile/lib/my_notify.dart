@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'channel_notify.dart';
 import 'channels.dart';
@@ -10,9 +11,78 @@ import 'core.dart';
 import 'form.dart';
 import 'parts.dart';
 import 'lists.dart';
+import 'notifications.dart';
 import 'src/rust/api/choices.dart' as choices;
 import 'src/rust/api/rows.dart';
 import 'src/rust/api/you.dart' as rust;
+
+/// What keeps notifications from this phone, and what to do about it.
+class const _Reach() extends StatefulWidget {
+  @override
+  State<_Reach> createState() => _ReachState();
+}
+
+class _ReachState extends State<_Reach> {
+  static final _guide = Uri.parse(
+    'https://github.com/karyalabs/matty/blob/master/docs/notifications.md',
+  );
+  late final AppLifecycleListener _lifecycle;
+  bool _refused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // The user may have changed it in Settings meanwhile.
+    _lifecycle = AppLifecycleListener(onShow: _look);
+    _look();
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  Future<void> _look() async {
+    if (defaultTargetPlatform != .iOS) return;
+    final refused = await notificationsRefused();
+    if (mounted && refused != _refused) setState(() => _refused = refused);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final core = Core.of(context);
+    final cannot = core.canNotify[core.accounts.open] == false;
+    if (!_refused && !cannot) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: .start,
+      children: [
+        Padding(
+          padding: const .fromLTRB(16, 16, 16, 4),
+          child: Note(
+            _refused
+                ? 'Notifications are off for Matty on this phone.'
+                : 'Your server can only notify you here while Matty is open. For '
+                      'the rest, its admin has to add Matty’s notifications plugin.',
+          ),
+        ),
+        if (_refused)
+          const SettingRow(
+            LucideIcons.settings,
+            'Turn them on in Settings',
+            onTap: openNotificationSettings,
+          )
+        else
+          SettingRow(
+            LucideIcons.externalLink,
+            'How to add the plugin',
+            onTap: () => launchUrl(_guide, mode: .externalApplication),
+          ),
+        const Divider(),
+      ],
+    );
+  }
+}
 
 /// What notifies the user, everywhere but where a channel says otherwise.
 class const MyNotifyScreen({super.key}) extends StatefulWidget {
@@ -57,6 +127,7 @@ class _MyNotifyScreenState extends State<MyNotifyScreen> {
         keyboardDismissBehavior: .onDrag,
         padding: const .only(bottom: 16),
         children: [
+          const _Reach(),
           if (notify.toPhones) ...[
             const ListHeading('On my phone'),
             Kept(

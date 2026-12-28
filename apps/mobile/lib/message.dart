@@ -19,6 +19,7 @@ import 'lists.dart';
 import 'own_links.dart';
 import 'parts.dart';
 import 'priority.dart';
+import 'reactions.dart';
 import 'src/rust/api/actions.dart' as rust;
 import 'src/rust/api/choices.dart' show OwnLink, newLinksIn;
 import 'src/rust/api/rows.dart';
@@ -32,6 +33,9 @@ class const Message(
 
   /// Null inside a thread, where there is nothing further to open.
   required final VoidCallback? onOpenThread,
+
+  /// Opens it ready to write in.
+  required final VoidCallback? onReply,
   required final VoidCallback onEdit,
   required final VoidCallback onDelete,
 }) extends StatelessWidget {
@@ -61,14 +65,12 @@ class const Message(
       if (post.pinned)
         Icon(LucideIcons.pin, size: 14, color: colors.onSurfaceVariant, semanticLabel: 'Pinned'),
     ];
-    void menu() => showMessageMenu(
-      context,
-      post,
-      onOpenThread: onOpenThread,
-      onEdit: onEdit,
-      onDelete: onDelete,
-    );
+    final sent = !post.sending && post.failed == null && !post.private;
+    void menu() =>
+        showMessageMenu(context, post, onReply: onReply, onEdit: onEdit, onDelete: onDelete);
     final message = InkWell(
+      // As in Mattermost's own app.
+      onTap: sent && !post.system && post.hidden == null ? onOpenThread : null,
       onLongPress: () {
         HapticFeedback.mediumImpact();
         menu();
@@ -255,37 +257,9 @@ class const Message(
                             ),
                           ],
                         ),
-                      if (post.reactions.isNotEmpty)
-                        Wrap(
-                          spacing: 6,
-                          children: [for (final chip in post.reactions) Reaction(chip, post: post)],
-                        ),
-                      if (onOpenThread != null && post.replies > 0)
-                        Semantics(
-                          container: true,
-                          button: true,
-                          child: InkWell(
-                            onTap: onOpenThread,
-                            child: Container(
-                              constraints: const BoxConstraints(minHeight: 44),
-                              alignment: .centerLeft,
-                              child: Text.rich(
-                                TextSpan(
-                                  text: post.replies == 1 ? '1 reply' : '${post.replies} replies',
-                                  style: text.labelLarge!.copyWith(color: colors.primary),
-                                  children: [
-                                    if (post.lastReplyAt > 0)
-                                      TextSpan(
-                                        text:
-                                            '  Last reply ${Moment(post.lastReplyAt).short(context)}',
-                                        style: quiet,
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
+                      if (post.reactions.isNotEmpty) Reactions(post),
+                      if (onOpenThread case final open? when post.replies > 0)
+                        _Replies(post, onTap: open),
                     ],
                   ],
                 ),
@@ -320,6 +294,114 @@ class const Message(
     },
     child: child,
   );
+}
+
+/// The thread under a message: who replied last, how many replies there are and
+/// what is new in them.
+class const _Replies(final PostRow post, {required final VoidCallback onTap})
+    extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final colors = ColorScheme.of(context);
+    final text = TextTheme.of(context);
+    final PostRow(:replies, :repliers, :newReplies, :lastReplyAt) = post;
+    final count = replies == 1 ? '1 reply' : '$replies replies';
+    final last = lastReplyAt > 0 ? Moment(lastReplyAt).short(context) : '';
+    final more = post.replied - repliers.length;
+    const shape = RoundedSuperellipseBorder(borderRadius: .all(.circular(10)));
+    return Semantics(
+      container: true,
+      button: true,
+      label: [
+        count,
+        if (newReplies > 0) '$newReplies new',
+        if (post.replyMentions > 0) mentionWords(post.replyMentions),
+        if (last.isNotEmpty) 'last reply $last',
+      ].join(', '),
+      excludeSemantics: true,
+      child: Padding(
+        padding: const .symmetric(vertical: 4),
+        child: InkWell(
+          customBorder: shape,
+          onTap: onTap,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 40),
+            padding: const .symmetric(horizontal: 10, vertical: 6),
+            decoration: ShapeDecoration(
+              shape: shape.copyWith(side: BorderSide(color: colors.outlineVariant)),
+            ),
+            child: Row(
+              mainAxisSize: .min,
+              spacing: 8,
+              children: [
+                if (repliers.isNotEmpty) _Faces(repliers, more: more),
+                Text(
+                  count,
+                  style: text.labelLarge!.copyWith(color: colors.primary, fontWeight: .w600),
+                ),
+                if (post.replyMentions > 0) MentionBadge(post.replyMentions),
+                if (newReplies > 0)
+                  Text('$newReplies new', style: text.labelLarge!.copyWith(fontWeight: .w600)),
+                // Large text leaves no room for it.
+                if (last.isNotEmpty && MediaQuery.textScalerOf(context).scale(16) < 24)
+                  Flexible(
+                    child: Text(
+                      newReplies > 0 ? last : 'Last reply $last',
+                      maxLines: 1,
+                      overflow: .ellipsis,
+                      style: text.bodySmall!.copyWith(color: colors.onSurfaceVariant),
+                    ),
+                  ),
+                Icon(LucideIcons.chevronRight, size: 16, color: colors.onSurfaceVariant),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A few people's pictures, each a little over the one before.
+class const _Faces(final List<Replier> people, {required final int more}) extends StatelessWidget {
+  static const _size = 24.0;
+  static const _step = 20.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = ColorScheme.of(context);
+    final faces = [
+      for (final Replier(:userId, :name) in people) Avatar(userId: userId, name: name, size: _size),
+      if (more > 0)
+        CircleAvatar(
+          radius: _size / 2,
+          backgroundColor: colors.surfaceContainer,
+          child: Text(
+            '+${more > 99 ? 99 : more}',
+            textScaler: .noScaling,
+            style: TextStyle(fontSize: 10, fontWeight: .w600, color: colors.onSurfaceVariant),
+          ),
+        ),
+    ];
+    return SizedBox(
+      width: _size + _step * (faces.length - 1),
+      height: _size,
+      child: Stack(
+        clipBehavior: .none,
+        children: [
+          for (final (at, face) in faces.indexed)
+            Positioned(
+              left: at * _step - 2,
+              top: -2,
+              child: DecoratedBox(
+                decoration: ShapeDecoration(color: colors.surface, shape: const CircleBorder()),
+                child: Padding(padding: const .all(2), child: face),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 /// Who wrote a message, once the phone knows them.
@@ -462,71 +544,6 @@ Future<void> showWebhook(BuildContext context, PostRow post) {
       ),
     ]),
   );
-}
-
-/// An emoji under a message. A tap adds the user's own, or takes it back.
-class const Reaction(final ReactionChip chip, {super.key, required final PostRow post})
-    extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    final colors = ColorScheme.of(context);
-    final scaler = MediaQuery.textScalerOf(context);
-    final picture = chip.custom ? Core.of(context).customEmoji[chip.name] : null;
-    final onTap = post.canReact
-        ? () {
-            HapticFeedback.selectionClick();
-            rust.toggleReaction(postId: post.id, name: chip.name);
-          }
-        : null;
-    return Semantics(
-      container: true,
-      button: post.canReact,
-      selected: chip.mine,
-      onTap: onTap,
-      label: '${chip.name.replaceAll('_', ' ')}, ${chip.count}',
-      excludeSemantics: true,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const .symmetric(vertical: 7),
-          child: Container(
-            height: scaler.scale(30),
-            padding: const .symmetric(horizontal: 10),
-            decoration: ShapeDecoration(
-              color: colors.surfaceContainer,
-              shape: StadiumBorder(
-                side: BorderSide(color: chip.mine ? colors.primary : Colors.transparent),
-              ),
-            ),
-            child: Row(
-              mainAxisSize: .min,
-              spacing: 6,
-              children: [
-                if (picture != null)
-                  Image.memory(picture, width: scaler.scale(18), height: scaler.scale(18))
-                else
-                  Text.rich(
-                    TextSpan(
-                      children: emojiSized(
-                        chip.emoji.isEmpty ? ':${chip.name}:' : chip.emoji,
-                        TextTheme.of(context).labelLarge!,
-                      ),
-                    ),
-                  ),
-                Text(
-                  '${chip.count}',
-                  style: TextTheme.of(context).labelLarge!.copyWith(
-                    fontWeight: chip.mine ? .w600 : .w400,
-                    color: chip.mine ? colors.primary : null,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 /// The pictures written into a message's text.
@@ -783,26 +800,20 @@ Future<void> remind(BuildContext context, String postId) async {
   rust.remindMe(postId: postId, at: at.millisecondsSinceEpoch ~/ 1000);
 }
 
-const _quick = [
-  ('👍', '+1'),
-  ('✅', 'white_check_mark'),
-  ('👀', 'eyes'),
-  ('🎉', 'tada'),
-  ('❤️', 'heart'),
-];
-
 /// What can be done with a message.
 Future<void> showMessageMenu(
   BuildContext context,
   PostRow post, {
-  required VoidCallback? onOpenThread,
+  required VoidCallback? onReply,
   required VoidCallback onEdit,
   required VoidCallback onDelete,
 }) {
   final screen = lasting(context);
-  final account = Core.read(screen).account;
+  final core = Core.read(screen);
+  final account = core.account;
   final sent = !post.sending && post.failed == null && !post.private;
   final newLinks = sent ? newLinksIn(postId: post.id) : const <OwnLink>[];
+  final quick = sent && post.canReactAnew ? quickEmoji(core) : const <EmojiChoice>[];
   return openSheet(screen, (context) {
     final colors = ColorScheme.of(context);
     void close(VoidCallback then) {
@@ -822,22 +833,26 @@ Future<void> showMessageMenu(
     }
 
     return SheetRows([
-      if (sent && post.canReactAnew)
+      if (quick.isNotEmpty) ...[
         Padding(
           padding: const .fromLTRB(16, 6, 16, 12),
           child: Row(
             mainAxisAlignment: .spaceBetween,
             children: [
-              for (final (emoji, name) in _quick)
-                IconButton.filled(
-                  tooltip: 'React with $emoji',
-                  style: IconButton.styleFrom(
-                    backgroundColor: colors.surfaceContainer,
-                    fixedSize: const .square(48),
+              for (final choice in quick)
+                if (core.toned(choice) case EmojiChoice(:final name, :final emoji))
+                  IconButton.filled(
+                    tooltip: 'React with ${name.replaceAll('_', ' ')}',
+                    style: IconButton.styleFrom(
+                      backgroundColor: colors.surfaceContainer,
+                      fixedSize: const .square(48),
+                    ),
+                    onPressed: () => close(() {
+                      core.countEmoji(choice.name);
+                      addReaction(post, name);
+                    }),
+                    icon: EmojiGlyph(name: name, emoji: emoji, size: 24),
                   ),
-                  onPressed: () => close(() => rust.toggleReaction(postId: post.id, name: name)),
-                  icon: Text(emoji, textScaler: .noScaling, style: const TextStyle(fontSize: 24)),
-                ),
               IconButton.filled(
                 tooltip: 'More emoji',
                 style: IconButton.styleFrom(
@@ -845,22 +860,26 @@ Future<void> showMessageMenu(
                   foregroundColor: colors.onSurfaceVariant,
                   fixedSize: const .square(48),
                 ),
-                onPressed: () => close(() async {
-                  final choice = await pickEmoji(screen);
-                  if (choice != null) {
-                    await rust.toggleReaction(postId: post.id, name: choice.name);
-                  }
-                }),
-                icon: const Icon(LucideIcons.smile),
+                onPressed: () => close(() => pickReaction(screen, post)),
+                icon: const Icon(LucideIcons.smilePlus),
               ),
             ],
           ),
         ),
-      if (sent && post.canReactAnew) const Divider(),
+        const Divider(),
+      ],
       for (final (icon, label, act) in [
         if (post.failed != null)
           (LucideIcons.rotateCw, 'Try again', () => rust.retryMessage(postId: post.id)),
-        if (sent && onOpenThread != null) (LucideIcons.reply, 'Reply in thread', onOpenThread),
+        if (sent && onReply != null) (LucideIcons.reply, 'Reply in thread', onReply),
+        if (sent && onReply != null && post.rootId.isEmpty && !post.system)
+          (
+            post.following ? LucideIcons.bellOff : LucideIcons.bell,
+            '${post.following ? 'Unfollow' : 'Follow'} ${post.replies > 0 ? 'thread' : 'message'}',
+            () => rust.followThread(rootId: post.id, follow: !post.following),
+          ),
+        if (post.reactions.isNotEmpty)
+          (LucideIcons.smile, 'See who reacted', () => showReactions(screen, post)),
         if (sent) (LucideIcons.forward, 'Forward', () => forwardMessage(screen, post.id)),
         if (post.canEdit) (LucideIcons.pencil, 'Edit message', onEdit),
         if (post.moves case final what?)

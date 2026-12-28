@@ -411,6 +411,10 @@ pub(crate) fn apply(
             ..
         } => {
             posts::set_following(conn, &thread_id, following)?;
+            if let Some(root) = posts::post(conn, &thread_id)? {
+                dirty.channels.insert(root.channel_id);
+            }
+            dirty.threads.insert(thread_id.clone());
             if let Some(team_id) = posts::thread_team(conn, &thread_id)? {
                 dirty.thread_lists.insert(team_id);
             }

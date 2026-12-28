@@ -835,6 +835,43 @@ pub struct Arrived {
     pub collapsed_threads: bool,
 }
 
+impl Arrived {
+    /// What decides whether it notifies the user with the id `me`.
+    pub fn event(&self, me: &str) -> matty_notify::Event {
+        use matty_model::notices::{self, has};
+        use matty_notify::ChannelKind;
+        let post = &self.post;
+        matty_notify::Event {
+            post_id: post.id.clone(),
+            channel_id: post.channel_id.clone(),
+            root_id: post.root_id.clone(),
+            author_id: post.user_id.clone(),
+            author_name: self.sender_name.trim_start_matches('@').to_owned(),
+            author_label: self.sender_name.clone(),
+            team_name: self.team_display_name.clone(),
+            channel_name: self.channel_display_name.clone(),
+            channel_kind: match self.channel_type.as_str() {
+                "P" => ChannelKind::Private,
+                "D" => ChannelKind::Direct,
+                "G" => ChannelKind::Group,
+                _ => ChannelKind::Public,
+            },
+            message: post.message.clone(),
+            preview: notices::preview(&post.message, post.file_ids.len()),
+            system: post.kind.starts_with("system_") && !notices::says_added(post, me),
+            from_webhook: matty_model::authors::from_webhook(post),
+            from_bot: has(post, "from_bot"),
+            silent: post
+                .props
+                .get("silent_notification")
+                .is_some_and(|value| value.as_bool() == Some(true)),
+            forced: has(post, "force_notification"),
+            server_mentioned: self.mentioned,
+            followed_thread: self.followed,
+        }
+    }
+}
+
 /// A reaction someone else added to one of the user's posts.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Reacted {

@@ -1286,6 +1286,9 @@ class const PersonTile(
   final VoidCallback? onTap,
   final bool? chosen,
 
+  /// More about them, at the end.
+  final Widget? end,
+
   /// As large as a direct message, for a list that has those too.
   final bool large = false,
 }) extends StatelessWidget {
@@ -1306,7 +1309,7 @@ class const PersonTile(
             'Admin',
             style: TextTheme.of(context).bodySmall!.copyWith(color: colors.onSurfaceVariant),
           ),
-          null => null,
+          null => end,
           true => Icon(LucideIcons.circleCheck, size: 24, color: colors.primary),
           false => Icon(LucideIcons.circle, size: 24, color: colors.outline),
         },

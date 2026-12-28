@@ -451,6 +451,28 @@ class const MentionBadge(final int count, {super.key}) extends StatelessWidget {
   );
 }
 
+/// Says that something is unread: how many mentions wait there, or else a dot.
+/// Nothing when all of it was read.
+class const UnreadMark({super.key, required final int mentions, required final bool unread})
+    extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    if (mentions > 0) return MentionBadge(mentions);
+    if (!unread) return const SizedBox.shrink();
+    return Semantics(
+      label: 'Unread',
+      child: Container(
+        width: 8,
+        height: 8,
+        decoration: ShapeDecoration(
+          color: ColorScheme.of(context).primary,
+          shape: const CircleBorder(),
+        ),
+      ),
+    );
+  }
+}
+
 /// A word between two lines, such as the day above its first message.
 class const LabeledLine(final String label, {super.key, final Color? color})
     extends StatelessWidget {
@@ -601,7 +623,8 @@ Future<void> showActions(
 class const EmptyNote(final String text, {super.key, final EdgeInsets padding = const .all(32)})
     extends StatelessWidget {
   @override
-  Widget build(BuildContext context) => Padding(
+  Widget build(BuildContext context) => Container(
+    width: .infinity,
     padding: padding,
     child: Text(
       text,

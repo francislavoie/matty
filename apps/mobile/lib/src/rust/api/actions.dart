@@ -199,6 +199,14 @@ bool changeBanner({
 AdminNote? bannerPreview({required String text, required int color}) =>
     RustLib.instance.api.crateApiActionsBannerPreview(text: text, color: color);
 
+/// Marks a followed thread read.
+Future<void> readThread({required String rootId}) =>
+    RustLib.instance.api.crateApiActionsReadThread(rootId: rootId);
+
+/// Marks every thread the user follows in the open team read.
+Future<void> readAllThreads() =>
+    RustLib.instance.api.crateApiActionsReadAllThreads();
+
 /// Counts a followed thread's newest reply as unread again.
 Future<void> unreadThread({required String rootId}) =>
     RustLib.instance.api.crateApiActionsUnreadThread(rootId: rootId);

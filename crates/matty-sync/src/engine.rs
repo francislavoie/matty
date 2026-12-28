@@ -1580,6 +1580,10 @@ impl Engine {
                         continue;
                     }
                     posts::set_following(&tx, &root_id, follow)?;
+                    if let Some(root) = posts::post(&tx, &root_id)? {
+                        dirty.channels.insert(root.channel_id);
+                    }
+                    dirty.threads.insert(root_id.clone());
                     dirty.thread_lists.insert(team_id.clone());
                     writes.push(Write::Follow {
                         team_id,

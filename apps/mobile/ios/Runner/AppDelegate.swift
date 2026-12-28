@@ -93,6 +93,36 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
           UIApplication.shared.registerForRemoteNotifications()
         }
       }
+    case "notify":
+      // Asked here too, for servers that cannot send any.
+      center.requestAuthorization(options: [.alert, .badge, .sound]) { allowed, _ in
+        guard allowed else { return }
+        let content = UNMutableNotificationContent()
+        content.title = arguments["title"] as? String ?? ""
+        content.subtitle = arguments["server"] as? String ?? ""
+        content.body = arguments["body"] as? String ?? ""
+        content.sound = .default
+        var about = arguments
+        about["title"] = nil
+        about["body"] = nil
+        about["server"] = nil
+        content.userInfo = ["matty": about]
+        let root = arguments["root"] as? String ?? ""
+        content.threadIdentifier = root.isEmpty ? arguments["channel"] as? String ?? "" : root
+        self.center.add(
+          UNNotificationRequest(
+            identifier: UUID().uuidString, content: content, trigger: nil))
+      }
+      answer(nil)
+    case "refused":
+      center.getNotificationSettings { settings in
+        DispatchQueue.main.async { answer(settings.authorizationStatus == .denied) }
+      }
+    case "settings":
+      var settings = UIApplication.openSettingsURLString
+      if #available(iOS 16, *) { settings = UIApplication.openNotificationSettingsURLString }
+      if let settings = URL(string: settings) { UIApplication.shared.open(settings) }
+      answer(nil)
     case "unregister":
       wanted = false
       UIApplication.shared.unregisterForRemoteNotifications()

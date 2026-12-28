@@ -21,16 +21,58 @@ import 'src/rust/api/suggestions.dart' show Suggestion;
 import 'suggestions.dart';
 
 /// The threads the user follows.
-class const ThreadsScreen({super.key}) extends StatelessWidget {
+class const ThreadsScreen({super.key}) extends StatefulWidget {
+  @override
+  State<ThreadsScreen> createState() => _ThreadsScreenState();
+}
+
+class _ThreadsScreenState extends State<ThreadsScreen> {
+  bool _unread = false;
+
   @override
   Widget build(BuildContext context) {
     final core = Core.of(context);
-    final rows = core.activity.where((row) => row.inThread).toList();
+    final rows = [
+      for (final row in core.activity)
+        if (row.inThread && (!_unread || row.unread)) row,
+    ];
+    // All the unread ones are here, so there is no need for older ones.
+    final more = _unread && rows.length >= core.unreadThreads ? null : olderThreads(core);
     return Screen(
-      appBar: AppBar(titleSpacing: 0, title: const Text('Threads'), bottom: const BarLine()),
-      body: rows.isEmpty
-          ? const EmptyNote('Threads you follow will be listed here.')
-          : ActivityList(rows, more: olderThreads(core), threads: true),
+      appBar: AppBar(
+        titleSpacing: 0,
+        title: const Text('Threads'),
+        actions: [
+          if (core.unreadThreads > 0)
+            const IconButton(
+              tooltip: 'Mark all as read',
+              onPressed: rust.readAllThreads,
+              icon: Icon(LucideIcons.checkCheck, size: 22),
+            ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const .fromLTRB(16, 0, 16, 6),
+            child: ChoiceBar(
+              _unread,
+              choices: const {false: 'All', true: 'Unread'},
+              onChanged: (unread) => setState(() => _unread = unread),
+            ),
+          ),
+          const Divider(),
+          Expanded(
+            child: rows.isEmpty && more == null
+                ? EmptyNote(
+                    _unread
+                        ? 'You have read all your threads.'
+                        : 'Threads you follow will be listed here.',
+                  )
+                : ActivityList(rows, key: ValueKey(_unread), more: more, threads: true),
+          ),
+        ],
+      ),
     );
   }
 }

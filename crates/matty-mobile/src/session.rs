@@ -70,11 +70,13 @@ use crate::api::rows::{
     DraftRow, EmojiChoice, FileKind, FileRow, FlagForm, ForwardHome, FoundFile, GifChoice,
     ImageTile, LinkPlace, LinkStep, Me, Meeting, Mfa, Moves, MyNotify, MyNotifyChange,
     NotifyChange, NotifyLevel, NotifyWhen, OpenChannel, OwnEmoji, PasswordProblem, PasswordRules,
-    PersonRow, PostRow, Presence, Preview, Priority, Profile, ProfileLocks, ReactionChip, ReplyTo,
-    RichBlock, ScheduledRow, SendPriority, StatusLine, TeamTab, Transfer, Version, Webhook,
+    PersonRow, PostRow, Presence, Preview, Priority, Profile, ProfileLocks, ReactionChip, Replier,
+    ReplyTo, RichBlock, ScheduledRow, SendPriority, StatusLine, TeamTab, Transfer, Version,
+    Webhook,
 };
 use crate::display::{self, Settings};
 use crate::interactive::{self, Answer, Interactive};
+use crate::notices::Notices;
 use crate::text;
 use crate::watch;
 
@@ -374,6 +376,7 @@ fn open(
                 can_prioritize: files.is_none(),
                 can_ask_ack: files.is_none(),
                 server: account::host(&server).to_owned(),
+                site: String::new(),
                 display: display.last(),
                 ..me
             },
@@ -409,6 +412,7 @@ fn open(
             open: HashMap::new(),
             roles: Roles::default(),
             notify_props: HashMap::new(),
+            notices: Notices::default(),
             pinned: HashMap::new(),
             bookmarks: HashMap::new(),
             pinned_posts: None,
@@ -724,11 +728,22 @@ impl Session {
     pub fn follow_thread(&self, root_id: String, follow: bool) {
         self.send(Command::FollowThread {
             team_id: lock(&self.state).team.clone(),
-            root_id: root_id.clone(),
+            root_id,
             follow,
         });
-        // Its header says so at once.
-        self.send(Command::OpenThread { root_id });
+    }
+
+    pub fn read_thread(&self, root_id: String) {
+        self.send(Command::ReadThread {
+            team_id: lock(&self.state).team.clone(),
+            root_id,
+        });
+    }
+
+    pub fn read_all_threads(&self) {
+        self.send(Command::ReadAllThreads {
+            team_id: lock(&self.state).team.clone(),
+        });
     }
 
     /// Loads a list of messages. The saved ones are loaded again whenever they
@@ -1480,10 +1495,15 @@ impl Session {
             name: name.clone(),
             emoji: String::new(),
             words: name.clone(),
+            group: String::new(),
+            tones: Vec::new(),
         });
         custom.chain(text::emoji_choices()).collect()
     }
 }
+
+/// What a server is called until its admin says otherwise.
+const MATTERMOST: &str = "Mattermost";
 
 /// The open team's followed threads, latest reply first.
 #[derive(Default)]
@@ -1547,6 +1567,8 @@ struct State {
     roles: Roles,
     /// The user's own notification settings, by Mattermost's names.
     notify_props: HashMap<String, String>,
+    /// What the phone notifies about by itself.
+    notices: Notices,
     /// How many messages are pinned in each channel that was opened.
     pinned: HashMap<String, i64>,
     /// The bookmarks of each channel that was opened, where the server has them.
@@ -1955,6 +1977,7 @@ impl State {
             about.extend(self.open.keys().cloned());
         }
         for change in burst {
+            self.notices.learn(&change);
             match change {
                 ChangeSet::Sidebar { team_id, sections } => {
                     let names = |sections: &[SidebarSection]| -> HashSet<(String, String)> {
@@ -2178,7 +2201,12 @@ impl State {
                     self.site = server
                         .site_name
                         .clone()
-                        .unwrap_or_else(|| "Mattermost".to_owned());
+                        .unwrap_or_else(|| MATTERMOST.to_owned());
+                    // Every server has that name until an admin changes it.
+                    self.me.site = match self.site.trim() {
+                        "" | MATTERMOST => self.me.server.clone(),
+                        site => site.to_owned(),
+                    };
                     // Asked on every start, as the terms can change.
                     if let Some(re_acceptance_days) = server.custom_terms {
                         self.sync.send(Request::CheckTerms { re_acceptance_days });
@@ -2886,6 +2914,8 @@ impl State {
                         failed,
                     };
                     activity = true;
+                    // What is new in a thread shows under its first message.
+                    channels.extend(self.posts.keys().cloned());
                 }
                 ChangeSet::Posts { channel_id, posts } => {
                     self.posts.insert(channel_id.clone(), posts);
@@ -3001,7 +3031,17 @@ impl State {
                     self.typing
                         .push((channel_id, parent_id, user_id, Instant::now()));
                 }
+                ChangeSet::Reacted(reacted) => {
+                    let user = self.users.get(&reacted.reaction.user_id);
+                    let name =
+                        user.map_or_else(|| "Someone".to_owned(), |user| self.names.of(user));
+                    let threads = self.me.display.threads;
+                    let notice = self.notices.reacted(&reacted, &name, threads);
+                    events.extend(notice.map(|notice| CoreEvent::Notice { notice }));
+                }
                 ChangeSet::Arrived(arrived) => {
+                    let notice = self.notices.arrived(&arrived);
+                    events.extend(notice.map(|notice| CoreEvent::Notice { notice }));
                     if arrived.mentioned && !self.wrote(&arrived.post) {
                         self.ask_mentions();
                     }
@@ -3496,6 +3536,10 @@ impl State {
             let mut row = self.activity_row(ActivityKind::Mention, post, channel, unread);
             row.snoozed_until = away;
             row.done = done;
+            if let Some(thread) = thread {
+                row.replies = thread.reply_count as i32;
+                row.new_replies = thread.unread_replies as i32;
+            }
             rows.push(row);
         }
         let find = |posts: &Arc<[Post]>, is: &dyn Fn(&Post) -> bool| {
@@ -3524,6 +3568,8 @@ impl State {
             let mut row = self.activity_row(kind, &post, channel, thread.unread_replies > 0);
             row.root_id = thread.id.clone();
             row.in_thread = true;
+            row.replies = thread.reply_count as i32;
+            row.new_replies = thread.unread_replies as i32;
             row.done = false;
             row.at = thread.last_reply_at;
             row.snoozed_until = self.choices.away_until(Aside::Thread, &thread.id);
@@ -3785,6 +3831,7 @@ impl State {
             has_own_emoji: self.me.has_own_emoji,
             announcement: self.me.announcement.clone(),
             server: self.me.server.clone(),
+            site: self.me.site.clone(),
         };
         if !user.notify_props.is_empty() {
             self.know_keys(MentionKeys {
@@ -4112,6 +4159,8 @@ impl State {
             has_links: !matty_markdown::web_links(&matty_markdown::parse(&post.message)).is_empty(),
             priority: self.shown_marks(post.metadata.priority.as_ref()),
             in_thread: !post.root_id.is_empty(),
+            replies: 0,
+            new_replies: 0,
             spans: text::one_line(blocks),
         }
     }
@@ -4385,6 +4434,14 @@ impl State {
                 continue;
             }
             self.ask_avatar(&post.user_id);
+            let (new_replies, reply_mentions) = self
+                .followed
+                .threads
+                .iter()
+                .find(|thread| thread.id == post.id)
+                .map_or((0, 0), |thread| {
+                    (thread.unread_replies, thread.unread_mentions)
+                });
             let mine = post.user_id == self.me.id;
             let private = is_ephemeral(post);
             let first_unread = !line_placed && !mine && !private && post.create_at > read_until;
@@ -4547,9 +4604,39 @@ impl State {
                     0
                 },
                 last_reply_at: post.last_reply_at,
+                repliers: self.repliers(post),
+                replied: post.participants.len() as i32,
+                new_replies: new_replies as i32,
+                reply_mentions: reply_mentions as i32,
             });
         }
         rows
+    }
+
+    /// Who replied last under a message, for as many faces as fit.
+    fn repliers(&mut self, post: &Post) -> Vec<Replier> {
+        // As in the desktop app and Mattermost's own: with more people, the
+        // last face makes room for how many.
+        const FACES: usize = 4;
+        let faces = match post.participants.len() {
+            all if all > FACES => FACES - 1,
+            all => all,
+        };
+        // The server lists who replied first.
+        let last = post.participants.iter().rev().take(faces);
+        let repliers: Vec<Replier> = last
+            .map(|person| Replier {
+                user_id: person.id.clone(),
+                name: self
+                    .users
+                    .get(&person.id)
+                    .map_or_else(String::new, |user| self.names.of(user)),
+            })
+            .collect();
+        for replier in &repliers {
+            self.ask_avatar(&replier.user_id);
+        }
+        repliers
     }
 
     /// Whether the server lets the user move threads out of a channel: their
@@ -4743,6 +4830,7 @@ impl State {
                 Some(chip) => {
                     chip.count += 1;
                     chip.mine |= mine;
+                    chip.by.push(reaction.user_id.clone());
                 }
                 None => chips.push(ReactionChip {
                     name: reaction.emoji_name.clone(),
@@ -4752,6 +4840,7 @@ impl State {
                     custom: self.is_custom_emoji(&reaction.emoji_name),
                     count: 1,
                     mine,
+                    by: vec![reaction.user_id.clone()],
                 }),
             }
         }

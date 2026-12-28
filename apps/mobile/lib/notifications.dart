@@ -9,22 +9,34 @@ import 'core.dart';
 import 'links.dart';
 import 'src/rust/api/account.dart' as account_api;
 import 'src/rust/api/actions.dart' as rust;
+import 'src/rust/api/rows.dart';
 
 /// What this phone calls itself to Apple, once it has.
 typedef _Phone = ({String token, bool sandbox});
 
-/// Notifications while the app is closed. Each server sends them to this phone
-/// through Matty's plugin, and docs/notifications.md says how. The iPhone's
-/// side of it is in AppDelegate.swift.
-class Notifications(final MattyCore _core, final GlobalKey<NavigatorState> _navigator) {
-  static const _channel = MethodChannel('matty/notifications');
+const _channel = MethodChannel('matty/notifications');
 
+/// Whether the user does not let Matty notify them on this phone.
+Future<bool> notificationsRefused() async => await _channel.invokeMethod<bool>('refused') ?? false;
+
+/// Opens the phone's settings for Matty's notifications.
+void openNotificationSettings() => unawaited(_channel.invokeMethod('settings'));
+
+/// Notifications. While the app is closed each server sends them to this phone
+/// through Matty's plugin, and docs/notifications.md says how. For a server
+/// without it, the app notifies about what comes while it runs. The iPhone's
+/// side of both is in AppDelegate.swift.
+class Notifications(final MattyCore _core, final GlobalKey<NavigatorState> _navigator) {
   /// The accounts whose server was told about this phone, with the sessions
   /// they had then.
   final _told = <String>{};
 
   /// Those it did not work for, to try once more.
   final _again = <String>{};
+
+  /// Those whose server sends its notifications here.
+  final _sending = <String>{};
+  StreamSubscription<void>? _notices;
   Future<_Phone?>? _phone;
   int _badge = -1;
 
@@ -39,11 +51,13 @@ class Notifications(final MattyCore _core, final GlobalKey<NavigatorState> _navi
     _core
       ..addListener(_follow)
       ..places.addListener(_quiet);
+    _notices = _core.notices.stream.listen(_notify);
     unawaited(_open());
   }
 
   void dispose() {
     _channel.setMethodCallHandler(null);
+    unawaited(_notices?.cancel());
     _core
       ..removeListener(_follow)
       ..places.removeListener(_quiet);
@@ -79,6 +93,7 @@ class Notifications(final MattyCore _core, final GlobalKey<NavigatorState> _navi
     if (on != _on) {
       _on = on;
       _told.clear();
+      _sending.clear();
       _phone = null;
       if (!on) unawaited(_channel.invokeMethod('unregister'));
     }
@@ -95,6 +110,24 @@ class Notifications(final MattyCore _core, final GlobalKey<NavigatorState> _navi
     unawaited(_channel.invokeMethod('badge', {'count': waiting}));
   }
 
+  /// The conversation on screen stays quiet, which the iPhone's side sees to.
+  void _notify((SavedAccount, Notice) said) {
+    final (account, notice) = said;
+    if (!_on || _sending.contains(account.account)) return;
+    unawaited(
+      _channel.invokeMethod('notify', {
+        'title': notice.title,
+        // With several servers, which one it is from.
+        if (_core.accounts.all.length > 1) 'server': account.name,
+        'body': notice.body,
+        'account': account.key,
+        'channel': notice.channelId,
+        'root': notice.rootId,
+        'post': notice.postId,
+      }),
+    );
+  }
+
   /// Has the account's server send its notifications here. The user is asked
   /// only once there is a server that can.
   Future<void> _tell(SavedAccount account) async {
@@ -103,6 +136,7 @@ class Notifications(final MattyCore _core, final GlobalKey<NavigatorState> _navi
     bool left() => !_on || !_core.accounts.all.contains(account);
     final can = await account_api.canNotify(account: session);
     if (left()) return;
+    if (can != null) _core.knowCanNotify(account, can);
     if (can == false) {
       // Perhaps only until the plugin has reached Apple, or an admin adds it.
       _again.add(session);
@@ -112,7 +146,10 @@ class Notifications(final MattyCore _core, final GlobalKey<NavigatorState> _navi
     if (left()) return;
     if (phone != null) {
       final (:token, :sandbox) = phone;
-      if (await account_api.notifyHere(account: session, token: token, sandbox: sandbox)) return;
+      if (await account_api.notifyHere(account: session, token: token, sandbox: sandbox)) {
+        _sending.add(session);
+        return;
+      }
     }
     // The next time the app is on screen, then.
     _phone = null;

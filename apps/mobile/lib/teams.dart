@@ -13,6 +13,7 @@ import 'hooks.dart';
 import 'lists.dart';
 import 'parts.dart';
 import 'servers.dart';
+import 'sign_in.dart';
 import 'src/rust/api/rows.dart';
 import 'src/rust/api/teams.dart' as rust;
 
@@ -26,35 +27,237 @@ void _say(BuildContext context, String text) => ScaffoldMessenger.of(context)
   ..hideCurrentSnackBar()
   ..showSnackBar(SnackBar(content: Text(text)));
 
-/// The user's teams and other servers, to go there, and what they may do with
-/// the open team.
+/// The user's teams, to go to one with a tap, and where something is unread.
+class const TeamBar({super.key}) extends StatefulWidget {
+  @override
+  State<TeamBar> createState() => _TeamBarState();
+}
+
+class _TeamBarState extends State<TeamBar> {
+  final _scroll = ScrollController();
+  final _tabs = <String, GlobalKey>{};
+
+  /// The open team, and how many there were when it was last brought in sight.
+  (String?, int)? _open;
+
+  /// The nearest team past either end of the bar with something unread, which
+  /// could not be seen otherwise, and whether it is mentions.
+  (String, bool)? _before, _after;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_look);
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _look() {
+    final bar = context.findRenderObject();
+    if (bar is! RenderBox || !bar.hasSize) return;
+    (String, bool)? before, after;
+    for (final TeamTab(:id, :unread, :mentions) in Core.read(context).teams) {
+      if (!unread && mentions == 0) continue;
+      if (_tabs[id]?.currentContext?.findRenderObject() case final RenderBox tab when tab.hasSize) {
+        // Its mark is at its end.
+        final end = tab.localToGlobal(Offset(tab.size.width, 0), ancestor: bar).dx;
+        if (end < 24) before = (id, mentions > 0);
+        if (end > bar.size.width + 4) after ??= (id, mentions > 0);
+      }
+    }
+    if ((before, after) != (_before, _after)) {
+      setState(() {
+        _before = before;
+        _after = after;
+      });
+    }
+  }
+
+  void _show(String? id, {bool still = false}) {
+    final tab = _tabs[id]?.currentContext;
+    if (tab == null) return;
+    Scrollable.ensureVisible(
+      tab,
+      alignment: .5,
+      duration: still || MediaQuery.reduceMotionOf(context) ? .zero : Durations.medium2,
+      curve: Easing.standard,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final core = Core.of(context);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final open = (core.teamId, core.teams.length);
+      if (_open != open) {
+        // Only a change the user makes is seen to move.
+        _show(core.teamId, still: _open?.$2 != open.$2);
+        _open = open;
+      }
+      _look();
+    });
+    return Stack(
+      fit: .passthrough,
+      children: [
+        SingleChildScrollView(
+          controller: _scroll,
+          scrollDirection: .horizontal,
+          padding: const .symmetric(horizontal: 8),
+          child: Row(
+            children: [
+              for (final team in core.teams)
+                _TeamTab(
+                  team,
+                  key: _tabs[team.id] ??= GlobalKey(),
+                  chosen: team.id == core.teamId,
+                  onTap: () => core.showTeam(team.id),
+                ),
+            ],
+          ),
+        ),
+        if (_before case (final id, final mentions))
+          Positioned(left: 0, child: _More(mentions, left: true, onTap: () => _show(id))),
+        if (_after case (final id, final mentions))
+          Positioned(right: 0, child: _More(mentions, onTap: () => _show(id))),
+      ],
+    );
+  }
+}
+
+/// Leads to a team past the end of the bar with something unread.
+class const _More(final bool mentions, {final bool left = false, required final VoidCallback onTap})
+    extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final colors = ColorScheme.of(context);
+    final (end, start) = left
+        ? (Alignment.centerLeft, Alignment.centerRight)
+        : (Alignment.centerRight, Alignment.centerLeft);
+    return Semantics(
+      button: true,
+      label: 'More unread teams',
+      child: GestureDetector(
+        behavior: .opaque,
+        onTap: onTap,
+        child: Container(
+          width: 56,
+          height: 44,
+          alignment: end,
+          padding: const .symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: start,
+              end: end,
+              colors: [colors.surface.withValues(alpha: 0), colors.surface],
+              stops: const [0, .4],
+            ),
+          ),
+          child: Badge(
+            smallSize: 8,
+            backgroundColor: mentions ? colors.error : colors.primary,
+            child: Icon(
+              left ? LucideIcons.chevronLeft : LucideIcons.chevronRight,
+              size: 20,
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class const _TeamTab(
+  final TeamTab team, {
+  super.key,
+  required final bool chosen,
+  required final VoidCallback onTap,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final colors = ColorScheme.of(context);
+    final strong = chosen || team.unread || team.mentions > 0;
+    return Semantics(
+      button: true,
+      selected: chosen,
+      child: GestureDetector(
+        behavior: .opaque,
+        onTap: onTap,
+        child: Padding(
+          padding: const .symmetric(vertical: 4),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 36),
+            padding: const .symmetric(horizontal: 8),
+            decoration: ShapeDecoration(
+              color: chosen ? colors.surfaceContainer : null,
+              shape: const RoundedSuperellipseBorder(borderRadius: .all(.circular(10))),
+            ),
+            child: Row(
+              mainAxisSize: .min,
+              spacing: 8,
+              children: [
+                TeamTile(team.id, team.name, size: 22),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 140),
+                  child: Text(
+                    team.name,
+                    maxLines: 1,
+                    overflow: .ellipsis,
+                    style: TextTheme.of(context).labelLarge!.copyWith(
+                      fontWeight: strong ? .w600 : .w400,
+                      color: strong ? null : colors.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                // Its channels are below, with marks of their own.
+                if (!chosen) UnreadMark(mentions: team.mentions, unread: team.unread),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The user's servers, to go to another, and what they may do with the open
+/// team.
 Future<void> showTeamMenu(BuildContext context) => showSheet(context, (sheet, close) {
   final core = Core.of(sheet);
   final MattyCore(:teams, :teamId, :rights, :groups, :accounts) = core;
-  final servers = accounts.all.where((account) => account != accounts.current);
-  Widget? badge(int mentions) => mentions > 0 ? MentionBadge(mentions) : null;
+  final here = accounts.current;
+  final team = teams.where((team) => team.id == teamId).firstOrNull;
   return [
-    for (final team in teams)
-      Semantics(
-        selected: team.id == teamId,
-        child: SheetAction(
-          team.id == teamId ? LucideIcons.check : null,
-          team.name,
-          strong: team.unread,
-          trailing: badge(team.mentions),
-          onTap: () => close(() => core.showTeam(team.id)),
+    if (accounts.all.length > 1) ...[
+      const SheetTitle('Servers'),
+      for (final server in accounts.all)
+        Semantics(
+          selected: server == here,
+          child: SheetAction(
+            server == here ? LucideIcons.check : LucideIcons.server,
+            server.name,
+            strong: server != here && core.isUnread(server),
+            trailing: server == here
+                ? null
+                : UnreadMark(mentions: core.mentionsOn(server), unread: core.isUnread(server)),
+            onTap: () => close(() => server == here ? null : openServer(context, server)),
+          ),
         ),
-      ),
-    for (final server in servers)
       SheetAction(
-        LucideIcons.server,
-        server.info.host,
-        strong: core.isUnread(server),
-        trailing: badge(core.mentionsOn(server)),
-        onTap: () => close(() => openServer(context, server)),
+        LucideIcons.plus,
+        'Add a server',
+        onTap: () => close(() => _push(context, const ServerScreen(adding: true))),
       ),
-    if (teams.where((team) => team.id == teamId).firstOrNull case final team?) ...[
       const Divider(),
+      const SizedBox(height: 10),
+    ],
+    if (team != null) ...[
+      SheetTitle(team.name),
       for (final (icon, label, act) in [
         (LucideIcons.checkCheck, 'Mark all as read', () => _readAll(context, team)),
         if (rights.browse) (LucideIcons.hash, 'Browse channels', () => openBrowse(context)),

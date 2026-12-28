@@ -90,6 +90,36 @@ pub fn glyph(name: &str) -> Option<&'static str> {
     catalog().glyphs.get(name).copied()
 }
 
+/// `text` with each `:shortcode:` it knows replaced by its glyph, as a
+/// notification shows a message; unknown names, such as custom emoji, stay.
+pub fn with_glyphs(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find(':') {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        let name_end = after.find(|c: char| !(c.is_alphanumeric() || "_+-".contains(c)));
+        match name_end {
+            Some(end) if end > 0 && after[end..].starts_with(':') => match glyph(&after[..end]) {
+                Some(found) => {
+                    out.push_str(found);
+                    rest = &after[end + 1..];
+                }
+                None => {
+                    out.push(':');
+                    rest = after;
+                }
+            },
+            _ => {
+                out.push(':');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 /// The Mattermost name for a glyph, with its skin tone's suffix when it
 /// has one.
 pub fn name_of(glyph: &str) -> Option<&'static str> {
@@ -99,4 +129,21 @@ pub fn name_of(glyph: &str) -> Option<&'static str> {
 /// The name of the default-tone emoji that `name` is a toned version of.
 pub fn untoned(name: &str) -> Option<&'static str> {
     catalog().untoned.get(name).copied()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shortcodes_become_glyphs_and_the_rest_stays() {
+        assert_eq!(with_glyphs("ship it :tada: now"), "ship it 🎉 now");
+        assert_eq!(with_glyphs(":+1::+1:"), "👍👍");
+        assert_eq!(
+            with_glyphs("at 10:30: :party_parrot:"),
+            "at 10:30: :party_parrot:"
+        );
+        assert_eq!(with_glyphs("a: b"), "a: b");
+        assert_eq!(with_glyphs("ends with :"), "ends with :");
+    }
 }

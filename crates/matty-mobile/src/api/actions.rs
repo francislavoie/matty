@@ -222,6 +222,16 @@ pub fn banner_preview(text: String, color: u32) -> Option<AdminNote> {
     session::channel_banner((&text, &format!("#{color:06x}")))
 }
 
+/// Marks a followed thread read.
+pub fn read_thread(root_id: String) {
+    session().read_thread(root_id);
+}
+
+/// Marks every thread the user follows in the open team read.
+pub fn read_all_threads() {
+    session().read_all_threads();
+}
+
 /// Counts a followed thread's newest reply as unread again.
 pub fn unread_thread(root_id: String) {
     session().unread_thread(root_id);

@@ -12,10 +12,30 @@ use super::sections::SectionSort;
 use super::suggestions::Suggestion;
 use super::teams::{JoinableTeam, TeamAbout};
 
+/// A notification about a message.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Notice {
+    /// Where it was written, or by whom.
+    pub title: String,
+    /// What it says.
+    pub body: String,
+    /// The message's channel.
+    pub channel_id: String,
+    /// The message.
+    pub post_id: String,
+    /// The thread it is in, or empty.
+    pub root_id: String,
+}
+
 /// Something changed on screen. Each event replaces what the last one of its
 /// kind said.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CoreEvent {
+    /// Something to notify the user about, unless it is on screen.
+    Notice {
+        /// What to say.
+        notice: Notice,
+    },
     /// More about an open channel.
     About {
         /// The channel.
@@ -588,6 +608,9 @@ pub struct Me {
     pub announcement: Option<AdminNote>,
     /// The server's address without `https://`.
     pub server: String,
+    /// What its admin calls the server, or else its address. Empty until the
+    /// server has said so.
+    pub site: String,
 }
 
 /// Whether signing in asks for a code from an authenticator app.
@@ -1269,6 +1292,10 @@ pub struct ActivityRow {
     pub unread: bool,
     /// It is in a thread the user follows.
     pub in_thread: bool,
+    /// How many replies its thread has, when it stands for one.
+    pub replies: i32,
+    /// How many of those the user has not read.
+    pub new_replies: i32,
     /// When the user wants to see it again, in milliseconds since 1970, while
     /// that is still to come.
     pub snoozed_until: Option<i64>,
@@ -1449,6 +1476,23 @@ pub struct PostRow {
     pub replies: i32,
     /// When the newest of them was written, in milliseconds since 1970, or 0.
     pub last_reply_at: i64,
+    /// Who replied last, the newest first, for their pictures. Not all of them.
+    pub repliers: Vec<Replier>,
+    /// How many people replied.
+    pub replied: i32,
+    /// How many replies the user has not read, in a thread they follow.
+    pub new_replies: i32,
+    /// How many of those mention the user.
+    pub reply_mentions: i32,
+}
+
+/// Someone who replied in a thread.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Replier {
+    /// User id.
+    pub user_id: String,
+    /// Their name.
+    pub name: String,
 }
 
 /// A meeting someone can join from a message.
@@ -1610,6 +1654,8 @@ pub struct ReactionChip {
     pub count: i32,
     /// The user is one of them.
     pub mine: bool,
+    /// Who used it, by user id, the first of them first.
+    pub by: Vec<String>,
 }
 
 /// An attached image, or one on the web, before its picture is loaded.
@@ -1891,4 +1937,18 @@ pub struct EmojiChoice {
     pub emoji: String,
     /// Words to find it by.
     pub words: String,
+    /// The group it is listed in, such as `food-drink`. A custom emoji's is
+    /// empty.
+    pub group: String,
+    /// It in each of the five skin tones, lightest first, or none.
+    pub tones: Vec<EmojiTone>,
+}
+
+/// An emoji in a skin tone.
+#[derive(Clone, Debug)]
+pub struct EmojiTone {
+    /// Its Mattermost name.
+    pub name: String,
+    /// The character.
+    pub emoji: String,
 }

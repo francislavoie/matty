@@ -71,6 +71,12 @@ class _TabsState extends State<_Tabs> {
     final core = Core.of(context);
     final shown = TickerMode.valuesOf(context).enabled;
     final waiting = core.messages.fold(0, (sum, row) => sum + row.mentions);
+    // What waits in the channels of any team, and on the other servers.
+    final others = core.accounts.all.where((account) => account != core.accounts.current);
+    final int atHome =
+        core.teams.fold<int>(0, (sum, team) => sum + team.mentions) +
+        others.fold<int>(0, (sum, server) => sum + core.mentionsOn(server));
+    final unread = core.teams.any((team) => team.unread) || others.any(core.isUnread);
     final shell = Scaffold(
       body: IndexedStack(
         index: core.tab,
@@ -105,7 +111,7 @@ class _TabsState extends State<_Tabs> {
               border: Border(top: BorderSide(color: colors.outlineVariant)),
               height: 54,
               items: [
-                _tabItem('Home', LucideIcons.house),
+                _tabItem('Home', LucideIcons.house, atHome, unread),
                 _tabItem('Messages', LucideIcons.messageCircle, waiting),
                 _tabItem('Activity', LucideIcons.bell, core.unreadMentions),
                 _tabItem('You', LucideIcons.userRound),
@@ -126,24 +132,36 @@ class _TabsState extends State<_Tabs> {
   }
 }
 
-BottomNavigationBarItem _tabItem(String label, IconData icon, [int count = 0]) =>
-    BottomNavigationBarItem(
-      label: label,
-      // Keeps the icon and its badge clear of the line above the bar.
-      icon: Padding(
-        padding: const .only(top: 4),
-        child: Semantics(
-          value: count > 0 ? mentionWords(count) : null,
-          excludeSemantics: true,
-          child: Badge.count(
-            count: count,
-            isLabelVisible: count > 0,
-            offset: const Offset(8, -2),
-            child: Icon(icon),
-          ),
-        ),
-      ),
-    );
+BottomNavigationBarItem _tabItem(
+  String label,
+  IconData icon, [
+  int count = 0,
+  bool unread = false,
+]) => BottomNavigationBarItem(
+  label: label,
+  // Keeps the icon and its badge clear of the line above the bar.
+  icon: Padding(
+    padding: const .only(top: 4),
+    child: Semantics(
+      value: count > 0
+          ? mentionWords(count)
+          : unread
+          ? 'Unread'
+          : null,
+      excludeSemantics: true,
+      child: count > 0
+          ? Badge.count(count: count, offset: const Offset(8, -2), child: Icon(icon))
+          : Builder(
+              builder: (context) => Badge(
+                isLabelVisible: unread,
+                smallSize: 8,
+                backgroundColor: ColorScheme.of(context).primary,
+                child: Icon(icon),
+              ),
+            ),
+    ),
+  ),
+);
 
 /// The team's channels under the user's own categories.
 class const ChannelsTab({super.key}) extends StatefulWidget {
@@ -246,6 +264,7 @@ class _ChannelsTabState extends State<ChannelsTab> {
       appBar: AppBar(title: const TeamTitle(), actions: const [NewMessageButton()]),
       body: Column(
         children: [
+          if (core.teams.length > 1) const SizedBox(width: .infinity, child: TeamBar()),
           if (core.announcement case final told?) ...[
             BannerLine(told, onClose: told.canClose ? core.closeAnnouncement : null),
             const SizedBox(height: 6),
@@ -432,8 +451,8 @@ class const HomeRow({
   }
 }
 
-/// The open team's name, which opens a menu with what can be done with it, the
-/// user's other teams and their other servers.
+/// The open team's name, or the server's when [TeamBar] names the teams. It
+/// opens a menu with what can be done with the team, and the user's servers.
 class const TeamTitle({super.key}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -441,24 +460,26 @@ class const TeamTitle({super.key}) extends StatelessWidget {
     final colors = ColorScheme.of(context);
     final team = core.teams.where((team) => team.id == core.teamId).firstOrNull;
     if (team == null) return const SizedBox.shrink();
+    final only = core.teams.length == 1;
     final servers = core.accounts.all.where((account) => account != core.accounts.current);
     final waiting = servers.fold(0, (sum, server) => sum + core.mentionsOn(server));
     final title = Row(
       mainAxisSize: .min,
       spacing: 10,
       children: [
-        Badge(
-          isLabelVisible: waiting > 0,
-          label: Text(
-            waiting > 99 ? '99+' : '$waiting',
-            semanticsLabel: '$waiting on other servers',
-          ),
-          child: TeamTile(team.id, team.name, size: 32),
-        ),
+        if (only) TeamTile(team.id, team.name, size: 32),
         Flexible(
-          child: Text(team.name, overflow: .ellipsis, style: TextTheme.of(context).titleLarge),
+          child: Text(
+            only ? team.name : core.accounts.current?.name ?? core.me?.server ?? '',
+            overflow: .ellipsis,
+            style: TextTheme.of(context).titleLarge,
+          ),
         ),
         Icon(LucideIcons.chevronDown, size: 18, color: colors.onSurfaceVariant),
+        Semantics(
+          label: 'Other servers',
+          child: UnreadMark(mentions: waiting, unread: servers.any(core.isUnread)),
+        ),
       ],
     );
     return Semantics(
@@ -727,15 +748,7 @@ class _MessageTileState extends State<MessageTile> {
                               ),
                             ),
                           ),
-                          if (strong)
-                            Container(
-                              width: 10,
-                              height: 10,
-                              decoration: ShapeDecoration(
-                                color: colors.primary,
-                                shape: const CircleBorder(),
-                              ),
-                            ),
+                          UnreadMark(mentions: row.mentions, unread: row.unread),
                         ],
                       ),
                   ],

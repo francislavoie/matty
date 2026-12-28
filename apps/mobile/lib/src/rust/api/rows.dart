@@ -18,7 +18,7 @@ import 'suggestions.dart';
 import 'teams.dart';
 part 'rows.freezed.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Lets a script act as the user.
 class AccessToken {
@@ -160,6 +160,12 @@ class ActivityRow {
   /// It is in a thread the user follows.
   final bool inThread;
 
+  /// How many replies its thread has, when it stands for one.
+  final int replies;
+
+  /// How many of those the user has not read.
+  final int newReplies;
+
   /// When the user wants to see it again, in milliseconds since 1970, while
   /// that is still to come.
   final PlatformInt64? snoozedUntil;
@@ -204,6 +210,8 @@ class ActivityRow {
     required this.at,
     required this.unread,
     required this.inThread,
+    required this.replies,
+    required this.newReplies,
     this.snoozedUntil,
     this.pinnedAt,
     required this.done,
@@ -231,6 +239,8 @@ class ActivityRow {
       at.hashCode ^
       unread.hashCode ^
       inThread.hashCode ^
+      replies.hashCode ^
+      newReplies.hashCode ^
       snoozedUntil.hashCode ^
       pinnedAt.hashCode ^
       done.hashCode ^
@@ -260,6 +270,8 @@ class ActivityRow {
           at == other.at &&
           unread == other.unread &&
           inThread == other.inThread &&
+          replies == other.replies &&
+          newReplies == other.newReplies &&
           snoozedUntil == other.snoozedUntil &&
           pinnedAt == other.pinnedAt &&
           done == other.done &&
@@ -1088,6 +1100,12 @@ class ColorTag {
 @freezed
 sealed class CoreEvent with _$CoreEvent {
   const CoreEvent._();
+
+  /// Something to notify the user about, unless it is on screen.
+  const factory CoreEvent.notice({
+    /// What to say.
+    required Notice notice,
+  }) = CoreEvent_Notice;
 
   /// More about an open channel.
   const factory CoreEvent.about({
@@ -1961,14 +1979,28 @@ class EmojiChoice {
   /// Words to find it by.
   final String words;
 
+  /// The group it is listed in, such as `food-drink`. A custom emoji's is
+  /// empty.
+  final String group;
+
+  /// It in each of the five skin tones, lightest first, or none.
+  final List<EmojiTone> tones;
+
   const EmojiChoice({
     required this.name,
     required this.emoji,
     required this.words,
+    required this.group,
+    required this.tones,
   });
 
   @override
-  int get hashCode => name.hashCode ^ emoji.hashCode ^ words.hashCode;
+  int get hashCode =>
+      name.hashCode ^
+      emoji.hashCode ^
+      words.hashCode ^
+      group.hashCode ^
+      tones.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1977,7 +2009,31 @@ class EmojiChoice {
           runtimeType == other.runtimeType &&
           name == other.name &&
           emoji == other.emoji &&
-          words == other.words;
+          words == other.words &&
+          group == other.group &&
+          tones == other.tones;
+}
+
+/// An emoji in a skin tone.
+class EmojiTone {
+  /// Its Mattermost name.
+  final String name;
+
+  /// The character.
+  final String emoji;
+
+  const EmojiTone({required this.name, required this.emoji});
+
+  @override
+  int get hashCode => name.hashCode ^ emoji.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is EmojiTone &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          emoji == other.emoji;
 }
 
 /// The kinds of file a list can be narrowed to, as in Mattermost.
@@ -2381,6 +2437,10 @@ class Me {
   /// The server's address without `https://`.
   final String server;
 
+  /// What its admin calls the server, or else its address. Empty until the
+  /// server has said so.
+  final String site;
+
   const Me({
     required this.id,
     required this.username,
@@ -2410,6 +2470,7 @@ class Me {
     required this.hasOwnEmoji,
     this.announcement,
     required this.server,
+    required this.site,
   });
 
   static Future<Me> default_() => RustLib.instance.api.crateApiRowsMeDefault();
@@ -2443,7 +2504,8 @@ class Me {
       hasGifs.hashCode ^
       hasOwnEmoji.hashCode ^
       announcement.hashCode ^
-      server.hashCode;
+      server.hashCode ^
+      site.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -2477,7 +2539,8 @@ class Me {
           hasGifs == other.hasGifs &&
           hasOwnEmoji == other.hasOwnEmoji &&
           announcement == other.announcement &&
-          server == other.server;
+          server == other.server &&
+          site == other.site;
 }
 
 /// A meeting someone can join from a message.
@@ -2629,6 +2692,51 @@ enum NameStyle {
 
   /// By username.
   username,
+}
+
+/// A notification about a message.
+class Notice {
+  /// Where it was written, or by whom.
+  final String title;
+
+  /// What it says.
+  final String body;
+
+  /// The message's channel.
+  final String channelId;
+
+  /// The message.
+  final String postId;
+
+  /// The thread it is in, or empty.
+  final String rootId;
+
+  const Notice({
+    required this.title,
+    required this.body,
+    required this.channelId,
+    required this.postId,
+    required this.rootId,
+  });
+
+  @override
+  int get hashCode =>
+      title.hashCode ^
+      body.hashCode ^
+      channelId.hashCode ^
+      postId.hashCode ^
+      rootId.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Notice &&
+          runtimeType == other.runtimeType &&
+          title == other.title &&
+          body == other.body &&
+          channelId == other.channelId &&
+          postId == other.postId &&
+          rootId == other.rootId;
 }
 
 @freezed
@@ -2982,6 +3090,18 @@ class PostRow {
   /// When the newest of them was written, in milliseconds since 1970, or 0.
   final PlatformInt64 lastReplyAt;
 
+  /// Who replied last, the newest first, for their pictures. Not all of them.
+  final List<Replier> repliers;
+
+  /// How many people replied.
+  final int replied;
+
+  /// How many replies the user has not read, in a thread they follow.
+  final int newReplies;
+
+  /// How many of those mention the user.
+  final int replyMentions;
+
   const PostRow({
     required this.id,
     required this.channelId,
@@ -3029,6 +3149,10 @@ class PostRow {
     this.preview,
     required this.replies,
     required this.lastReplyAt,
+    required this.repliers,
+    required this.replied,
+    required this.newReplies,
+    required this.replyMentions,
   });
 
   @override
@@ -3078,7 +3202,11 @@ class PostRow {
       meeting.hashCode ^
       preview.hashCode ^
       replies.hashCode ^
-      lastReplyAt.hashCode;
+      lastReplyAt.hashCode ^
+      repliers.hashCode ^
+      replied.hashCode ^
+      newReplies.hashCode ^
+      replyMentions.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -3130,7 +3258,11 @@ class PostRow {
           meeting == other.meeting &&
           preview == other.preview &&
           replies == other.replies &&
-          lastReplyAt == other.lastReplyAt;
+          lastReplyAt == other.lastReplyAt &&
+          repliers == other.repliers &&
+          replied == other.replied &&
+          newReplies == other.newReplies &&
+          replyMentions == other.replyMentions;
 }
 
 /// Whether someone is here.
@@ -3312,12 +3444,16 @@ class ReactionChip {
   /// The user is one of them.
   final bool mine;
 
+  /// Who used it, by user id, the first of them first.
+  final List<String> by;
+
   const ReactionChip({
     required this.name,
     required this.emoji,
     required this.custom,
     required this.count,
     required this.mine,
+    required this.by,
   });
 
   @override
@@ -3326,7 +3462,8 @@ class ReactionChip {
       emoji.hashCode ^
       custom.hashCode ^
       count.hashCode ^
-      mine.hashCode;
+      mine.hashCode ^
+      by.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -3337,7 +3474,30 @@ class ReactionChip {
           emoji == other.emoji &&
           custom == other.custom &&
           count == other.count &&
-          mine == other.mine;
+          mine == other.mine &&
+          by == other.by;
+}
+
+/// Someone who replied in a thread.
+class Replier {
+  /// User id.
+  final String userId;
+
+  /// Their name.
+  final String name;
+
+  const Replier({required this.userId, required this.name});
+
+  @override
+  int get hashCode => userId.hashCode ^ name.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is Replier &&
+          runtimeType == other.runtimeType &&
+          userId == other.userId &&
+          name == other.name;
 }
 
 /// What a reply that shows in the channel answers.

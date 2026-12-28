@@ -61,6 +61,16 @@ impl UserPrefs {
             keys: MentionKeys::from_props(username, first_name, props),
         }
     }
+
+    /// The same for the user's phones, which have levels of their own:
+    /// `push` and `push_threads`, with the same defaults.
+    pub fn for_phones(username: &str, first_name: &str, props: &HashMap<String, String>) -> Self {
+        Self {
+            desktop: Level::parse(props.get("push")).unwrap_or(Level::Mention),
+            desktop_threads: Level::parse(props.get("push_threads")).unwrap_or(Level::All),
+            ..Self::from_props(username, first_name, props)
+        }
+    }
 }
 
 /// One channel's overrides, from the user's channel member `notify_props`.
@@ -98,6 +108,15 @@ impl ChannelPrefs {
                 .get("desktop_notification_sound")
                 .filter(|value| !value.is_empty() && !value.eq_ignore_ascii_case("default"))
                 .map(|value| Sound::from_prop(Some(value))),
+        }
+    }
+
+    /// The same for the user's phones: `push` and `push_threads`.
+    pub fn for_phones(props: &HashMap<String, String>) -> Self {
+        Self {
+            desktop: Level::parse(props.get("push")),
+            desktop_threads: Level::parse(props.get("push_threads")),
+            ..Self::from_props(props)
         }
     }
 }

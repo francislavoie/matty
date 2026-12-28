@@ -18,7 +18,7 @@ use gpui_kit::{App, Global};
 use matty_api::models::Preference;
 use matty_model::choices::holds_word;
 pub use matty_model::choices::{
-    HIDDEN_PEOPLE as CATEGORY, MUTED_WORDS as WORDS_CATEGORY, WORDS_MAX,
+    HIDDEN_PEOPLE as CATEGORY, MUTED_WORDS as WORDS_CATEGORY, WORDS_MAX, hides,
     muted_words as words_from_preferences, parse_words, words_preference,
 };
 
@@ -45,13 +45,6 @@ impl HiddenUsers {
             ..Self::default()
         }
     }
-}
-
-/// Whether `preferences`, another server's, hide a post by `author_id`
-/// saying `text`.
-pub fn hides(preferences: &[Preference], author_id: &str, text: &str) -> bool {
-    names_in(preferences, CATEGORY).contains(author_id)
-        || holds_word(text, &words_from_preferences(preferences))
 }
 
 /// Takes the lists from the user's preferences.

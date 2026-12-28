@@ -1,17 +1,20 @@
 # Notifications on the iPhone
 
-An app that is not on screen hears of new messages only through Apple. For its
-own apps Mattermost runs a push service, which delivers to those apps and no
-other. Matty needs two things instead: a small plugin on your Mattermost
-server, and a key from Apple that lets the plugin send to the app.
+While Matty runs, it notifies about new messages by itself, on any server. iOS
+stops an app soon after it leaves the screen, and from then on it hears of new
+messages only through Apple. For its own apps Mattermost runs a push service,
+which delivers to those apps and no other. Matty needs two things instead: a
+small plugin on your Mattermost server, and a key from Apple that lets the
+plugin send to the app.
 
 This page is for whoever runs the server. [How it works](#how-it-works) is for
 those who work on Matty.
 
-**Where it stands.** The plugin is tried on Mattermost 9.0 and 12.0 with a
-stand-in for Apple. It has not sent through Apple itself yet, nor to a real
-iPhone. Matty's iPhone app is not in the App Store or on TestFlight yet, and
-there are no notifications on Android.
+**Where it stands.** What the app notifies by itself works without any of the
+steps below. The plugin is tried on Mattermost 9.0 and 12.0 with a stand-in for
+Apple. It has not sent through Apple itself yet, nor to a real iPhone. Matty's
+iPhone app is not in the App Store or on TestFlight yet, and there are no
+notifications on Android.
 
 ## Whose key you need
 
@@ -27,7 +30,8 @@ Karya Labs cannot hand that key out: whoever has it could send notifications to
 everybody's Matty, and it could not be taken back from one server alone. It
 would take a push service run by Karya Labs, as Mattermost has for its apps.
 There is none today. Until then, build the app yourself, or use it without
-notifications. Everything else in it works without the plugin.
+notifications while it is closed. Everything else in it works without the
+plugin.
 
 ## Setting it up
 
@@ -192,7 +196,8 @@ own notifications as before.
 - **Changing the key.** Create a new one, save it in step 5, check the status,
   and only then revoke the old one in the Apple account.
 - **Removing it.** Disable or remove the plugin in Plugin Management. Matty
-  goes on without notifications. Revoke the key if nothing else uses it.
+  goes on without notifications while it is closed. Revoke the key if nothing
+  else uses it.
 
 ## How it works
 
@@ -269,8 +274,13 @@ is where the plugin finds that stand-in.
 `apps/mobile/lib/notifications.dart` follows the accounts, and
 `ios/Runner/AppDelegate.swift` talks to iOS for it.
 
+- For a server without the plugin, the app makes the notifications itself while
+  it runs. `src/notices.rs` in `crates/matty-mobile` decides about each message
+  and reaction with the desktop app's rules (`crates/matty-notify`) and the
+  user's settings for phones.
 - The user is asked for permission the first time a server with the plugin is
-  open, not before.
+  open or there is something to notify about, not before. Notifications under
+  You says so when the phone does not let Matty notify, and opens its settings.
 - The conversation on screen makes no sound and shows no banner; the others do.
 - Tapping one opens the message in its channel or thread, on its server.
 - Signing out ends the session, and with it the notifications, and takes those

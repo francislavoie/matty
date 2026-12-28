@@ -1,12 +1,14 @@
 //! Message Markdown into the blocks and spans the app draws.
 
 use matty_markdown::{Block, ImageDimensions, Inline};
-use matty_model::emoji::entries;
 pub use matty_model::emoji::glyph as emoji;
+use matty_model::emoji::{entries, glyph};
 use matty_model::links::{self, Mismatch};
 use matty_notify::MentionKeys;
 
-use crate::api::rows::{Disguise, EmojiChoice, ImageTile, RichBlock, Span, WrittenPicture};
+use crate::api::rows::{
+    Disguise, EmojiChoice, EmojiTone, ImageTile, RichBlock, Span, WrittenPicture,
+};
 
 /// Every standard emoji, in the order Mattermost shows them.
 pub fn emoji_choices() -> impl Iterator<Item = EmojiChoice> {
@@ -19,6 +21,17 @@ pub fn emoji_choices() -> impl Iterator<Item = EmojiChoice> {
             entry.label,
             entry.tones.join(" ")
         ),
+        group: entry.category.to_owned(),
+        tones: entry
+            .tones
+            .iter()
+            .filter_map(|name| {
+                Some(EmojiTone {
+                    name: (*name).to_owned(),
+                    emoji: glyph(name)?.to_owned(),
+                })
+            })
+            .collect(),
     })
 }
 
