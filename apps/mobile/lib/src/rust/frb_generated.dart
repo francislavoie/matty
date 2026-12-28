@@ -87,7 +87,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1411629387;
+  int get rustContentHash => -1699121639;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -458,14 +458,14 @@ abstract class RustLibApi extends BaseApi {
     required TextFormat format,
   });
 
-  ForwardHome? crateApiActionsForwardHome({required String postId});
-
   bool crateApiActionsForwardMessage({
     required String account,
     required String postId,
     required String channelId,
     required String comment,
   });
+
+  ForwardPlace crateApiActionsForwardPlace({required String postId});
 
   GroupProblems crateApiGroupsGroupProblems({
     String? groupId,
@@ -3951,29 +3951,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
-  ForwardHome? crateApiActionsForwardHome({required String postId}) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_String(postId, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 95)!;
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_opt_box_autoadd_forward_home,
-          decodeErrorData: null,
-        ),
-        constMeta: kCrateApiActionsForwardHomeConstMeta,
-        argValues: [postId],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiActionsForwardHomeConstMeta =>
-      const TaskConstMeta(debugName: "forward_home", argNames: ["postId"]);
-
-  @override
   bool crateApiActionsForwardMessage({
     required String account,
     required String postId,
@@ -3988,7 +3965,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(postId, serializer);
           sse_encode_String(channelId, serializer);
           sse_encode_String(comment, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 96)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 95)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_bool,
@@ -4006,6 +3983,29 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         debugName: "forward_message",
         argNames: ["account", "postId", "channelId", "comment"],
       );
+
+  @override
+  ForwardPlace crateApiActionsForwardPlace({required String postId}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(postId, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 96)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_forward_place,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiActionsForwardPlaceConstMeta,
+        argValues: [postId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiActionsForwardPlaceConstMeta =>
+      const TaskConstMeta(debugName: "forward_place", argNames: ["postId"]);
 
   @override
   GroupProblems crateApiGroupsGroupProblems({
@@ -11055,6 +11055,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  ForwardPlace dco_decode_forward_place(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    switch (raw[0]) {
+      case 0:
+        return ForwardPlace_Anywhere();
+      case 1:
+        return ForwardPlace_Home(dco_decode_box_autoadd_forward_home(raw[1]));
+      case 2:
+        return ForwardPlace_Unknown();
+      default:
+        throw Exception("unreachable");
+    }
+  }
+
+  @protected
   FoundFile dco_decode_found_file(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -11906,12 +11921,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   FlagForm? dco_decode_opt_box_autoadd_flag_form(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_flag_form(raw);
-  }
-
-  @protected
-  ForwardHome? dco_decode_opt_box_autoadd_forward_home(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return raw == null ? null : dco_decode_box_autoadd_forward_home(raw);
   }
 
   @protected
@@ -14516,6 +14525,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  ForwardPlace sse_decode_forward_place(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var tag_ = sse_decode_i_32(deserializer);
+    switch (tag_) {
+      case 0:
+        return ForwardPlace_Anywhere();
+      case 1:
+        var var_field0 = sse_decode_box_autoadd_forward_home(deserializer);
+        return ForwardPlace_Home(var_field0);
+      case 2:
+        return ForwardPlace_Unknown();
+      default:
+        throw UnimplementedError('');
+    }
+  }
+
+  @protected
   FoundFile sse_decode_found_file(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_id = sse_decode_String(deserializer);
@@ -15861,19 +15888,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_flag_form(deserializer));
-    } else {
-      return null;
-    }
-  }
-
-  @protected
-  ForwardHome? sse_decode_opt_box_autoadd_forward_home(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    if (sse_decode_bool(deserializer)) {
-      return (sse_decode_box_autoadd_forward_home(deserializer));
     } else {
       return null;
     }
@@ -18588,6 +18602,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_forward_place(ForwardPlace self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    switch (self) {
+      case ForwardPlace_Anywhere():
+        sse_encode_i_32(0, serializer);
+      case ForwardPlace_Home(field0: final field0):
+        sse_encode_i_32(1, serializer);
+        sse_encode_box_autoadd_forward_home(field0, serializer);
+      case ForwardPlace_Unknown():
+        sse_encode_i_32(2, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_found_file(FoundFile self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.id, serializer);
@@ -19767,19 +19795,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_flag_form(self, serializer);
-    }
-  }
-
-  @protected
-  void sse_encode_opt_box_autoadd_forward_home(
-    ForwardHome? self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    sse_encode_bool(self != null, serializer);
-    if (self != null) {
-      sse_encode_box_autoadd_forward_home(self, serializer);
     }
   }
 

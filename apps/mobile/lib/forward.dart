@@ -11,20 +11,25 @@ import 'src/rust/api/rows.dart';
 
 /// Asks where a message goes and for a comment, and sends it there. One that
 /// is not public can only go back to where it is.
-Future<void> forwardMessage(BuildContext context, String postId) => Navigator.push(
-  context,
-  MaterialPageRoute<void>(
-    builder: (_) => switch (rust.forwardHome(postId: postId)) {
-      final home? => ForwardScreen(
-        postId,
-        name: home.channel.name,
-        about: home.reason,
-        channel: (_) async => home.channel,
-      ),
-      null => ForwardPlaceScreen(postId),
-    },
-  ),
-);
+Future<void> forwardMessage(BuildContext context, String postId) async {
+  final screen = switch (rust.forwardPlace(postId: postId)) {
+    ForwardPlace_Home(field0: final home) => ForwardScreen(
+      postId,
+      name: home.channel.name,
+      about: home.reason,
+      channel: (_) async => home.channel,
+    ),
+    ForwardPlace_Anywhere() => ForwardPlaceScreen(postId),
+    ForwardPlace_Unknown() => null,
+  };
+  if (screen == null) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Open the message in its channel to forward it.')));
+    return;
+  }
+  await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => screen));
+}
 
 /// Picks a channel or a person to forward a message to.
 class const ForwardPlaceScreen(final String postId, {super.key}) extends StatelessWidget {

@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1411629387;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1699121639;
 
 // Section: executor
 
@@ -3297,36 +3297,6 @@ fn wire__crate__api__writing__format_text_impl(
         },
     )
 }
-fn wire__crate__api__actions__forward_home_impl(
-    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
-    rust_vec_len_: i32,
-    data_len_: i32,
-) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "forward_home",
-            port: None,
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
-        },
-        move || {
-            let message = unsafe {
-                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
-                    ptr_,
-                    rust_vec_len_,
-                    data_len_,
-                )
-            };
-            let mut deserializer =
-                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_post_id = <String>::sse_decode(&mut deserializer);
-            deserializer.end();
-            transform_result_sse::<_, ()>((move || {
-                let output_ok = Ok::<_, ()>(crate::api::actions::forward_home(api_post_id))?;
-                std::result::Result::Ok(output_ok)
-            })())
-        },
-    )
-}
 fn wire__crate__api__actions__forward_message_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -3360,6 +3330,36 @@ fn wire__crate__api__actions__forward_message_impl(
                     api_channel_id,
                     api_comment,
                 ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__actions__forward_place_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "forward_place",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_post_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::actions::forward_place(api_post_id))?;
                 std::result::Result::Ok(output_ok)
             })())
         },
@@ -11204,6 +11204,28 @@ impl SseDecode for crate::api::rows::ForwardHome {
     }
 }
 
+impl SseDecode for crate::api::rows::ForwardPlace {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut tag_ = <i32>::sse_decode(deserializer);
+        match tag_ {
+            0 => {
+                return crate::api::rows::ForwardPlace::Anywhere;
+            }
+            1 => {
+                let mut var_field0 = <crate::api::rows::ForwardHome>::sse_decode(deserializer);
+                return crate::api::rows::ForwardPlace::Home(var_field0);
+            }
+            2 => {
+                return crate::api::rows::ForwardPlace::Unknown;
+            }
+            _ => {
+                unimplemented!("");
+            }
+        }
+    }
+}
+
 impl SseDecode for crate::api::rows::FoundFile {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -12665,17 +12687,6 @@ impl SseDecode for Option<crate::api::rows::FlagForm> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<crate::api::rows::FlagForm>::sse_decode(deserializer));
-        } else {
-            return None;
-        }
-    }
-}
-
-impl SseDecode for Option<crate::api::rows::ForwardHome> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        if (<bool>::sse_decode(deserializer)) {
-            return Some(<crate::api::rows::ForwardHome>::sse_decode(deserializer));
         } else {
             return None;
         }
@@ -14257,8 +14268,8 @@ fn pde_ffi_dispatcher_sync_impl(
         91 => wire__crate__api__choices__forget_link_impl(ptr, rust_vec_len, data_len),
         93 => wire__crate__api__integrations__form_changed_impl(ptr, rust_vec_len, data_len),
         94 => wire__crate__api__writing__format_text_impl(ptr, rust_vec_len, data_len),
-        95 => wire__crate__api__actions__forward_home_impl(ptr, rust_vec_len, data_len),
-        96 => wire__crate__api__actions__forward_message_impl(ptr, rust_vec_len, data_len),
+        95 => wire__crate__api__actions__forward_message_impl(ptr, rust_vec_len, data_len),
+        96 => wire__crate__api__actions__forward_place_impl(ptr, rust_vec_len, data_len),
         97 => wire__crate__api__groups__group_problems_impl(ptr, rust_vec_len, data_len),
         98 => wire__crate__api__teams__guest_channels_impl(ptr, rust_vec_len, data_len),
         99 => wire__crate__api__choices__hidden_people_impl(ptr, rust_vec_len, data_len),
@@ -16204,6 +16215,32 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::rows::ForwardHome>
     for crate::api::rows::ForwardHome
 {
     fn into_into_dart(self) -> crate::api::rows::ForwardHome {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::rows::ForwardPlace {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            crate::api::rows::ForwardPlace::Anywhere => [0.into_dart()].into_dart(),
+            crate::api::rows::ForwardPlace::Home(field0) => {
+                [1.into_dart(), field0.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::rows::ForwardPlace::Unknown => [2.into_dart()].into_dart(),
+            _ => {
+                unimplemented!("");
+            }
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::rows::ForwardPlace
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::rows::ForwardPlace>
+    for crate::api::rows::ForwardPlace
+{
+    fn into_into_dart(self) -> crate::api::rows::ForwardPlace {
         self
     }
 }
@@ -19359,6 +19396,27 @@ impl SseEncode for crate::api::rows::ForwardHome {
     }
 }
 
+impl SseEncode for crate::api::rows::ForwardPlace {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        match self {
+            crate::api::rows::ForwardPlace::Anywhere => {
+                <i32>::sse_encode(0, serializer);
+            }
+            crate::api::rows::ForwardPlace::Home(field0) => {
+                <i32>::sse_encode(1, serializer);
+                <crate::api::rows::ForwardHome>::sse_encode(field0, serializer);
+            }
+            crate::api::rows::ForwardPlace::Unknown => {
+                <i32>::sse_encode(2, serializer);
+            }
+            _ => {
+                unimplemented!("");
+            }
+        }
+    }
+}
+
 impl SseEncode for crate::api::rows::FoundFile {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -20569,16 +20627,6 @@ impl SseEncode for Option<crate::api::rows::FlagForm> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::rows::FlagForm>::sse_encode(value, serializer);
-        }
-    }
-}
-
-impl SseEncode for Option<crate::api::rows::ForwardHome> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <bool>::sse_encode(self.is_some(), serializer);
-        if let Some(value) = self {
-            <crate::api::rows::ForwardHome>::sse_encode(value, serializer);
         }
     }
 }

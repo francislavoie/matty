@@ -6511,6 +6511,304 @@ as bool,
 }
 
 /// @nodoc
+mixin _$ForwardPlace {
+
+
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is ForwardPlace);
+}
+
+
+@override
+int get hashCode => runtimeType.hashCode;
+
+@override
+String toString() {
+    return 'ForwardPlace()';
+}
+
+
+}
+
+/// @nodoc
+class $ForwardPlaceCopyWith<$Res>  {
+$ForwardPlaceCopyWith(ForwardPlace _, $Res Function(ForwardPlace) __);
+}
+
+
+/// Adds pattern-matching-related methods to [ForwardPlace].
+extension ForwardPlacePatterns on ForwardPlace {
+/// A variant of `map` that fallback to returning `orElse`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( ForwardPlace_Anywhere value)?  anywhere,TResult Function( ForwardPlace_Home value)?  home,TResult Function( ForwardPlace_Unknown value)?  unknown,required TResult orElse(),}){
+final _that = this;
+switch (_that) {
+case ForwardPlace_Anywhere() when anywhere != null:
+return anywhere(_that);case ForwardPlace_Home() when home != null:
+return home(_that);case ForwardPlace_Unknown() when unknown != null:
+return unknown(_that);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// Callbacks receives the raw object, upcasted.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case final Subclass2 value:
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( ForwardPlace_Anywhere value)  anywhere,required TResult Function( ForwardPlace_Home value)  home,required TResult Function( ForwardPlace_Unknown value)  unknown,}){
+final _that = this;
+switch (_that) {
+case ForwardPlace_Anywhere():
+return anywhere(_that);case ForwardPlace_Home():
+return home(_that);case ForwardPlace_Unknown():
+return unknown(_that);}
+}
+/// A variant of `map` that fallback to returning `null`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( ForwardPlace_Anywhere value)?  anywhere,TResult? Function( ForwardPlace_Home value)?  home,TResult? Function( ForwardPlace_Unknown value)?  unknown,}){
+final _that = this;
+switch (_that) {
+case ForwardPlace_Anywhere() when anywhere != null:
+return anywhere(_that);case ForwardPlace_Home() when home != null:
+return home(_that);case ForwardPlace_Unknown() when unknown != null:
+return unknown(_that);case _:
+  return null;
+
+}
+}
+/// A variant of `when` that fallback to an `orElse` callback.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  anywhere,TResult Function( ForwardHome field0)?  home,TResult Function()?  unknown,required TResult orElse(),}) {final _that = this;
+switch (_that) {
+case ForwardPlace_Anywhere() when anywhere != null:
+return anywhere();case ForwardPlace_Home() when home != null:
+return home(_that.field0);case ForwardPlace_Unknown() when unknown != null:
+return unknown();case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// As opposed to `map`, this offers destructuring.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case Subclass2(:final field2):
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  anywhere,required TResult Function( ForwardHome field0)  home,required TResult Function()  unknown,}) {final _that = this;
+switch (_that) {
+case ForwardPlace_Anywhere():
+return anywhere();case ForwardPlace_Home():
+return home(_that.field0);case ForwardPlace_Unknown():
+return unknown();}
+}
+/// A variant of `when` that fallback to returning `null`
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  anywhere,TResult? Function( ForwardHome field0)?  home,TResult? Function()?  unknown,}) {final _that = this;
+switch (_that) {
+case ForwardPlace_Anywhere() when anywhere != null:
+return anywhere();case ForwardPlace_Home() when home != null:
+return home(_that.field0);case ForwardPlace_Unknown() when unknown != null:
+return unknown();case _:
+  return null;
+
+}
+}
+
+}
+
+/// @nodoc
+
+
+class ForwardPlace_Anywhere extends ForwardPlace {
+  const ForwardPlace_Anywhere(): super._();
+  
+
+
+
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is ForwardPlace_Anywhere);
+}
+
+
+@override
+int get hashCode => runtimeType.hashCode;
+
+@override
+String toString() {
+    return 'ForwardPlace.anywhere()';
+}
+
+
+}
+
+
+
+
+/// @nodoc
+
+
+class ForwardPlace_Home extends ForwardPlace {
+  const ForwardPlace_Home(this.field0): super._();
+  
+
+ final  ForwardHome field0;
+
+/// Create a copy of ForwardPlace
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$ForwardPlace_HomeCopyWith<ForwardPlace_Home> get copyWith => _$ForwardPlace_HomeCopyWithImpl<ForwardPlace_Home>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is ForwardPlace_Home&&(identical(other.field0, field0) || other.field0 == field0));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,field0);
+}
+
+@override
+String toString() {
+    return 'ForwardPlace.home(field0: $field0)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $ForwardPlace_HomeCopyWith<$Res> implements $ForwardPlaceCopyWith<$Res> {
+  factory $ForwardPlace_HomeCopyWith(ForwardPlace_Home value, $Res Function(ForwardPlace_Home) _then) = _$ForwardPlace_HomeCopyWithImpl;
+@useResult
+$Res call({
+ ForwardHome field0
+});
+
+
+
+
+}
+/// @nodoc
+class _$ForwardPlace_HomeCopyWithImpl<$Res>
+    implements $ForwardPlace_HomeCopyWith<$Res> {
+  _$ForwardPlace_HomeCopyWithImpl(this._self, this._then);
+
+  final ForwardPlace_Home _self;
+  final $Res Function(ForwardPlace_Home) _then;
+
+/// Create a copy of ForwardPlace
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? field0 = null,}) {
+  return _then(ForwardPlace_Home(
+null == field0 ? _self.field0 : field0 // ignore: cast_nullable_to_non_nullable
+as ForwardHome,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class ForwardPlace_Unknown extends ForwardPlace {
+  const ForwardPlace_Unknown(): super._();
+  
+
+
+
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is ForwardPlace_Unknown);
+}
+
+
+@override
+int get hashCode => runtimeType.hashCode;
+
+@override
+String toString() {
+    return 'ForwardPlace.unknown()';
+}
+
+
+}
+
+
+
+
+/// @nodoc
 mixin _$LinkPlace {
 
 

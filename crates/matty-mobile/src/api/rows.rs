@@ -1871,6 +1871,21 @@ pub enum Preview {
     },
 }
 
+/// Where a message can be forwarded to.
+#[derive(Clone, Debug)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "one at a time, and gone once a screen has it"
+)]
+pub enum ForwardPlace {
+    /// To anyone: it is public.
+    Anywhere,
+    /// Only back to where it is.
+    Home(ForwardHome),
+    /// The phone does not know where it is, so nowhere.
+    Unknown,
+}
+
 /// The only place a message can be forwarded to, when it is not public: nobody
 /// else could open it.
 #[derive(Clone, Debug)]

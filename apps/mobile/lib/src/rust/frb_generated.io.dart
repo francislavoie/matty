@@ -409,6 +409,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ForwardHome dco_decode_forward_home(dynamic raw);
 
   @protected
+  ForwardPlace dco_decode_forward_place(dynamic raw);
+
+  @protected
   FoundFile dco_decode_found_file(dynamic raw);
 
   @protected
@@ -727,9 +730,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   FlagForm? dco_decode_opt_box_autoadd_flag_form(dynamic raw);
-
-  @protected
-  ForwardHome? dco_decode_opt_box_autoadd_forward_home(dynamic raw);
 
   @protected
   Hidden? dco_decode_opt_box_autoadd_hidden(dynamic raw);
@@ -1354,6 +1354,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ForwardHome sse_decode_forward_home(SseDeserializer deserializer);
 
   @protected
+  ForwardPlace sse_decode_forward_place(SseDeserializer deserializer);
+
+  @protected
   FoundFile sse_decode_found_file(SseDeserializer deserializer);
 
   @protected
@@ -1712,11 +1715,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   FlagForm? sse_decode_opt_box_autoadd_flag_form(SseDeserializer deserializer);
-
-  @protected
-  ForwardHome? sse_decode_opt_box_autoadd_forward_home(
-    SseDeserializer deserializer,
-  );
 
   @protected
   Hidden? sse_decode_opt_box_autoadd_hidden(SseDeserializer deserializer);
@@ -2458,6 +2456,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_forward_home(ForwardHome self, SseSerializer serializer);
 
   @protected
+  void sse_encode_forward_place(ForwardPlace self, SseSerializer serializer);
+
+  @protected
   void sse_encode_found_file(FoundFile self, SseSerializer serializer);
 
   @protected
@@ -2931,12 +2932,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_flag_form(
     FlagForm? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_forward_home(
-    ForwardHome? self,
     SseSerializer serializer,
   );
 

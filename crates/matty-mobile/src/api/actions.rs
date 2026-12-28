@@ -12,7 +12,7 @@ use matty_sync::{BookmarkCommand, Command, ImageSize, Listing, Request};
 
 use super::rows::{
     AdminNote, BannerSettings, BookmarkProblem, ChannelRow, CoreEvent, EmojiChoice, FlagForm,
-    ForwardHome, LinkStep, Moves, NotifyChange, PersonRow, SendPriority,
+    ForwardPlace, LinkStep, Moves, NotifyChange, PersonRow, SendPriority,
 };
 use crate::frb_generated::StreamSink;
 use crate::session::{self, session};
@@ -593,11 +593,10 @@ pub fn flag_message(account: String, post_id: String, reason: String, comment: S
     })
 }
 
-/// Where a message has to stay when it is forwarded, or null when it can go
-/// anywhere.
+/// Where a message can be forwarded to.
 #[frb(sync)]
-pub fn forward_home(post_id: String) -> Option<ForwardHome> {
-    session().forward_home(&post_id)
+pub fn forward_place(post_id: String) -> ForwardPlace {
+    session().forward_place(&post_id)
 }
 
 /// Sends a message to a channel as a quote, under a comment, which can be

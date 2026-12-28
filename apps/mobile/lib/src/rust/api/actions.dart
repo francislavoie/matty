@@ -526,10 +526,9 @@ bool flagMessage({
   comment: comment,
 );
 
-/// Where a message has to stay when it is forwarded, or null when it can go
-/// anywhere.
-ForwardHome? forwardHome({required String postId}) =>
-    RustLib.instance.api.crateApiActionsForwardHome(postId: postId);
+/// Where a message can be forwarded to.
+ForwardPlace forwardPlace({required String postId}) =>
+    RustLib.instance.api.crateApiActionsForwardPlace(postId: postId);
 
 /// Sends a message to a channel as a quote, under a comment, which can be
 /// empty. False when the open account is not the one with the key `account`.

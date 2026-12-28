@@ -29,7 +29,7 @@ use matty_api::models::{
 };
 use matty_api::ws::ConnectionState;
 use matty_api::{Client, ProfilePatch};
-use matty_markdown::ImageDimensions;
+use matty_markdown::{ImageDimensions, escape_inline};
 use matty_model::acknowledgements::{UNDO_WINDOW_MS, acknowledged, not_acknowledged};
 use matty_model::authors::{
     AUTO_REPLY, AiGenerated, ai_generated, from_webhook, webhook_icon, webhook_name,
@@ -68,8 +68,8 @@ use crate::api::rows::{
     AccessToken, Acknowledgements, ActivityKind, ActivityRow, AdminNote, AuthorizedApp,
     BannerSettings, Bookmark, Bookmarks, Burn, Card, CardField, ChannelAbout, ChannelKind,
     ChannelNotify, ChannelRow, ClearAfter, CoreEvent, Device, Display, DisplayChange, DraftFile,
-    DraftRow, EmojiChoice, FileKind, FileRow, FlagForm, ForwardHome, FoundFile, GifChoice,
-    ImageTile, LinkPlace, LinkStep, Me, Meeting, Mfa, Moves, MyNotify, MyNotifyChange,
+    DraftRow, EmojiChoice, FileKind, FileRow, FlagForm, ForwardHome, ForwardPlace, FoundFile,
+    GifChoice, ImageTile, LinkPlace, LinkStep, Me, Meeting, Mfa, Moves, MyNotify, MyNotifyChange,
     NotifyChange, NotifyLevel, NotifyWhen, OpenChannel, OwnEmoji, PasswordProblem, PasswordRules,
     PersonRow, PostRow, Presence, Preview, Priority, Profile, ProfileLocks, ReactionChip, Replier,
     ReplyTo, RichBlock, ScheduledRow, SendPriority, StatusLine, TeamTab, Transfer, Version,
@@ -1227,24 +1227,25 @@ impl Session {
 
     /// Only a message in a public channel can go elsewhere, as in the official
     /// client.
-    pub fn forward_home(&self, post_id: &str) -> Option<ForwardHome> {
+    pub fn forward_place(&self, post_id: &str) -> ForwardPlace {
         let mut state = lock(&self.state);
-        let here = state.shown_post(post_id)?.channel_id.clone();
-        let channel = state.channel(&here)?.clone();
-        let reason = match channel.kind.as_str() {
-            "O" => return None,
-            "P" => format!(
+        let here = state
+            .known_post(post_id)
+            .map(|post| post.channel_id.clone());
+        let Some(channel) = here.and_then(|id| state.readable(&id)) else {
+            return ForwardPlace::Unknown;
+        };
+        let reason = match channel.kind {
+            ChannelKind::Public => return ForwardPlace::Anywhere,
+            ChannelKind::Private => format!(
                 "This message is from a private channel, so it can only be shared in {}.",
-                channel.display_name
+                channel.name
             ),
             _ => "This message is from a private conversation, so it can only be shared with the \
                   people in it."
                 .to_owned(),
         };
-        Some(ForwardHome {
-            channel: state.channel_row(&channel),
-            reason,
-        })
+        ForwardPlace::Home(ForwardHome { channel, reason })
     }
 
     pub fn follow_link(&self, url: String) -> LinkStep {
@@ -4079,8 +4080,15 @@ impl State {
             .find(|post| post.id == post_id)
     }
 
+    /// The same, or one that a search or a list of messages found.
+    fn known_post(&self, post_id: &str) -> Option<&Post> {
+        let pinned = self.pinned_posts.iter().flat_map(|(_, posts)| posts.iter());
+        self.shown_post(post_id)
+            .or_else(|| (self.found.posts.iter().chain(pinned)).find(|post| post.id == post_id))
+    }
+
     fn link_to(&self, post_id: &str) -> String {
-        let post = self.shown_post(post_id);
+        let post = self.known_post(post_id);
         let team = post.map_or_else(|| self.team.clone(), |post| self.team_of(&post.channel_id));
         let team = self.team_names.get(&team);
         permalink(
@@ -4499,16 +4507,25 @@ impl State {
             line_placed |= first_unread;
             let auto_reply = post.kind == AUTO_REPLY;
             let system = !private && !auto_reply && post.kind.starts_with("system_");
-            let (entry, said) = if system {
-                let name = |user: &User| self.names.of(user);
-                let people = People {
-                    me: &self.me.id,
-                    users: &self.users,
-                    name: &name,
-                };
-                (Activity::of(post, &people), system_text(post, &people))
-            } else {
-                (None, None)
+            let name = |user: &User| self.names.of(user);
+            let plain = People {
+                me: &self.me.id,
+                users: &self.users,
+                name: &name,
+            };
+            let entry = Activity::of(post, &plain).filter(|_| system);
+            let said = system.then(|| system_text(post, &plain)).flatten();
+            // A name can have Markdown in it, which is no link or format here.
+            let drawn = match (&entry, &said) {
+                (Some(_), Some(said)) => Some(escape_inline(said)),
+                (None, Some(_)) => system_text(
+                    post,
+                    &People {
+                        name: &|user| escape_inline(&name(user)),
+                        ..plain
+                    },
+                ),
+                _ => None,
             };
             if entry.is_none() || first_unread {
                 activity.clear();
@@ -4523,7 +4540,7 @@ impl State {
                 activity.push(entry);
                 if let Some(above) = above {
                     above.source = activity_text(&activity);
-                    above.blocks = self.blocks(&above.id, &above.source);
+                    above.blocks = self.blocks(&above.id, &escape_inline(&above.source));
                     continue;
                 }
             }
@@ -4638,9 +4655,9 @@ impl State {
                 saved: self.saved.contains(&post.id),
                 pinned: post.is_pinned,
                 following: post.is_following.unwrap_or_default(),
-                blocks: match &said {
+                blocks: match &drawn {
                     _ if concealed => Vec::new(),
-                    Some(said) => self.blocks(&post.id, said),
+                    Some(drawn) => self.blocks(&post.id, drawn),
                     None => self.blocks_in(post, &post.message),
                 },
                 source: match said {
