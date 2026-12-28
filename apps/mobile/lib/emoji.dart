@@ -20,6 +20,9 @@ enum const _Group(final String id, final String label, final IconData icon) {
   flags('flags', 'Flags', LucideIcons.flag),
 }
 
+/// What is offered before the user has picked any emoji.
+const usualEmoji = ['+1', 'white_check_mark', 'eyes', 'tada', 'heart'];
+
 /// Asks for an emoji, which comes in the user's skin tone.
 Future<EmojiChoice?> pickEmoji(BuildContext context) async {
   final core = Core.read(context);
@@ -48,8 +51,8 @@ class _EmojiPickerState extends State<EmojiPicker> {
   late _Group _shown = _groups.keys.first;
   String _filter = '';
 
-  /// Two rows of them on most phones. One that was deleted since is left out.
-  late final _used = Core.read(context).usedEmoji
+  /// Two rows of them on most phones, with the [usualEmoji] at first. One that was deleted since is left out.
+  late final _used = {...Core.read(context).usedEmoji, ...usualEmoji}
       .map((name) => _all.where((choice) => choice.name == name).firstOrNull)
       .nonNulls
       .take(14)

@@ -10,14 +10,11 @@ import 'parts.dart';
 import 'src/rust/api/actions.dart' as rust;
 import 'src/rust/api/rows.dart';
 
-/// What a message's menu offers before the user has picked any emoji.
-const _usual = ['+1', 'white_check_mark', 'eyes', 'tada', 'heart'];
-
 /// The emoji one tap away in a message's menu: those the user picks most, then
 /// the usual ones.
 List<EmojiChoice> quickEmoji(MattyCore core) {
   final all = {for (final choice in rust.emojiChoices()) choice.name: choice};
-  return {...core.usedEmoji, ..._usual}.map((name) => all[name]).nonNulls.take(5).toList();
+  return {...core.usedEmoji, ...usualEmoji}.map((name) => all[name]).nonNulls.take(5).toList();
 }
 
 void _react(PostRow post, String name) {

@@ -68,7 +68,19 @@ class const Message(
     final sent = !post.sending && post.failed == null && !post.private;
     void menu() =>
         showMessageMenu(context, post, onReply: onReply, onEdit: onEdit, onDelete: onDelete);
-    final message = InkWell(
+    // The same room at the end of every line, so nothing moves when the first
+    // reaction comes. The button is then among the reactions.
+    final reactable = post.canReact && !post.system;
+    final iconSize = MediaQuery.textScalerOf(context).scale(18);
+    final offersReaction =
+        reactable &&
+        post.canReactAnew &&
+        post.reactions.isEmpty &&
+        post.failed == null &&
+        post.hidden == null &&
+        post.burn is! Burn_Concealed;
+    void react() => pickReaction(lasting(context), post);
+    final body = InkWell(
       // As in Mattermost's own app.
       onTap: sent && !post.system && post.hidden == null ? onOpenThread : null,
       onLongPress: () {
@@ -78,7 +90,7 @@ class const Message(
       child: Opacity(
         opacity: post.sending ? .5 : 1,
         child: Padding(
-          padding: .fromLTRB(16, showsAuthor ? 14 : 2, 16, 2),
+          padding: .fromLTRB(16, showsAuthor ? 14 : 2, reactable ? 26 + iconSize : 16, 2),
           child: Row(
             crossAxisAlignment: .start,
             spacing: 10,
@@ -269,6 +281,38 @@ class const Message(
         ),
       ),
     );
+    final message = Stack(
+      children: [
+        body,
+        if (offersReaction)
+          Positioned(
+            top: 0,
+            right: 0,
+            bottom: 0,
+            // A screen reader has it as an action of the message.
+            child: ExcludeSemantics(
+              child: Align(
+                alignment: .topRight,
+                child: GestureDetector(
+                  behavior: .opaque,
+                  onTap: sent ? react : null,
+                  child: Container(
+                    height: 30 + iconSize,
+                    width: 26 + iconSize,
+                    padding: .only(left: 10, top: showsAuthor ? 16 : 4, right: 16),
+                    alignment: .topCenter,
+                    child: Icon(
+                      LucideIcons.smilePlus,
+                      size: iconSize,
+                      color: colors.onSurfaceVariant.withValues(alpha: post.sending ? .3 : .7),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
     // The eye has the name above for a message that follows another, and a
     // finger can hold it.
     return Semantics(
@@ -278,7 +322,10 @@ class const Message(
         false when post.author.isEmpty => time,
         false => '${post.author}, $time',
       },
-      customSemanticsActions: {const CustomSemanticsAction(label: 'Message actions'): menu},
+      customSemanticsActions: {
+        const CustomSemanticsAction(label: 'Message actions'): menu,
+        if (sent && offersReaction) const CustomSemanticsAction(label: 'Add reaction'): react,
+      },
       child: message,
     );
   }
