@@ -921,8 +921,11 @@ class _ConversationState extends State<Conversation> with ForAccount {
                                     ? core.notLoaded.contains(
                                             _isThread ? widget.rootId : channel.id,
                                           )
-                                          ? const EmptyNote(
-                                              'This could not be loaded. Go back and try again.',
+                                          ? EmptyNote(
+                                              // It asks again by itself then.
+                                              core.online
+                                                  ? 'This could not be loaded. Go back and try again.'
+                                                  : 'Messages show here once you reconnect.',
                                             )
                                           : const Center(
                                               child: CircularProgressIndicator.adaptive(),

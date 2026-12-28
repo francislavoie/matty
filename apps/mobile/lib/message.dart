@@ -619,7 +619,8 @@ class const Blocks(final List<RichBlock> blocks, {super.key}) extends StatelessW
             switch (marker) {
               '☑' => const _Box(LucideIcons.squareCheck, 'Done'),
               '☐' => const _Box(LucideIcons.square, 'Not done'),
-              _ => Text(marker),
+              // Or the lines would not begin below each other.
+              _ => Text(marker, style: const TextStyle(fontFeatures: [.tabularFigures()])),
             },
             Expanded(child: SpanText(spans)),
           ],
