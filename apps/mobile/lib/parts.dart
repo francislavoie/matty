@@ -609,8 +609,12 @@ class const ActionBoxes(
                             label,
                             maxLines: 1,
                             overflow: .ellipsis,
-                            style: TextTheme.of(context).labelMedium!
-                                .copyWith(color: on ? colors.onPrimaryContainer : colors.onSurface),
+                            // Four fit side by side, so these grow only a little.
+                            textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.2),
+                            style: TextTheme.of(context).labelMedium!.copyWith(
+                              letterSpacing: 0,
+                              color: on ? colors.onPrimaryContainer : colors.onSurface,
+                            ),
                           ),
                         ],
                       ),
@@ -689,13 +693,14 @@ Future<void> showActions(
   List<(IconData, String, VoidCallback)> actions, {
   String about = '',
   (String, VoidCallback)? last,
+  IconData lastIcon = LucideIcons.trash2,
 }) => showSheet(
   context,
   (context, close) => [
     SheetTitle(title, about: about),
     for (final (icon, label, act) in actions) SheetAction(icon, label, onTap: () => close(act)),
     if (last case (final label, final act)?)
-      SheetAction(LucideIcons.trash2, label, danger: true, onTap: () => close(act)),
+      SheetAction(lastIcon, label, danger: true, onTap: () => close(act)),
   ],
 );
 

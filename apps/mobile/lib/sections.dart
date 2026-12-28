@@ -56,39 +56,45 @@ Future<void> showChannelMenu(BuildContext context, ChannelRow row) {
   context = lasting(context);
   final place = rust.channelPlace(channelId: row.id);
   void move(bool up) => rust.moveChannel(sectionId: place.sectionId, channelId: row.id, up: up);
-  return showActions(context, row.name, [
-    if (row.unread || row.mentions > 0)
-      (LucideIcons.checkCheck, 'Mark as read', () => rust.markRead(channelIds: [row.id])),
-    (
-      row.favorite ? LucideIcons.starOff : LucideIcons.star,
-      row.favorite ? 'Remove from Favorites' : 'Add to Favorites',
-      () => rust.favoriteChannel(channelId: row.id, favorite: !row.favorite),
-    ),
-    (
-      row.muted ? LucideIcons.bell : LucideIcons.bellOff,
-      row.muted ? 'Unmute' : 'Mute',
-      () => row.muted ? rust.muteChannel(channelId: row.id, mute: false) : chooseMute(context, row),
-    ),
-    (
-      LucideIcons.info,
-      'Details',
-      () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ChannelDetails(row))),
-    ),
-    if (row.kind case .public || .private)
-      (LucideIcons.link, 'Copy link', () => copyChannelLink(context, row)),
-    (LucideIcons.folderInput, 'Move to section', () => _moveTo(context, row, place)),
-    if (place.canMoveUp) (LucideIcons.arrowUp, 'Move up', () => move(true)),
-    if (place.canMoveDown) (LucideIcons.arrowDown, 'Move down', () => move(false)),
-    (LucideIcons.pencil, 'Rename for me', () => openOwnName(context, row)),
-    (LucideIcons.tag, 'Color tag', () => _tag(context, row)),
-    if (row.hidden && row.kind != .direct && row.kind != .group)
-      (LucideIcons.eye, 'Show on Home', () => choices.hideChannel(channelId: row.id))
-    else if (row.kind case .public || .private)
-      (LucideIcons.eyeOff, 'Hide from Home', () => _hide(context, row)),
-    if (row.kind case .direct || .group)
-      (LucideIcons.x, 'Close conversation', () => rust.closeConversation(channelId: row.id)),
-    if (row.canLeave) (LucideIcons.logOut, 'Leave channel', () => leaveChannel(context, row)),
-  ]);
+  return showActions(
+    context,
+    row.name,
+    [
+      if (row.unread || row.mentions > 0)
+        (LucideIcons.checkCheck, 'Mark as read', () => rust.markRead(channelIds: [row.id])),
+      (
+        row.favorite ? LucideIcons.starOff : LucideIcons.star,
+        row.favorite ? 'Remove from Favorites' : 'Add to Favorites',
+        () => rust.favoriteChannel(channelId: row.id, favorite: !row.favorite),
+      ),
+      (
+        row.muted ? LucideIcons.bell : LucideIcons.bellOff,
+        row.muted ? 'Unmute' : 'Mute',
+        () =>
+            row.muted ? rust.muteChannel(channelId: row.id, mute: false) : chooseMute(context, row),
+      ),
+      (
+        LucideIcons.info,
+        'Details',
+        () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ChannelDetails(row))),
+      ),
+      if (row.kind case .public || .private)
+        (LucideIcons.link, 'Copy link', () => copyChannelLink(context, row)),
+      (LucideIcons.folderInput, 'Move to section', () => _moveTo(context, row, place)),
+      if (place.canMoveUp) (LucideIcons.arrowUp, 'Move up', () => move(true)),
+      if (place.canMoveDown) (LucideIcons.arrowDown, 'Move down', () => move(false)),
+      (LucideIcons.pencil, 'Rename for me', () => openOwnName(context, row)),
+      (LucideIcons.tag, 'Color tag', () => _tag(context, row)),
+      if (row.hidden && row.kind != .direct && row.kind != .group)
+        (LucideIcons.eye, 'Show on Home', () => choices.hideChannel(channelId: row.id))
+      else if (row.kind case .public || .private)
+        (LucideIcons.eyeOff, 'Hide from Home', () => _hide(context, row)),
+      if (row.kind case .direct || .group)
+        (LucideIcons.x, 'Close conversation', () => rust.closeConversation(channelId: row.id)),
+    ],
+    last: row.canLeave ? ('Leave channel', () => leaveChannel(context, row)) : null,
+    lastIcon: LucideIcons.logOut,
+  );
 }
 
 /// Asks for the color of a channel's dot, which only the user sees.

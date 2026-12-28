@@ -1220,7 +1220,7 @@ impl Request {
                         .await?;
                 }
                 let member = client.my_channel_member(&channel.id).await?;
-                Some(Loaded::ready(channel, member))
+                Some(Loaded::ready(channel, member, user_ids))
             }
             Self::BrowseTeams => {
                 let teams = pages(BROWSE_PAGES, |page| client.teams(page, PAGE)).await?;
@@ -1245,7 +1245,7 @@ impl Request {
             Self::JoinChannel { channel_id } => {
                 let member = client.add_channel_member(&channel_id, user_id).await?;
                 let channel = client.channel(&channel_id).await?;
-                Some(Loaded::ready(channel, member))
+                Some(Loaded::ready(channel, member, Vec::new()))
             }
             Self::LeaveChannel { channel_id } => {
                 client.remove_channel_member(&channel_id, user_id).await?;
@@ -1285,7 +1285,7 @@ impl Request {
                     .await?;
                 let member = client.my_channel_member(&channel_id).await?;
                 // Ready opens it, in its new team.
-                Some(Loaded::ready(channel, member))
+                Some(Loaded::ready(channel, member, Vec::new()))
             }
             Self::ChannelFiles {
                 team_id,
@@ -1981,7 +1981,7 @@ impl Request {
                 };
                 let channel = client.create_channel(&new).await?;
                 let member = client.my_channel_member(&channel.id).await?;
-                Some(Loaded::ready(channel, member))
+                Some(Loaded::ready(channel, member, Vec::new()))
             }
         })
     }

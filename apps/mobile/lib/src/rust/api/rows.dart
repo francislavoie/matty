@@ -1602,6 +1602,9 @@ sealed class CoreEvent with _$CoreEvent {
   const factory CoreEvent.opened({
     /// The conversation.
     required ChannelRow channel,
+
+    /// The people it was asked for by, when it is not a channel.
+    required List<String> people,
   }) = CoreEvent_Opened;
 
   /// Someone is typing. It holds for five seconds, unless it comes again.

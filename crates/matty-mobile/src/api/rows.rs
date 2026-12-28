@@ -412,6 +412,8 @@ pub enum CoreEvent {
     Opened {
         /// The conversation.
         channel: ChannelRow,
+        /// The people it was asked for by, when it is not a channel.
+        people: Vec<String>,
     },
     /// Someone is typing. It holds for five seconds, unless it comes again.
     Typing {

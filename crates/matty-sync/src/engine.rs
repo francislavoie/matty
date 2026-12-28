@@ -4336,7 +4336,11 @@ impl Engine {
                 dirty.connection(Connection::MfaRequired);
                 dirty.direct.push(ChangeSet::Users(Arc::from(vec![me])));
             }
-            Loaded::Ready { channel, member } => {
+            Loaded::Ready {
+                channel,
+                member,
+                people,
+            } => {
                 let channel_id = channel.id.clone();
                 if let Some(me) = &self.me
                     && show_conversation(self.store.conn(), &channel, me, true)?.is_some()
@@ -4350,7 +4354,9 @@ impl Engine {
                     },
                     dirty,
                 )?;
-                dirty.direct.push(ChangeSet::ChannelReady { channel_id });
+                dirty
+                    .direct
+                    .push(ChangeSet::ChannelReady { channel_id, people });
             }
             Loaded::Left { channel_id } => {
                 let tx = self.store.write()?;

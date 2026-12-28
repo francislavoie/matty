@@ -10606,6 +10606,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 48:
         return CoreEvent_Opened(
           channel: dco_decode_box_autoadd_channel_row(raw[1]),
+          people: dco_decode_list_String(raw[2]),
         );
       case 49:
         return CoreEvent_Typing(
@@ -14075,7 +14076,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         return CoreEvent_Invited(sent: var_sent, refused: var_refused);
       case 48:
         var var_channel = sse_decode_box_autoadd_channel_row(deserializer);
-        return CoreEvent_Opened(channel: var_channel);
+        var var_people = sse_decode_list_String(deserializer);
+        return CoreEvent_Opened(channel: var_channel, people: var_people);
       case 49:
         var var_channelId = sse_decode_String(deserializer);
         var var_rootId = sse_decode_String(deserializer);
@@ -18217,9 +18219,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_i_32(47, serializer);
         sse_encode_u_32(sent, serializer);
         sse_encode_list_String(refused, serializer);
-      case CoreEvent_Opened(channel: final channel):
+      case CoreEvent_Opened(channel: final channel, people: final people):
         sse_encode_i_32(48, serializer);
         sse_encode_box_autoadd_channel_row(channel, serializer);
+        sse_encode_list_String(people, serializer);
       case CoreEvent_Typing(
         channelId: final channelId,
         rootId: final rootId,

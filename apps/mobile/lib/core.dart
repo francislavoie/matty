@@ -363,6 +363,9 @@ class MattyCore extends ChangeNotifier {
 
   /// Conversations ready to open, and what to say about what went wrong.
   final opened = StreamController<ChannelRow>.broadcast();
+
+  /// The same, with who each was asked for by.
+  final grouped = StreamController<CoreEvent_Opened>.broadcast();
   final failures = StreamController<String>.broadcast();
 
   /// Messages of the open channels, by channel id.
@@ -1045,6 +1048,7 @@ class MattyCore extends ChangeNotifier {
         _takeTyping(event);
       case CoreEvent_Opened():
         opened.add(event.channel);
+        grouped.add(event);
       case CoreEvent_NotDeactivated():
         _deactivating = null;
       case CoreEvent_Failed():
@@ -1572,6 +1576,7 @@ class MattyCore extends ChangeNotifier {
     _stopTimers();
     leaving.close();
     opened.close();
+    grouped.close();
     teamJoined.close();
     invited.close();
     failures.close();

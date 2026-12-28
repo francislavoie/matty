@@ -1558,8 +1558,9 @@ struct State {
     drawn_room: usize,
     /// The channel of the demo whose members were asked for.
     demo_members: Option<String>,
-    /// Channels to open once the sidebar has them.
-    ready: Vec<String>,
+    /// Channels to open once the sidebar has them, and who they were asked for
+    /// by.
+    ready: Vec<(String, Vec<String>)>,
     /// The picture just chosen in the demo, until the app has it. Empty for
     /// none.
     demo_picture: Option<Vec<u8>>,
@@ -2441,7 +2442,9 @@ impl State {
                     self.other_channels.insert(team_id, Some(open.collect()));
                     events.extend(self.found_channels());
                 }
-                ChangeSet::ChannelReady { channel_id } => self.ready.push(channel_id),
+                ChangeSet::ChannelReady { channel_id, people } => {
+                    self.ready.push((channel_id, people));
+                }
                 ChangeSet::SearchFailed { id, error } => {
                     found |= self.found.fail(id, failure(&error, self.demo))
                 }
@@ -3123,12 +3126,12 @@ impl State {
             events.push(CoreEvent::Avatar { user_id, bytes });
         }
         // The sidebar that has the channel can come after it is ready.
-        for channel_id in std::mem::take(&mut self.ready) {
+        for (channel_id, people) in std::mem::take(&mut self.ready) {
             if let Some(channel) = self.channel(&channel_id).cloned() {
                 let channel = self.channel_row(&channel);
-                events.push(CoreEvent::Opened { channel });
+                events.push(CoreEvent::Opened { channel, people });
             } else {
-                self.ready.push(channel_id);
+                self.ready.push((channel_id, people));
             }
         }
         let any_found = !self.found.posts.is_empty() || !self.found.files.is_empty();

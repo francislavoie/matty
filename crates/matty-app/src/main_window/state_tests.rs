@@ -193,6 +193,7 @@ fn a_channel_like_another_never_changes_one_that_was_there(cx: &mut TestAppConte
     // Joined or opened later, it stays as it is.
     let ready = |id: &str| ChangeSet::ChannelReady {
         channel_id: id.into(),
+        people: Vec::new(),
     };
     comes(&view, ready("general"), cx);
     assert!(dressed(&view, cx).is_empty());

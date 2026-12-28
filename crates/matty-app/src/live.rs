@@ -4436,7 +4436,7 @@ impl Live {
                     update.thread = self.thread_model();
                 }
             }
-            ChangeSet::ChannelReady { channel_id } => {
+            ChangeSet::ChannelReady { channel_id, .. } => {
                 self.view.ready = Some(channel_id.clone());
                 update.ready = self.take_ready();
             }
@@ -9574,6 +9574,7 @@ pub(crate) mod tests {
         // Ready comes ahead of the sidebar that shows the channel.
         let update = live.apply(&ChangeSet::ChannelReady {
             channel_id: "design".into(),
+            people: Vec::new(),
         });
         assert_eq!(update.ready, None);
         let update = live.apply(&sidebar(vec![

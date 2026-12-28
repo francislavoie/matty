@@ -64,6 +64,8 @@ pub(crate) enum Loaded {
     Ready {
         channel: Box<Channel>,
         member: Box<ChannelMember>,
+        /// Who it was asked for by, for a direct or group message.
+        people: Vec<String>,
     },
     /// The user left a channel.
     Left { channel_id: String },
@@ -344,10 +346,11 @@ impl Loaded {
         }
     }
 
-    pub(crate) fn ready(channel: Channel, member: ChannelMember) -> Self {
+    pub(crate) fn ready(channel: Channel, member: ChannelMember, people: Vec<String>) -> Self {
         Self::Ready {
             channel: Box::new(channel),
             member: Box::new(member),
+            people,
         }
     }
 }

@@ -10593,8 +10593,10 @@ impl SseDecode for crate::api::rows::CoreEvent {
             }
             48 => {
                 let mut var_channel = <crate::api::rows::ChannelRow>::sse_decode(deserializer);
+                let mut var_people = <Vec<String>>::sse_decode(deserializer);
                 return crate::api::rows::CoreEvent::Opened {
                     channel: var_channel,
+                    people: var_people,
                 };
             }
             49 => {
@@ -15503,9 +15505,12 @@ impl flutter_rust_bridge::IntoDart for crate::api::rows::CoreEvent {
                 refused.into_into_dart().into_dart(),
             ]
             .into_dart(),
-            crate::api::rows::CoreEvent::Opened { channel } => {
-                [48.into_dart(), channel.into_into_dart().into_dart()].into_dart()
-            }
+            crate::api::rows::CoreEvent::Opened { channel, people } => [
+                48.into_dart(),
+                channel.into_into_dart().into_dart(),
+                people.into_into_dart().into_dart(),
+            ]
+            .into_dart(),
             crate::api::rows::CoreEvent::Typing {
                 channel_id,
                 root_id,
@@ -18893,9 +18898,10 @@ impl SseEncode for crate::api::rows::CoreEvent {
                 <u32>::sse_encode(sent, serializer);
                 <Vec<String>>::sse_encode(refused, serializer);
             }
-            crate::api::rows::CoreEvent::Opened { channel } => {
+            crate::api::rows::CoreEvent::Opened { channel, people } => {
                 <i32>::sse_encode(48, serializer);
                 <crate::api::rows::ChannelRow>::sse_encode(channel, serializer);
+                <Vec<String>>::sse_encode(people, serializer);
             }
             crate::api::rows::CoreEvent::Typing {
                 channel_id,

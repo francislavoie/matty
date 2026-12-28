@@ -63,7 +63,7 @@ async fn browse_people_and_create_answer_with_their_change_sets() {
         purpose: String::new(),
         private: false,
     });
-    let channel_id = wait_for!(changes, ChangeSet::ChannelReady { channel_id } => channel_id);
+    let channel_id = wait_for!(changes, ChangeSet::ChannelReady { channel_id, .. } => channel_id);
     assert_eq!(channel_id, "c9");
 }
 

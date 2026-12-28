@@ -680,6 +680,9 @@ pub enum ChangeSet {
     ChannelReady {
         /// The channel.
         channel_id: String,
+        /// The `user_ids` of the [`Request::OpenDirect`](crate::Request::OpenDirect)
+        /// this answers, else empty.
+        people: Vec<String>,
     },
     /// Someone started typing.
     Typing {

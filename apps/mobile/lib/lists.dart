@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -1069,6 +1070,7 @@ class _NewMessageScreenState extends State<NewMessageScreen> with Waits {
   static const _most = 7;
 
   void _choose(String id) {
+    if (_opening) return;
     if (!_chosen.contains(id) && _chosen.length == _most) {
       ScaffoldMessenger.of(context)
         ..removeCurrentSnackBar()
@@ -1084,17 +1086,15 @@ class _NewMessageScreenState extends State<NewMessageScreen> with Waits {
     if (_chosen.length == 1) return messagePerson(context, _chosen.first, replace: true);
     final core = Core.read(context);
     setState(() => _opening = true);
-    ChannelRow? group;
-    final opened = core.opened.stream.listen((row) {
-      if (row.kind == .group) group = row;
-      core.look();
-    });
-    unawaited(rust.messageGroup(userIds: [..._chosen]));
-    await core.until(() => group != null, const Duration(seconds: 10));
-    await opened.cancel();
+    final asked = {..._chosen};
+    // An earlier one can come late, with other people in it.
+    final opened = await core.answer(
+      core.grouped.stream.where((event) => setEquals({...event.people}, asked)),
+      () => unawaited(rust.messageGroup(userIds: [...asked])),
+    );
     if (!mounted) return;
     setState(() => _opening = false);
-    if (group case final group?) await openConversation(context, group, replace: true);
+    if (opened != null) await openConversation(context, opened.channel, replace: true);
   }
 
   @override

@@ -276,7 +276,10 @@ async fn direct_messages_open_and_channels_are_left_and_joined() {
             matches!(c, ChangeSet::ChannelReady { .. })
         })
         .await;
-    let ChangeSet::ChannelReady { channel_id: direct } = ready else {
+    let ChangeSet::ChannelReady {
+        channel_id: direct, ..
+    } = ready
+    else {
         unreachable!()
     };
     let on_server = world.me.client.channel(&direct).await.unwrap();
@@ -310,7 +313,7 @@ async fn direct_messages_open_and_channels_are_left_and_joined() {
     engine
         .wait(
             "the joined channel",
-            |c| matches!(c, ChangeSet::ChannelReady { channel_id: id } if *id == channel_id),
+            |c| matches!(c, ChangeSet::ChannelReady { channel_id: id, .. } if *id == channel_id),
         )
         .await;
     engine
