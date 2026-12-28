@@ -590,16 +590,22 @@ class const Blocks(final List<RichBlock> blocks, {super.key}) extends StatelessW
           child: SpanText(spans),
         ),
       ),
-      RichBlock_Code(:final code, :final language) => Container(
-        width: .infinity,
-        decoration: ShapeDecoration(
-          color: colors.surfaceContainer,
-          shape: const RoundedSuperellipseBorder(borderRadius: .all(.circular(10))),
+      RichBlock_Code(:final code, :final language) => GestureDetector(
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute<void>(builder: (_) => WholeCode(code, language: language)),
         ),
-        child: SingleChildScrollView(
-          scrollDirection: .horizontal,
-          padding: const .all(12),
-          child: CodeText(code, language: language),
+        child: Container(
+          width: .infinity,
+          decoration: ShapeDecoration(
+            color: colors.surfaceContainer,
+            shape: const RoundedSuperellipseBorder(borderRadius: .all(.circular(10))),
+          ),
+          child: SingleChildScrollView(
+            scrollDirection: .horizontal,
+            padding: const .all(12),
+            child: CodeText(code, language: language),
+          ),
         ),
       ),
       RichBlock_Quote(:final blocks) => Container(
@@ -800,6 +806,28 @@ class const _Box(final IconData icon, final String label) extends StatelessWidge
 /// Code in a message or a file.
 const mono = TextStyle(fontFamily: 'Menlo', fontFamilyFallback: ['Roboto Mono', 'monospace']);
 
+/// Tells a tap on a link from a hold, as a piece of text takes only one of
+/// them.
+class _LinkTouch(final VoidCallback? onHold) extends TapGestureRecognizer {
+  late final _hold = LongPressGestureRecognizer()
+    ..onLongPress = () {
+      HapticFeedback.mediumImpact();
+      onHold!();
+    };
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    super.addAllowedPointer(event);
+    if (onHold != null) _hold.addPointer(event);
+  }
+
+  @override
+  void dispose() {
+    if (onHold != null) _hold.dispose();
+    super.dispose();
+  }
+}
+
 /// Runs of styled text, with links to tap and custom emoji in line.
 class const SpanText(
   final List<Span> spans, {
@@ -815,7 +843,7 @@ class const SpanText(
 
 class _SpanTextState extends State<SpanText> {
   /// By address, and by the site its text names if that is another one.
-  final _links = <(String, String?), TapGestureRecognizer>{};
+  final _links = <(String, String?), _LinkTouch>{};
 
   @override
   void dispose() {
@@ -825,10 +853,13 @@ class _SpanTextState extends State<SpanText> {
     super.dispose();
   }
 
-  TapGestureRecognizer _link(String url, Disguise? disguise) => _links.putIfAbsent((
-    url,
-    disguise?.shown,
-  ), () => TapGestureRecognizer()..onTap = () => followLink(context, url, disguise: disguise));
+  _LinkTouch _link(String url, Disguise? disguise) => _links.putIfAbsent(
+    (url, disguise?.shown),
+    () => _LinkTouch(
+      // Holding a name or a channel is holding the message.
+      canCopy(url) ? () => showLinkMenu(context, url, disguise: disguise) : null,
+    )..onTap = () => followLink(context, url, disguise: disguise),
+  );
 
   @override
   Widget build(BuildContext context) {

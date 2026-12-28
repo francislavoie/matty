@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -17,6 +18,37 @@ import 'servers.dart';
 import 'src/rust/api/account.dart';
 import 'src/rust/api/actions.dart' as rust;
 import 'src/rust/api/rows.dart';
+
+/// Whether [url] is an address to use elsewhere, and not a name in Matty.
+bool canCopy(String url) => url.startsWith(RegExp('(https?|mailto|tel):', caseSensitive: false));
+
+/// What can be done with a link in a message.
+Future<void> showLinkMenu(BuildContext context, String url, {required Disguise? disguise}) {
+  final screen = lasting(context);
+  final (shown, what) = switch (url.split(':')) {
+    [final kind, final rest] when kind.toLowerCase() == 'mailto' => (
+      rest.split('?').first,
+      'Email address',
+    ),
+    [final kind, final rest] when kind.toLowerCase() == 'tel' => (rest, 'Phone number'),
+    _ => (url, 'Link'),
+  };
+  return showActions(screen, what, about: shown, [
+    (
+      LucideIcons.externalLink,
+      'Open',
+      () => unawaited(followLink(screen, url, disguise: disguise)),
+    ),
+    (
+      LucideIcons.copy,
+      'Copy ${what.toLowerCase()}',
+      () {
+        Clipboard.setData(ClipboardData(text: shown));
+        ScaffoldMessenger.of(screen).showSnackBar(SnackBar(content: Text('$what copied')));
+      },
+    ),
+  ]);
+}
 
 /// Goes where a link leads: to a message, a channel or a person here or on
 /// another server the user has, or else to the browser. Asks first when its

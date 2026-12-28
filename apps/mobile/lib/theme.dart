@@ -130,6 +130,7 @@ ThemeData mattyTheme(ColorScheme colors) {
     ),
     // Above the box a message is written in.
     snackBarTheme: const SnackBarThemeData(
+      shape: RoundedSuperellipseBorder(borderRadius: .all(.circular(10))),
       behavior: .floating,
       insetPadding: .fromLTRB(16, 0, 16, 72),
     ),

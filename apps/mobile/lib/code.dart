@@ -1,8 +1,11 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'message.dart';
+import 'parts.dart';
 import 'src/rust/api/code.dart';
 
 /// Code in the colors of its language, once Rust has read it. Only the colors
@@ -69,6 +72,42 @@ class _CodeTextState extends State<CodeText> {
       ),
     );
   }
+}
+
+/// All of the code in a message, to read, select or copy.
+class const WholeCode(final String code, {super.key, required final String language})
+    extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => Screen(
+    appBar: AppBar(
+      titleSpacing: 0,
+      title: const Text('Code'),
+      bottom: const BarLine(),
+      actions: [
+        IconButton(
+          tooltip: 'Copy code',
+          onPressed: () {
+            Clipboard.setData(ClipboardData(text: code));
+            ScaffoldMessenger.of(context)
+                .showSnackBar(const SnackBar(content: Text('Code copied')));
+          },
+          icon: const Icon(LucideIcons.copy),
+        ),
+      ],
+    ),
+    body: SelectionArea(
+      child: ListView(
+        padding: .fromLTRB(0, 12, 0, 12 + MediaQuery.paddingOf(context).bottom),
+        children: [
+          SingleChildScrollView(
+            scrollDirection: .horizontal,
+            padding: const .symmetric(horizontal: 16),
+            child: CodeText(code, language: language, height: 1.4),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 /// Each reads well on the background code has.
