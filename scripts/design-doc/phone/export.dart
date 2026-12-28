@@ -114,6 +114,22 @@ Future<String> _do(String path, Map<String, String> q) async {
       final n = int.parse(q['n'] ?? '0');
       await _press(ok[n < 0 ? ok.length + n : n].r.center, path == '/hold' ? 800 : 40);
       return 'ok';
+    case '/drag':
+      // A finger from x, y that moves by dx, dy. With `keep` it stays down.
+      var at = Offset(double.parse(q['x']!), double.parse(q['y']!));
+      final by = Offset(double.parse(q['dx'] ?? '0'), double.parse(q['dy'] ?? '0')) / 20;
+      const finger = 77;
+      final view = WidgetsBinding.instance.platformDispatcher.views.first.viewId;
+      void send(PointerEvent event) => GestureBinding.instance.handlePointerEvent(event);
+      send(PointerDownEvent(viewId: view, pointer: finger, position: at));
+      for (var step = 0; step < 20; step++) {
+        await Future<void>.delayed(const Duration(milliseconds: 16));
+        at += by;
+        send(PointerMoveEvent(viewId: view, pointer: finger, position: at, delta: by));
+      }
+      if (q['keep'] != null) await Future<void>.delayed(Duration(milliseconds: int.parse(q['keep']!)));
+      send(PointerUpEvent(viewId: view, pointer: finger, position: at));
+      return 'ok';
     case '/focus':
       final f = _all().where((h) => h.s.startsWith('[field]') && _reach(h)).toList();
       if (f.isEmpty) return 'ERR no field';

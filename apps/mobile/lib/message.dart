@@ -1,3 +1,5 @@
+import 'dart:math' show max;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/semantics.dart';
@@ -182,7 +184,7 @@ class const Message(
                             : text.bodyLarge!.copyWith(
                                 color: post.system ? colors.onSurfaceVariant : null,
                               ),
-                        child: Blocks(post.blocks),
+                        child: Folded(post),
                       ),
                       if (post.edited)
                         // The menu has it too, for those who cannot hit this.
@@ -649,19 +651,75 @@ class const Blocks(final List<RichBlock> blocks, {super.key}) extends StatelessW
               image,
               onTap: () => url != null
                   ? followLink(context, url, disguise: disguise)
-                  : Navigator.push(
-                      context,
-                      MaterialPageRoute<void>(
-                        fullscreenDialog: true,
-                        builder: (_) =>
-                            ImageScreen([for (final picture in pictures) picture.image], index),
-                      ),
-                    ),
+                  : openImages(context, [for (final picture in pictures) picture.image], index),
             ),
         ],
       ),
       RichBlock_Rule() => const Divider(height: 12),
     };
+  }
+}
+
+/// The user asked for all of a long message. A list that grows upwards keeps
+/// the start of it where it is.
+class const Unfolding(final String postId) extends Notification;
+
+/// A message's text. A very long one is cut short until the user asks for the
+/// rest of it.
+class const Folded(final PostRow post, {super.key}) extends StatelessWidget {
+  static const _height = 440.0;
+
+  /// About how tall [source] is in lines of [letters], as it is only drawn in
+  /// full once it is unfolded.
+  static double _lines(String source, double letters) {
+    var lines = 0.0;
+    var inCode = false;
+    for (final line in source.split('\n')) {
+      if (line.startsWith('```')) inCode = !inCode;
+      // Code does not wrap.
+      lines += inCode ? .85 : max(1, (line.length / letters).ceilToDouble());
+    }
+    return lines;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final core = Core.of(context);
+    final whole = Blocks(post.blocks);
+    if (post.source.length < 400 && !post.source.contains('\n')) return whole;
+    if (core.unfolded.contains(post.id)) return whole;
+    final size = MediaQuery.textScalerOf(context).scale(16);
+    final width = MediaQuery.sizeOf(context).width - 80;
+    if (_lines(post.source, width / (size * .5)) * size * 1.3 < _height * 1.5) return whole;
+    return Column(
+      crossAxisAlignment: .start,
+      children: [
+        ShaderMask(
+          blendMode: .dstIn,
+          shaderCallback: (box) => const LinearGradient(
+            begin: .topCenter,
+            end: .bottomCenter,
+            stops: [.8, 1],
+            colors: [Colors.black, Colors.transparent],
+          ).createShader(box),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: _height),
+            child: SingleChildScrollView(
+              physics: const NeverScrollableScrollPhysics(),
+              child: whole,
+            ),
+          ),
+        ),
+        TextButton(
+          onPressed: () {
+            Unfolding(post.id).dispatch(context);
+            core.unfold(post.id);
+          },
+          style: TextButton.styleFrom(padding: .zero),
+          child: const Text('Show more'),
+        ),
+      ],
+    );
   }
 }
 

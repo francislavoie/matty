@@ -266,6 +266,14 @@ class MattyCore extends ChangeNotifier {
   /// Open channels whose messages stop short of the newest.
   final away = <String>{};
 
+  /// Long messages the user asked for all of.
+  final unfolded = <String>{};
+
+  void unfold(String postId) {
+    unfolded.add(postId);
+    notifyListeners();
+  }
+
   /// The channels opened last, newest first, for the search to start with.
   final recent = <String>[];
 
@@ -811,6 +819,7 @@ class MattyCore extends ChangeNotifier {
     away.clear();
     begun.clear();
     recent.clear();
+    unfolded.clear();
     _stopTimers();
     members.clear();
     about.clear();

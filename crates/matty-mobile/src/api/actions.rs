@@ -732,6 +732,17 @@ pub fn message_person(user_id: String) -> Option<ChannelRow> {
     session().message_person(user_id)
 }
 
+/// Opens the group message with these people, up to seven, and makes it when
+/// there is none. It arrives as `CoreEvent::Opened`.
+pub fn message_group(user_ids: Vec<String>) {
+    session::send(Request::OpenDirect { user_ids });
+}
+
+/// Asks the server for what the phone may have missed.
+pub fn catch_up() {
+    session::send(Command::Resync);
+}
+
 /// Acknowledges a message that asks for it, or takes that back.
 pub fn acknowledge(post_id: String, acknowledged: bool) {
     session::send(Command::Acknowledge {

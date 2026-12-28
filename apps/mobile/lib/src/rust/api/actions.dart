@@ -635,6 +635,14 @@ Future<void> loadPeople() => RustLib.instance.api.crateApiActionsLoadPeople();
 ChannelRow? messagePerson({required String userId}) =>
     RustLib.instance.api.crateApiActionsMessagePerson(userId: userId);
 
+/// Opens the group message with these people, up to seven, and makes it when
+/// there is none. It arrives as `CoreEvent::Opened`.
+Future<void> messageGroup({required List<String> userIds}) =>
+    RustLib.instance.api.crateApiActionsMessageGroup(userIds: userIds);
+
+/// Asks the server for what the phone may have missed.
+Future<void> catchUp() => RustLib.instance.api.crateApiActionsCatchUp();
+
 /// Acknowledges a message that asks for it, or takes that back.
 Future<void> acknowledge({
   required String postId,

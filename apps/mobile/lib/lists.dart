@@ -1061,6 +1061,42 @@ class const NewMessageScreen({super.key}) extends StatefulWidget {
 class _NewMessageScreenState extends State<NewMessageScreen> with Waits {
   String _filter = '';
 
+  /// Who a group message goes to. A tap on one person opens theirs at once.
+  final _chosen = <String>{};
+  bool _opening = false;
+
+  /// Mattermost has groups of up to eight, with the user.
+  static const _most = 7;
+
+  void _choose(String id) {
+    if (!_chosen.contains(id) && _chosen.length == _most) {
+      ScaffoldMessenger.of(context)
+        ..removeCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('A group has up to 8 people. Create a channel for more.')),
+        );
+      return;
+    }
+    setState(() => _chosen.remove(id) || _chosen.add(id));
+  }
+
+  Future<void> _open() async {
+    if (_chosen.length == 1) return messagePerson(context, _chosen.first, replace: true);
+    final core = Core.read(context);
+    setState(() => _opening = true);
+    ChannelRow? group;
+    final opened = core.opened.stream.listen((row) {
+      if (row.kind == .group) group = row;
+      core.look();
+    });
+    unawaited(rust.messageGroup(userIds: [..._chosen]));
+    await core.until(() => group != null, const Duration(seconds: 10));
+    await opened.cancel();
+    if (!mounted) return;
+    setState(() => _opening = false);
+    if (group case final group?) await openConversation(context, group, replace: true);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -1072,7 +1108,11 @@ class _NewMessageScreenState extends State<NewMessageScreen> with Waits {
     final all = Core.of(context).people;
     final people = all?.named(_filter) ?? const <PersonRow>[];
     return Screen(
-      appBar: AppBar(titleSpacing: 0, title: const Text('New message')),
+      appBar: AppBar(
+        titleSpacing: 0,
+        title: const Text('New message'),
+        actions: [if (_chosen.isNotEmpty) BarButton('Start', onPressed: _opening ? null : _open)],
+      ),
       body: Column(
         children: [
           SearchBox(
@@ -1080,6 +1120,26 @@ class _NewMessageScreenState extends State<NewMessageScreen> with Waits {
             autofocus: true,
             onChanged: (text) => setState(() => _filter = text.toLowerCase()),
           ),
+          if (_chosen.isNotEmpty)
+            SizedBox(
+              height: 48,
+              child: ListView(
+                scrollDirection: .horizontal,
+                padding: const .symmetric(horizontal: 16),
+                children: [
+                  for (final person in all ?? const <PersonRow>[])
+                    if (_chosen.contains(person.id))
+                      Padding(
+                        padding: const .only(right: 8),
+                        child: InputChip(
+                          label: Text(person.name),
+                          onDeleted: () => _choose(person.id),
+                          deleteButtonTooltipMessage: 'Remove ${person.name}',
+                        ),
+                      ),
+                ],
+              ),
+            ),
           Expanded(
             child: all == null
                 ? waiting()
@@ -1092,7 +1152,24 @@ class _NewMessageScreenState extends State<NewMessageScreen> with Waits {
                       final id = people[index].id;
                       return PersonTile(
                         people[index],
-                        onTap: () => messagePerson(context, id, replace: true),
+                        onTap: () => _chosen.isEmpty
+                            ? messagePerson(context, id, replace: true)
+                            : _choose(id),
+                        end: IconButton(
+                          tooltip: 'Choose for a group',
+                          onPressed: () => _choose(id),
+                          icon: _chosen.contains(id)
+                              ? Icon(
+                                  LucideIcons.circleCheck,
+                                  size: 24,
+                                  color: ColorScheme.of(context).primary,
+                                )
+                              : Icon(
+                                  LucideIcons.circle,
+                                  size: 24,
+                                  color: ColorScheme.of(context).outline,
+                                ),
+                        ),
                       );
                     },
                   ),

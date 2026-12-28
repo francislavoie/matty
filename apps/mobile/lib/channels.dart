@@ -301,7 +301,13 @@ class _CreateChannelScreenState extends State<CreateChannelScreen> with ForAccou
           child: Column(
             spacing: 16,
             children: [
-              LabeledField(label: 'Name', controller: _name, words: true, action: .next),
+              LabeledField(
+                label: 'Name',
+                controller: _name,
+                words: true,
+                action: .next,
+                autofocus: true,
+              ),
               LabeledField(label: 'Purpose (optional)', controller: _purpose, action: .done),
             ],
           ),
@@ -313,9 +319,11 @@ class _CreateChannelScreenState extends State<CreateChannelScreen> with ForAccou
           onChanged: _rights.createPublic && _rights.createPrivate
               ? (value) => setState(() => _private = value)
               : null,
-          title: const Text('Private'),
+          title: const Text('Private channel'),
           subtitle: Text(
-            _private ? 'Only people who are invited can join.' : 'Anyone in the team can join.',
+            _private
+                ? 'Only people who are invited can join.'
+                : 'Off, so anyone in the team can join.',
           ),
         ),
       ],
@@ -466,7 +474,7 @@ class const ChannelDetails(final ChannelRow channel, {super.key}) extends Statel
                       onTap: () => copyChannelLink(context, row),
                     ),
           ]),
-          if (row.kind case .public || .private)
+          if (row.kind != .direct)
             _More(
               icon: LucideIcons.users,
               title: 'Members',
@@ -1189,7 +1197,7 @@ class _MembersScreenState extends State<MembersScreen> with Waits {
       titleSpacing: 0,
       title: const Text('Members'),
       actions: [
-        if (Core.of(context).about[widget.channel.id]?.canAdd ?? true)
+        if (Core.of(context).about[widget.channel.id]?.canAdd ?? widget.channel.kind != .group)
           IconButton(
             tooltip: 'Add people',
             onPressed: () => openAddPeople(context, widget.channel),

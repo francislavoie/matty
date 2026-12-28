@@ -36,28 +36,36 @@ class const YouTab({super.key}) extends StatelessWidget {
         final me => ListView(
           padding: const .only(bottom: 16),
           children: [
-            Padding(
-              padding: const .fromLTRB(16, 8, 16, 16),
-              child: MergeSemantics(
-                child: Row(
-                  spacing: 14,
-                  children: [
-                    PresenceAvatar(userId: me.id, name: me.name, presence: me.presence, size: 56),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: .start,
-                        children: [
-                          Text(me.name, style: text.titleLarge),
-                          Text(
-                            '@${me.username}',
-                            style: text.bodyMedium!.copyWith(
-                              color: ColorScheme.of(context).onSurfaceVariant,
+            InkWell(
+              onTap: () => open(ProfileScreen(me)),
+              child: Padding(
+                padding: const .fromLTRB(16, 8, 16, 16),
+                child: MergeSemantics(
+                  child: Row(
+                    spacing: 14,
+                    children: [
+                      PresenceAvatar(userId: me.id, name: me.name, presence: me.presence, size: 56),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: .start,
+                          children: [
+                            Text(me.name, style: text.titleLarge),
+                            Text(
+                              '@${me.username}',
+                              style: text.bodyMedium!.copyWith(
+                                color: ColorScheme.of(context).onSurfaceVariant,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                      Icon(
+                        LucideIcons.chevronRight,
+                        size: 20,
+                        color: ColorScheme.of(context).onSurfaceVariant,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -143,6 +151,7 @@ Future<void> _pickPresence(BuildContext context, Presence? now) async {
     title: 'Availability',
     choices: [for (final presence in Presence.values) (presence, presenceWord(presence)!)],
     chosen: now,
+    leading: PresenceDot.new,
   );
   if (presence == null || !context.mounted) return;
   if (presence != .busy) return rust.setPresence(presence: presence);

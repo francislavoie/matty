@@ -201,10 +201,7 @@ class const LinkPreview(final Preview preview, {super.key}) extends StatelessWid
   Widget build(BuildContext context) => switch (preview) {
     Preview_Picture(:final image) => AttachedImage(
       image,
-      onTap: () => Navigator.push(
-        context,
-        MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => ImageScreen([image], 0)),
-      ),
+      onTap: () => openImages(context, [image]),
     ),
     final Preview_Page page => _page(context, page),
     final Preview_Quote quote => _quote(context, quote),

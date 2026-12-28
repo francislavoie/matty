@@ -15,7 +15,7 @@ import 'lists.dart';
 import 'mfa.dart';
 import 'parts.dart';
 import 'sections.dart';
-import 'src/rust/api/actions.dart' show loadPreview;
+import 'src/rust/api/actions.dart' show catchUp, loadPreview;
 import 'src/rust/api/rows.dart';
 import 'src/rust/api/sections.dart' as rust;
 import 'teams.dart';
@@ -215,76 +215,76 @@ class _ChannelsTabState extends State<ChannelsTab> {
             const SizedBox(height: 6),
           ],
           Expanded(
-            child: CustomScrollView(
-              keyboardDismissBehavior: .onDrag,
-              slivers: [
-                const SliverToBoxAdapter(child: _SearchButton()),
-                if (core.needsMfa) const SliverToBoxAdapter(child: _MfaNeeded()),
-                if (core.teams.isNotEmpty)
-                  SliverList.list(
-                    children: [
-                      if (core.me?.display.threads ?? true)
+            child: RefreshIndicator.adaptive(
+              onRefresh: () async {
+                unawaited(catchUp());
+                // What was missed comes on its own, as it always does.
+                await Future<void>.delayed(const Duration(milliseconds: 800));
+              },
+              child: CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                keyboardDismissBehavior: .onDrag,
+                slivers: [
+                  const SliverToBoxAdapter(child: _SearchButton()),
+                  if (core.needsMfa) const SliverToBoxAdapter(child: _MfaNeeded()),
+                  if (core.teams.isNotEmpty)
+                    SliverList.list(
+                      children: [
+                        if (core.me?.display.threads ?? true)
+                          HomeRow(
+                            icon: LucideIcons.messageSquareText,
+                            label: 'Threads',
+                            note: core.unreadThreads > 0 ? '${core.unreadThreads} new' : null,
+                            strong: core.unreadThreads > 0,
+                            onTap: () => _push(context, const ThreadsScreen()),
+                          ),
                         HomeRow(
-                          icon: LucideIcons.messageSquareText,
-                          label: 'Threads',
-                          note: core.unreadThreads > 0 ? '${core.unreadThreads} new' : null,
-                          strong: core.unreadThreads > 0,
-                          onTap: () => _push(context, const ThreadsScreen()),
+                          icon: LucideIcons.pencilLine,
+                          label: 'Drafts',
+                          note: core.drafts.isEmpty ? null : '${core.drafts.length}',
+                          onTap: () => _push(context, const DraftsScreen()),
                         ),
-                      HomeRow(
-                        icon: LucideIcons.pencilLine,
-                        label: 'Drafts',
-                        note: core.drafts.isEmpty ? null : '${core.drafts.length}',
-                        onTap: () => _push(context, const DraftsScreen()),
-                      ),
-                      HomeRow(
-                        icon: LucideIcons.bookmark,
-                        label: 'Saved',
-                        onTap: () => openSaved(context),
-                      ),
-                    ],
-                  ),
-                if (core.teams.isEmpty && !core.needsMfa)
-                  SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: core.loaded
-                        ? const NoTeams()
-                        : const Center(child: CircularProgressIndicator.adaptive()),
-                  ),
-                for (final section in core.sections)
-                  SliverMainAxisGroup(
-                    key: ValueKey(section.id),
-                    slivers: [
-                      PinnedHeaderSliver(
-                        child: SectionHeader(
-                          section.title,
-                          open: !_closed(section),
-                          muted: section.muted,
-                          onTap: section.kept ? () => _toggle(section) : null,
-                          onLongPress: () => showSectionMenu(context, section),
+                        HomeRow(
+                          icon: LucideIcons.bookmark,
+                          label: 'Saved',
+                          onTap: () => openSaved(context),
                         ),
+                      ],
+                    ),
+                  if (core.teams.isEmpty && !core.needsMfa)
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: core.loaded
+                          ? const NoTeams()
+                          : const Center(child: CircularProgressIndicator.adaptive()),
+                    ),
+                  for (final section in core.sections)
+                    SliverMainAxisGroup(
+                      key: ValueKey(section.id),
+                      slivers: [
+                        PinnedHeaderSliver(
+                          child: SectionHeader(
+                            section.title,
+                            open: !_closed(section),
+                            muted: section.muted,
+                            onTap: section.kept ? () => _toggle(section) : null,
+                            onLongPress: () => showSectionMenu(context, section),
+                          ),
+                        ),
+                        _tiles([...section.channels.where((row) => _shows(section, row))]),
+                      ],
+                    ),
+                  if (away > 0)
+                    SliverToBoxAdapter(
+                      child: HomeRow(
+                        icon: _hidden ? LucideIcons.eye : LucideIcons.eyeOff,
+                        label: _hidden ? 'Hide $away again' : '$away hidden',
+                        onTap: () => setState(() => _hidden = !_hidden),
                       ),
-                      _tiles([...section.channels.where((row) => _shows(section, row))]),
-                    ],
-                  ),
-                if (away > 0)
-                  SliverToBoxAdapter(
-                    child: HomeRow(
-                      icon: _hidden ? LucideIcons.eye : LucideIcons.eyeOff,
-                      label: _hidden ? 'Hide $away again' : '$away hidden',
-                      onTap: () => setState(() => _hidden = !_hidden),
                     ),
-                  ),
-                if (core.teams.isNotEmpty && core.rights.browse)
-                  SliverToBoxAdapter(
-                    child: HomeRow(
-                      icon: LucideIcons.plus,
-                      label: 'Browse channels',
-                      onTap: () => openBrowse(context),
-                    ),
-                  ),
-                const SliverPadding(padding: .only(bottom: 16)),
-              ],
+                  const SliverPadding(padding: .only(bottom: 16)),
+                ],
+              ),
             ),
           ),
         ],
@@ -299,9 +299,15 @@ void _push(BuildContext context, Widget screen) =>
 /// Opens the search, and looks like the box there.
 class const _SearchButton() extends StatelessWidget {
   @override
-  Widget build(BuildContext context) => GestureDetector(
-    onTap: () => _push(context, const SearchScreen('')),
-    child: const AbsorbPointer(child: ExcludeFocus(child: SearchBox('Search'))),
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: 'Search',
+    child: GestureDetector(
+      onTap: () => _push(context, const SearchScreen('')),
+      child: const AbsorbPointer(
+        child: ExcludeFocus(child: ExcludeSemantics(child: SearchBox('Search'))),
+      ),
+    ),
   );
 }
 

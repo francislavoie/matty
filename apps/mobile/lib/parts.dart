@@ -161,14 +161,6 @@ class const PresenceAvatar({
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    final colors = ColorScheme.of(context);
-    final dark = colors.brightness == .dark;
-    final color = switch (presence) {
-      .online => dark ? const Color(0xff4cc26b) : const Color(0xff1f8a3b),
-      .away => dark ? const Color(0xfff0b13c) : const Color(0xffb87400),
-      .busy => colors.error,
-      .offline || null => colors.outline,
-    };
     final dot = switch (size) {
       < 32 => 12.0,
       < 60 => 14.0,
@@ -187,17 +179,39 @@ class const PresenceAvatar({
               width: dot,
               height: dot,
               padding: const .all(2),
-              decoration: ShapeDecoration(color: colors.surface, shape: const CircleBorder()),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  shape: .circle,
-                  color: presence == .offline ? null : color,
-                  border: .all(color: color, width: 2),
-                ),
+              decoration: ShapeDecoration(
+                color: ColorScheme.of(context).surface,
+                shape: const CircleBorder(),
               ),
+              child: PresenceDot(presence),
             ),
           ),
       ],
+    );
+  }
+}
+
+/// Whether someone is here, as a color. It is a ring when they are not.
+class const PresenceDot(final Presence? presence, {super.key}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final colors = ColorScheme.of(context);
+    final dark = colors.brightness == .dark;
+    final color = switch (presence) {
+      .online => dark ? const Color(0xff4cc26b) : const Color(0xff1f8a3b),
+      .away => dark ? const Color(0xfff0b13c) : const Color(0xffb87400),
+      .busy => colors.error,
+      .offline || null => colors.outline,
+    };
+    return SizedBox.square(
+      dimension: 12,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          shape: .circle,
+          color: presence == .offline ? null : color,
+          border: .all(color: color, width: 2),
+        ),
+      ),
     );
   }
 }

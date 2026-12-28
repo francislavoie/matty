@@ -2,7 +2,12 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/rendering.dart'
-    show CustomSemanticsAction, RenderSliver, RenderViewportBase, SliverMultiBoxAdaptorParentData;
+    show
+        CustomSemanticsAction,
+        RenderProxyBox,
+        RenderSliver,
+        RenderViewportBase,
+        SliverMultiBoxAdaptorParentData;
 import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -249,6 +254,27 @@ class _ConversationState extends State<Conversation> with ForAccount {
   /// The message at the bottom of the screen and how far up it is, while the
   /// list is laid out with others than before.
   (String, double)? _kept;
+
+  /// The top of [_kept] stays, not its bottom.
+  bool _keepsTop = false;
+
+  /// Keeps the first line of a message that grows in its place. One below where
+  /// the list starts grows down by itself.
+  bool _onUnfold(Unfolding unfolding) {
+    final posts = _posts ?? const <PostRow>[];
+    final center = _center == null ? -1 : posts.indexWhere((post) => post.id == _center);
+    final at = posts.indexWhere((post) => post.id == unfolding.postId);
+    final row = _rows().where((row) => row.id == unfolding.postId).firstOrNull;
+    final pixels = _view()?.offset.pixels;
+    if (row == null || pixels == null || center >= 0 && at > center) return true;
+    _keepsTop = true;
+    _kept = (row.id, row.inList + (row.box as _RenderTall).tall - pixels);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _kept = null;
+      _keepsTop = false;
+    });
+    return true;
+  }
 
   String? _askedAfter;
   late String _lit = widget.showing;
@@ -675,7 +701,8 @@ class _ConversationState extends State<Conversation> with ForAccount {
     final (id, above) = _kept ?? ('', 0);
     if (id.isEmpty) return null;
     final row = _rows().where((row) => row.id == id).firstOrNull;
-    return row == null ? null : row.inList - above;
+    if (row == null) return null;
+    return row.inList + (_keepsTop ? (row.box as _RenderTall).tall : 0) - above;
   }
 
   /// The rows there are now, and how far up its list each one is.
@@ -886,48 +913,55 @@ class _ConversationState extends State<Conversation> with ForAccount {
                             onNotification: _onScroll,
                             child: NotificationListener(
                               onNotification: _onMove,
-                              child: deleted
-                                  ? const EmptyNote('This thread was deleted.')
-                                  : _posts == null || _awaitsReplies && _lacksReplies(posts)
-                                  ? core.notLoaded.contains(_isThread ? widget.rootId : channel.id)
-                                        ? const EmptyNote(
-                                            'This could not be loaded. Go back and try again.',
+                              child: NotificationListener(
+                                onNotification: _onUnfold,
+                                child: deleted
+                                    ? const EmptyNote('This thread was deleted.')
+                                    : _posts == null || _awaitsReplies && _lacksReplies(posts)
+                                    ? core.notLoaded.contains(
+                                            _isThread ? widget.rootId : channel.id,
                                           )
-                                        : const Center(child: CircularProgressIndicator.adaptive())
-                                  : posts.isEmpty
-                                  ? _nothingYet(channel)
-                                  : center >= 0
-                                  ? Opacity(
-                                      opacity: _placing ? 0 : 1,
-                                      child: _around(posts, center),
-                                    )
-                                  : Align(
-                                      alignment: _isThread ? .topCenter : .bottomCenter,
-                                      // Reversed, so it opens at the newest message and stays there.
-                                      child: ListView.builder(
-                                        key: ObjectKey(_older),
-                                        reverse: true,
-                                        shrinkWrap: true,
-                                        physics: _KeepsPlace(
-                                          _keptPlace,
-                                          parent: const AlwaysScrollableScrollPhysics(),
+                                          ? const EmptyNote(
+                                              'This could not be loaded. Go back and try again.',
+                                            )
+                                          : const Center(
+                                              child: CircularProgressIndicator.adaptive(),
+                                            )
+                                    : posts.isEmpty
+                                    ? _nothingYet(channel)
+                                    : center >= 0
+                                    ? Opacity(
+                                        opacity: _placing ? 0 : 1,
+                                        child: _around(posts, center),
+                                      )
+                                    : Align(
+                                        alignment: _isThread ? .topCenter : .bottomCenter,
+                                        // Reversed, so it opens at the newest message and stays there.
+                                        child: ListView.builder(
+                                          key: ObjectKey(_older),
+                                          reverse: true,
+                                          shrinkWrap: true,
+                                          physics: _KeepsPlace(
+                                            _keptPlace,
+                                            parent: const AlwaysScrollableScrollPhysics(),
+                                          ),
+                                          keyboardDismissBehavior: .onDrag,
+                                          padding: const .symmetric(vertical: 8),
+                                          itemCount: posts.length,
+                                          // A row keeps its state when a newer one moves it up.
+                                          findChildIndexCallback: (key) {
+                                            final at = posts.indexWhere(
+                                              (post) => ValueKey(post.id) == key,
+                                            );
+                                            return at < 0 ? null : posts.length - 1 - at;
+                                          },
+                                          itemBuilder: (context, index) {
+                                            final at = posts.length - 1 - index;
+                                            return _row(posts, at);
+                                          },
                                         ),
-                                        keyboardDismissBehavior: .onDrag,
-                                        padding: const .symmetric(vertical: 8),
-                                        itemCount: posts.length,
-                                        // A row keeps its state when a newer one moves it up.
-                                        findChildIndexCallback: (key) {
-                                          final at = posts.indexWhere(
-                                            (post) => ValueKey(post.id) == key,
-                                          );
-                                          return at < 0 ? null : posts.length - 1 - at;
-                                        },
-                                        itemBuilder: (context, index) {
-                                          final at = posts.length - 1 - index;
-                                          return _row(posts, at);
-                                        },
                                       ),
-                                    ),
+                              ),
                             ),
                           ),
                           if (_up && posts.isNotEmpty)
@@ -1055,6 +1089,7 @@ class _ConversationState extends State<Conversation> with ForAccount {
       reverse: true,
       center: _older,
       anchor: _anchor,
+      physics: _KeepsPlace(_keptPlace, parent: const AlwaysScrollableScrollPhysics()),
       keyboardDismissBehavior: .onDrag,
       slivers: [
         SliverPadding(
@@ -1137,44 +1172,63 @@ class _ConversationState extends State<Conversation> with ForAccount {
       }),
       onDelete: () => _delete(post),
     );
-    return Column(
+    return _Tall(
       key: ValueKey(post.id),
-      crossAxisAlignment: .stretch,
-      children: [
-        if (at == 0 && !_isThread && _core.begun.contains(widget.channel.id))
-          ConversationStart(_core.latest(widget.channel)),
-        if (_isThread && at == 1) ...[
-          LabeledLine(switch (failed == null
-              ? posts.length - 1
-              : max(posts.length - 1, posts.first.replies)) {
-            1 => '1 reply',
-            final replies => '$replies replies',
-          }),
-          if (failed != null)
-            MoreRow(
-              failed: failed,
-              onMore: () => rust.loadOlderReplies(rootId: widget.rootId),
-            ),
-        ] else if (newDay)
-          LabeledLine(moment.day(context)),
-        if (post.firstUnread) LabeledLine('New messages', color: ColorScheme.of(context).error),
-        if (post.id == _lit)
-          // Points out the message it opened at, for a moment.
-          TweenAnimationBuilder(
-            tween: Tween<double>(begin: .14, end: 0),
-            duration: const Duration(seconds: 3),
-            curve: const Interval(.5, 1),
-            onEnd: () => setState(() => _lit = ''),
-            builder: (context, alpha, child) => ColoredBox(
-              color: ColorScheme.of(context).primary.withValues(alpha: alpha),
-              child: child,
-            ),
-            child: message,
-          )
-        else
-          message,
-      ],
+      child: Column(
+        crossAxisAlignment: .stretch,
+        children: [
+          if (at == 0 && !_isThread && _core.begun.contains(widget.channel.id))
+            ConversationStart(_core.latest(widget.channel)),
+          if (_isThread && at == 1) ...[
+            LabeledLine(switch (failed == null
+                ? posts.length - 1
+                : max(posts.length - 1, posts.first.replies)) {
+              1 => '1 reply',
+              final replies => '$replies replies',
+            }),
+            if (failed != null)
+              MoreRow(
+                failed: failed,
+                onMore: () => rust.loadOlderReplies(rootId: widget.rootId),
+              ),
+          ] else if (newDay)
+            LabeledLine(moment.day(context)),
+          if (post.firstUnread) LabeledLine('New messages', color: ColorScheme.of(context).error),
+          if (post.id == _lit)
+            // Points out the message it opened at, for a moment.
+            TweenAnimationBuilder(
+              tween: Tween<double>(begin: .14, end: 0),
+              duration: const Duration(seconds: 3),
+              curve: const Interval(.5, 1),
+              onEnd: () => setState(() => _lit = ''),
+              builder: (context, alpha, child) => ColoredBox(
+                color: ColorScheme.of(context).primary.withValues(alpha: alpha),
+                child: child,
+              ),
+              child: message,
+            )
+          else
+            message,
+        ],
+      ),
     );
+  }
+}
+
+/// A row that says how tall it is while the list is laid out, when its size
+/// is only for the list to read.
+class const _Tall({super.key, super.child}) extends SingleChildRenderObjectWidget {
+  @override
+  _RenderTall createRenderObject(BuildContext context) => _RenderTall();
+}
+
+class _RenderTall extends RenderProxyBox {
+  double tall = 0;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    tall = size.height;
   }
 }
 

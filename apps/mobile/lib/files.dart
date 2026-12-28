@@ -614,14 +614,7 @@ class _FileListState extends State<FileList> {
       return;
     }
     final pictures = files.where((file) => file.image != null).toList();
-    Navigator.push(
-      context,
-      MaterialPageRoute<void>(
-        fullscreenDialog: true,
-        builder: (_) =>
-            ImageScreen([for (final picture in pictures) picture.image!], pictures.indexOf(file)),
-      ),
-    );
+    openImages(context, [for (final picture in pictures) picture.image!], pictures.indexOf(file));
   }
 
   @override
@@ -778,10 +771,7 @@ ImageProvider inMessage(Uint8List bytes) =>
 class const AttachedImages(final List<ImageTile> images, {super.key}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    void open(int index) => Navigator.push(
-      context,
-      MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => ImageScreen(images, index)),
-    );
+    void open(int index) => openImages(context, images, index);
     if (images case [final image]) return AttachedImage(image, onTap: () => open(0));
     return Padding(
       padding: const .only(top: 8, bottom: 4),
@@ -885,6 +875,22 @@ class const _ImageTile(final ImageTile image, {required final VoidCallback onTap
   }
 }
 
+/// Shows a message's pictures over the whole screen, from [first].
+Future<void> openImages(BuildContext context, List<ImageTile> images, [int first = 0]) =>
+    Navigator.push(
+      context,
+      PageRouteBuilder<void>(
+        // What is under it shows while the picture is pulled away.
+        opaque: false,
+        fullscreenDialog: true,
+        pageBuilder: (_, _, _) => ImageScreen(images, first),
+        transitionsBuilder: (_, animation, _, child) =>
+            FadeTransition(opacity: animation, child: child),
+        transitionDuration: const Duration(milliseconds: 180),
+        reverseTransitionDuration: const Duration(milliseconds: 180),
+      ),
+    );
+
 /// A message's pictures over the whole screen, one at a time.
 class const ImageScreen(final List<ImageTile> images, final int first, {super.key})
     extends StatefulWidget {
@@ -899,6 +905,38 @@ class _ImageScreenState extends State<ImageScreen> {
 
   /// A finger then moves the picture, not to the next one.
   bool _zoomed = false;
+
+  /// How far down or up it is pulled, which closes it.
+  double _pulled = 0;
+  bool _pulling = false;
+
+  void _pull(DragUpdateDetails move) => setState(() {
+    _pulling = true;
+    _pulled += move.delta.dy;
+  });
+
+  void _letGo(DragEndDetails end) {
+    if (_pulled.abs() > 110 || end.velocity.pixelsPerSecond.dy.abs() > 900) {
+      Navigator.pop(context);
+    } else {
+      setState(() {
+        _pulling = false;
+        _pulled = 0;
+      });
+    }
+  }
+
+  /// Twice in the same place makes it larger there, or as it was.
+  void _zoom(int page, Offset at) {
+    _zooms[page].value = _zoomed
+        ? .identity()
+        : (.identity()
+            ..translateByDouble(at.dx * -1.5, at.dy * -1.5, 0, 1)
+            ..scaleByDouble(2.5, 2.5, 1, 1));
+    setState(() => _zoomed = !_zoomed);
+  }
+
+  Offset _tapped = .zero;
 
   @override
   void dispose() {
@@ -916,14 +954,14 @@ class _ImageScreenState extends State<ImageScreen> {
     return Theme(
       data: Theme.of(context).copyWith(
         appBarTheme: AppBarTheme.of(context).copyWith(
-          backgroundColor: Colors.black,
+          backgroundColor: Colors.transparent,
           foregroundColor: Colors.white,
           iconTheme: const IconThemeData(color: Colors.white),
           systemOverlayStyle: SystemUiOverlayStyle.light,
         ),
       ),
       child: Scaffold(
-        backgroundColor: Colors.black,
+        backgroundColor: Colors.black.withValues(alpha: 1 - (_pulled.abs() / 500).clamp(0, .7)),
         appBar: AppBar(
           titleSpacing: 0,
           title: Text(
@@ -958,31 +996,43 @@ class _ImageScreenState extends State<ImageScreen> {
               ),
           ],
         ),
-        body: PageView.builder(
-          controller: _pages,
-          physics: _zoomed ? const NeverScrollableScrollPhysics() : null,
-          onPageChanged: (page) => setState(() => _at = page),
-          itemCount: widget.images.length,
-          itemBuilder: (context, page) => InteractiveViewer(
-            transformationController: _zooms[page],
-            maxScale: 6,
-            onInteractionEnd: (_) =>
-                setState(() => _zoomed = _zooms[page].value.getMaxScaleOnAxis() > 1.01),
-            child: Center(
-              child: switch (core.image(widget.images[page])) {
-                null when core.noImage.contains(widget.images[page].fileId) => TextButton(
-                  onPressed: () => core.loadAgain(widget.images[page]),
-                  style: TextButton.styleFrom(foregroundColor: Colors.white),
-                  child: const Text('Could not load it. Try again'),
+        body: GestureDetector(
+          onVerticalDragUpdate: _zoomed ? null : _pull,
+          onVerticalDragEnd: _zoomed ? null : _letGo,
+          child: AnimatedContainer(
+            duration: _pulling ? .zero : const Duration(milliseconds: 180),
+            transform: .translationValues(0, _pulled, 0),
+            child: PageView.builder(
+              controller: _pages,
+              physics: _zoomed ? const NeverScrollableScrollPhysics() : null,
+              onPageChanged: (page) => setState(() => _at = page),
+              itemCount: widget.images.length,
+              itemBuilder: (context, page) => GestureDetector(
+                onDoubleTapDown: (tap) => _tapped = tap.localPosition,
+                onDoubleTap: () => _zoom(page, _tapped),
+                child: InteractiveViewer(
+                  transformationController: _zooms[page],
+                  maxScale: 6,
+                  onInteractionEnd: (_) =>
+                      setState(() => _zoomed = _zooms[page].value.getMaxScaleOnAxis() > 1.01),
+                  child: Center(
+                    child: switch (core.image(widget.images[page])) {
+                      null when core.noImage.contains(widget.images[page].fileId) => TextButton(
+                        onPressed: () => core.loadAgain(widget.images[page]),
+                        style: TextButton.styleFrom(foregroundColor: Colors.white),
+                        child: const Text('Could not load it. Try again'),
+                      ),
+                      null => const _Progress(0, label: 'Loading'),
+                      final bytes => Image.memory(
+                        bytes,
+                        width: .infinity,
+                        fit: .contain,
+                        semanticLabel: widget.images[page].name,
+                      ),
+                    },
+                  ),
                 ),
-                null => const _Progress(0, label: 'Loading'),
-                final bytes => Image.memory(
-                  bytes,
-                  width: .infinity,
-                  fit: .contain,
-                  semanticLabel: widget.images[page].name,
-                ),
-              },
+              ),
             ),
           ),
         ),
