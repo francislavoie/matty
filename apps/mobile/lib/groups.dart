@@ -224,10 +224,7 @@ class _GroupScreenState extends State<GroupScreen> with Waits {
         filter: _filter,
         nobody: 'Nobody is in this group.',
         onFilter: (text) => setState(() => _filter = text),
-        row: (person) => PersonTile(
-          person,
-          onTap: person.id == core.me?.id ? null : () => showPerson(context, person),
-        ),
+        row: (person) => PersonTile(person, onTap: () => showPerson(context, person)),
       ),
     );
   }

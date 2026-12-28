@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'activity.dart';
 import 'burn.dart';
 import 'channels.dart';
 import 'code.dart';
@@ -85,7 +86,13 @@ class const Message(
             crossAxisAlignment: .start,
             spacing: 10,
             children: [
-              if (showsAuthor)
+              if (post.system)
+                // Nobody wrote it, so nobody's picture is next to it.
+                Padding(
+                  padding: const .symmetric(horizontal: 9, vertical: 2),
+                  child: Icon(LucideIcons.info, size: 18, color: colors.onSurfaceVariant),
+                )
+              else if (showsAuthor)
                 _author(
                   context,
                   Avatar(userId: post.userId, name: post.author, webhook: post.webhook),
@@ -124,7 +131,9 @@ class const Message(
                           ),
                         ),
                       ),
-                    if (showsAuthor && roomy)
+                    if (post.system)
+                      const SizedBox()
+                    else if (showsAuthor && roomy)
                       Row(
                         crossAxisAlignment: .baseline,
                         textBaseline: .alphabetic,
@@ -186,6 +195,8 @@ class const Message(
                               ),
                         child: Folded(post),
                       ),
+                      if (post.system)
+                        Wrap(spacing: 8, crossAxisAlignment: .center, children: marks),
                       if (post.edited)
                         // The menu has it too, for those who cannot hit this.
                         GestureDetector(
@@ -196,7 +207,7 @@ class const Message(
                             child: Text('Edited', style: quiet),
                           ),
                         ),
-                      if (post.images.isNotEmpty) AttachedImages(post.images),
+                      if (post.images.isNotEmpty) AttachedImages(post.images, by: post.author),
                       for (final file in post.files) AttachedFile(file),
                       for (final card in post.cards) IntegrationCard(card, post: post),
                       if (post.meeting case Meeting(:final service, :final url))
@@ -281,6 +292,7 @@ class const Message(
     return Semantics(
       container: true,
       label: switch (showsAuthor) {
+        true when post.system => time,
         true => null,
         false when post.author.isEmpty => time,
         false => '${post.author}, $time',
@@ -296,7 +308,7 @@ class const Message(
     excludeFromSemantics: true,
     onTap: switch (post) {
       PostRow(webhook: _?) => () => showWebhook(context, post),
-      PostRow(system: false, mine: false) => () => showAuthor(context, post),
+      PostRow(system: false) => () => showAuthor(context, post),
       _ => null,
     },
     child: child,
@@ -663,7 +675,9 @@ class const Blocks(final List<RichBlock> blocks, {super.key}) extends StatelessW
               image,
               onTap: () => url != null
                   ? followLink(context, url, disguise: disguise)
-                  : openImages(context, [for (final picture in pictures) picture.image], index),
+                  : openImages(context, [
+                      for (final picture in pictures) picture.image,
+                    ], first: index),
             ),
         ],
       ),
@@ -1017,7 +1031,7 @@ Future<void> showMessageMenu(
           (
             post.following ? LucideIcons.bellOff : LucideIcons.bell,
             '${post.following ? 'Unfollow' : 'Follow'} ${post.replies > 0 ? 'thread' : 'message'}',
-            () => rust.followThread(rootId: post.id, follow: !post.following),
+            () => followThread(screen, post.id, follow: !post.following),
           ),
         if (post.reactions.isNotEmpty)
           (LucideIcons.smile, 'See who reacted', () => showReactions(screen, post)),

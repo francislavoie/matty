@@ -97,7 +97,7 @@ class _ServerScreenState extends State<ServerScreen> with _Asks {
           // A secret is only for the server that asked for it.
           onChanged: (_) {
             _secret.clear();
-            if (!_guarded) return;
+            if (!_guarded && problem == null) return;
             setState(() {
               _guarded = _wrong = false;
               problem = null;

@@ -50,6 +50,7 @@ use matty_model::scheduled::NotPosted;
 use matty_model::sections::NameOrder;
 use matty_model::sidebar::{SidebarChannel, SidebarSection};
 use matty_model::slash::{self, Builtin, Line, Local, Slash};
+use matty_model::system::{Activity, People, activity_text, system_text};
 use matty_model::threads::ThreadSummary;
 use matty_notify::mention::{add_keywords, keywords, remove_keyword};
 use matty_notify::{KeywordList, Level, MentionKeys};
@@ -4472,6 +4473,13 @@ impl State {
         let may_add = self.about(channel_id).is_some_and(|about| about.can_add);
         let mut line_placed = false;
         let now = jiff::Timestamp::now().as_millisecond();
+        let zone = jiff::tz::TimeZone::system();
+        let day = |at: i64| {
+            let at = jiff::Timestamp::from_millisecond(at).ok()?;
+            Some(at.to_zoned(zone.clone()).date())
+        };
+        // Who joined and left since the last other message, in one row.
+        let mut activity: Vec<Activity> = Vec::new();
         for post in posts {
             if self.is_burned(post) {
                 continue;
@@ -4491,6 +4499,34 @@ impl State {
             line_placed |= first_unread;
             let auto_reply = post.kind == AUTO_REPLY;
             let system = !private && !auto_reply && post.kind.starts_with("system_");
+            let (entry, said) = if system {
+                let name = |user: &User| self.names.of(user);
+                let people = People {
+                    me: &self.me.id,
+                    users: &self.users,
+                    name: &name,
+                };
+                (Activity::of(post, &people), system_text(post, &people))
+            } else {
+                (None, None)
+            };
+            if entry.is_none() || first_unread {
+                activity.clear();
+            }
+            if let Some(entry) = entry {
+                let above = rows.last_mut().filter(|above| {
+                    !activity.is_empty() && day(above.created_at) == day(post.create_at)
+                });
+                if above.is_none() {
+                    activity.clear();
+                }
+                activity.push(entry);
+                if let Some(above) = above {
+                    above.source = activity_text(&activity);
+                    above.blocks = self.blocks(&above.id, &above.source);
+                    continue;
+                }
+            }
             let unsent = post.id == post.pending_post_id;
             // The server lets nobody change what it sent for someone.
             let own_words = mine && may_edit && !unsent && !system && !private && !auto_reply;
@@ -4602,15 +4638,15 @@ impl State {
                 saved: self.saved.contains(&post.id),
                 pinned: post.is_pinned,
                 following: post.is_following.unwrap_or_default(),
-                source: if concealed {
-                    String::new()
-                } else {
-                    post.message.clone()
+                blocks: match &said {
+                    _ if concealed => Vec::new(),
+                    Some(said) => self.blocks(&post.id, said),
+                    None => self.blocks_in(post, &post.message),
                 },
-                blocks: if concealed {
-                    Vec::new()
-                } else {
-                    self.blocks_in(post, &post.message)
+                source: match said {
+                    _ if concealed => String::new(),
+                    Some(said) => said,
+                    None => post.message.clone(),
                 },
                 reactions,
                 images: files

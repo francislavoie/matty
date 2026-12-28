@@ -37,6 +37,9 @@ import 'suggestions.dart';
 import 'transitions.dart';
 import 'writing.dart';
 
+/// Room under the newest message to say who is typing.
+const _typingRoom = 22.0;
+
 /// Opens a channel, or the thread [rootId] starts. Its messages come from the
 /// phone in a few milliseconds, so it waits for them: the screen slides in
 /// whole and nothing on it moves afterwards. What the phone does not have
@@ -803,6 +806,18 @@ class _ConversationState extends State<Conversation> with ForAccount {
     return false;
   }
 
+  /// Where the thread is: the channel it was opened from, or the one around the
+  /// message it starts with.
+  void _toChannel() {
+    final places = _core.places.value;
+    final above = places.length < 2 ? null : places[places.length - 2];
+    if (above == (channel: widget.channel.id, root: '')) {
+      Navigator.pop(context);
+    } else {
+      openConversation(context, widget.channel, showing: widget.rootId);
+    }
+  }
+
   void _openDetails() => Navigator.push(
     context,
     MaterialPageRoute<void>(
@@ -817,18 +832,17 @@ class _ConversationState extends State<Conversation> with ForAccount {
     final channel = core.latest(widget.channel);
     final about = core.about[channel.id];
     final archived = about?.archived ?? channel.archived;
-    final sub =
-        core.typingIn(channel.id, widget.rootId) ??
-        (_isThread
-            ? channel.name
-            : archived
-            ? 'Archived channel'
-            : switch (channel.kind == .direct ? 0 : channel.members) {
-                // Always a line, so the name above stays put when the count comes.
-                0 => presenceWord(channel.presence) ?? channelKind(channel),
-                1 => '1 member',
-                final members => '$members members',
-              });
+    final sub = _isThread
+        ? channel.name
+        : archived
+        ? 'Archived channel'
+        : switch (channel.kind == .direct ? 0 : channel.members) {
+            // Always a line, so the name above stays put when the count comes.
+            0 => presenceWord(channel.presence) ?? channelKind(channel),
+            1 => '1 member',
+            final members => '$members members',
+          };
+    final typing = core.typingIn(channel.id, widget.rootId);
     final posts = _posts ?? const <PostRow>[];
     final deleted = _isThread && _shown && posts.isEmpty;
     final writes = !archived && (about?.canPost ?? true) && !deleted;
@@ -840,7 +854,7 @@ class _ConversationState extends State<Conversation> with ForAccount {
         title: GestureDetector(
           behavior: .opaque,
           excludeFromSemantics: true,
-          onTap: _isThread ? null : _openDetails,
+          onTap: _isThread ? _toChannel : _openDetails,
           child: SizedBox(
             width: .infinity,
             height: kToolbarHeight,
@@ -868,7 +882,9 @@ class _ConversationState extends State<Conversation> with ForAccount {
                         sub,
                         overflow: .ellipsis,
                         style: text.bodySmall!.copyWith(
-                          color: ColorScheme.of(context).onSurfaceVariant,
+                          color: _isThread
+                              ? ColorScheme.of(context).primary
+                              : ColorScheme.of(context).onSurfaceVariant,
                         ),
                       ),
                     ],
@@ -949,7 +965,7 @@ class _ConversationState extends State<Conversation> with ForAccount {
                                             parent: const AlwaysScrollableScrollPhysics(),
                                           ),
                                           keyboardDismissBehavior: .onDrag,
-                                          padding: const .symmetric(vertical: 8),
+                                          padding: const .only(top: 8, bottom: _typingRoom),
                                           itemCount: posts.length,
                                           // A row keeps its state when a newer one moves it up.
                                           findChildIndexCallback: (key) {
@@ -969,6 +985,24 @@ class _ConversationState extends State<Conversation> with ForAccount {
                           ),
                           if (_up && posts.isNotEmpty)
                             Align(alignment: .bottomRight, child: _wayDown()),
+                          // In the room below the newest message, so nothing moves.
+                          if (typing != null)
+                            Align(
+                              alignment: .bottomCenter,
+                              child: Container(
+                                width: .infinity,
+                                color: ColorScheme.of(context).surface,
+                                padding: const .fromLTRB(16, 0, 16, 2),
+                                child: Text(
+                                  typing,
+                                  maxLines: 1,
+                                  overflow: .ellipsis,
+                                  style: text.bodySmall!.copyWith(
+                                    color: ColorScheme.of(context).onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -1097,7 +1131,7 @@ class _ConversationState extends State<Conversation> with ForAccount {
       slivers: [
         SliverPadding(
           key: _newer,
-          padding: const .only(bottom: 8),
+          padding: const .only(bottom: _typingRoom),
           sliver: SliverList.builder(
             itemCount: posts.length - 1 - center,
             itemBuilder: (context, index) => _row(posts, center + 1 + index),

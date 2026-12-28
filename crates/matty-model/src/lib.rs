@@ -40,6 +40,7 @@ pub mod search_terms;
 pub mod sections;
 pub mod sidebar;
 pub mod slash;
+pub mod system;
 pub mod teams;
 pub mod threads;
 pub mod usernames;

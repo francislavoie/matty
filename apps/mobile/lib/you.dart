@@ -119,7 +119,7 @@ class const YouTab({super.key}) extends StatelessWidget {
             const Divider(),
             SettingRow(
               LucideIcons.server,
-              'Server',
+              'Servers',
               // The demo has no real server, nor others to switch to.
               value: core.accounts.current?.name ?? 'Demo',
               onTap: core.accounts.current == null ? null : () => open(const ServersScreen()),

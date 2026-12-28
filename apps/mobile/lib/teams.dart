@@ -233,7 +233,8 @@ Future<void> showTeamMenu(BuildContext context) => showSheet(context, (sheet, cl
   final here = accounts.current;
   final team = teams.where((team) => team.id == teamId).firstOrNull;
   return [
-    if (accounts.all.length > 1) ...[
+    // The demo has none.
+    if (accounts.all.isNotEmpty) ...[
       const SheetTitle('Servers'),
       for (final server in accounts.all)
         Semantics(
@@ -848,21 +849,22 @@ class _TeamPeopleScreenState extends State<TeamPeopleScreen> with Waits {
         onFilter: (text) => setState(() => _filter = text),
         row: (person) => PersonTile(
           person,
-          onTap: person.id == core.me?.id
-              ? null
-              : () => showPerson(
-                  context,
-                  person,
-                  place: 'team',
-                  onAdmin: rights.manage
-                      ? () => rust.setTeamAdmin(
-                          teamId: widget.team.id,
-                          userId: person.id,
-                          admin: !person.admin,
-                        )
-                      : null,
-                  onRemove: rights.manage ? () => _remove(person) : null,
-                ),
+          onTap: () {
+            final manages = rights.manage && person.id != core.me?.id;
+            showPerson(
+              context,
+              person,
+              place: 'team',
+              onAdmin: manages
+                  ? () => rust.setTeamAdmin(
+                      teamId: widget.team.id,
+                      userId: person.id,
+                      admin: !person.admin,
+                    )
+                  : null,
+              onRemove: manages ? () => _remove(person) : null,
+            );
+          },
         ),
       ),
     );

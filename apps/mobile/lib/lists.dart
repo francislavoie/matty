@@ -221,7 +221,10 @@ class _PinnedScreenState extends State<PinnedScreen> with Waits {
       final rows => ListView.separated(
         itemCount: rows.length,
         separatorBuilder: (_, _) => const Divider(),
-        itemBuilder: (context, index) => ActivityTile(rows[index]),
+        itemBuilder: (context, index) => ActivityTile(
+          rows[index],
+          onHold: () => showFoundMenu(context, rows[index], unpins: true),
+        ),
       ),
     },
   );
@@ -532,7 +535,10 @@ class _SearchScreenState extends State<SearchScreen> {
       itemCount: shown.length + (more ? 1 : 0),
       separatorBuilder: (_, _) => const Divider(),
       itemBuilder: (context, index) {
-        if (index < shown.length) return ActivityTile(shown[index]);
+        if (index < shown.length) {
+          final row = shown[index];
+          return ActivityTile(row, onHold: () => showFoundMenu(context, row));
+        }
         // Few of the next ones may match, so they come one page at a time.
         if (narrowed && _askedAt != pages && !moreFailed) {
           return ConstrainedBox(
@@ -1020,7 +1026,7 @@ Future<void> showPerson(
             ],
           ),
         ),
-      const Divider(),
+      if (person.id != Core.read(context).me?.id) const Divider(),
       if (Core.read(context).me?.hasDetails ?? false)
         SheetAction(
           LucideIcons.idCard,
@@ -1101,7 +1107,10 @@ List<PersonRow> othersNamed(MattyCore core, String filter, List<ChannelRow> show
 }
 
 /// Picks who to write to.
-class const NewMessageScreen({super.key}) extends StatefulWidget {
+///
+/// It starts with [chosen], whom the new group is to have too.
+class const NewMessageScreen({super.key, final Set<String> chosen = const {}})
+    extends StatefulWidget {
   @override
   State<NewMessageScreen> createState() => _NewMessageScreenState();
 }
@@ -1109,8 +1118,9 @@ class const NewMessageScreen({super.key}) extends StatefulWidget {
 class _NewMessageScreenState extends State<NewMessageScreen> with Waits {
   String _filter = '';
 
-  /// Who a group message goes to. A tap on one person opens theirs at once.
-  final _chosen = <String>{};
+  /// Who it goes to: one person, or a group.
+  late final _chosen = {...widget.chosen};
+  final _search = TextEditingController();
   bool _opening = false;
 
   /// Mattermost has groups of up to eight, with the user.
@@ -1126,7 +1136,12 @@ class _NewMessageScreenState extends State<NewMessageScreen> with Waits {
         );
       return;
     }
-    setState(() => _chosen.remove(id) || _chosen.add(id));
+    setState(() {
+      if (!_chosen.remove(id)) _chosen.add(id);
+      // The next name is typed into an empty box.
+      _search.clear();
+      _filter = '';
+    });
   }
 
   Future<void> _open() async {
@@ -1151,6 +1166,12 @@ class _NewMessageScreenState extends State<NewMessageScreen> with Waits {
   }
 
   @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final all = Core.of(context).people;
     final people = all?.named(_filter) ?? const <PersonRow>[];
@@ -1158,12 +1179,13 @@ class _NewMessageScreenState extends State<NewMessageScreen> with Waits {
       appBar: AppBar(
         titleSpacing: 0,
         title: const Text('New message'),
-        actions: [if (_chosen.isNotEmpty) BarButton('Start', onPressed: _opening ? null : _open)],
+        actions: [BarButton('Start', onPressed: _opening || _chosen.isEmpty ? null : _open)],
       ),
       body: Column(
         children: [
           SearchBox(
             'Search people',
+            controller: _search,
             autofocus: true,
             onChanged: (text) => setState(() => _filter = text.toLowerCase()),
           ),
@@ -1200,17 +1222,15 @@ class _NewMessageScreenState extends State<NewMessageScreen> with Waits {
                       final id = people[index].id;
                       return PersonTile(
                         people[index],
-                        onTap: () => _chosen.isEmpty
-                            ? messagePerson(context, id, replace: true)
-                            : _choose(id),
-                        end: IconButton(
-                          tooltip: 'Choose for a group',
-                          onPressed: () => _choose(id),
-                          icon: _chosen.contains(id)
+                        onTap: () => _choose(id),
+                        end: Padding(
+                          padding: const .all(12),
+                          child: _chosen.contains(id)
                               ? Icon(
                                   LucideIcons.circleCheck,
                                   size: 24,
                                   color: ColorScheme.of(context).primary,
+                                  semanticLabel: 'Chosen',
                                 )
                               : Icon(
                                   LucideIcons.circle,

@@ -4978,7 +4978,7 @@ impl Live {
                                 .collect();
                             update.refused = Some(t!(
                                 "refused-add-members",
-                                names = transcript::name_list(&names),
+                                names = matty_model::system::name_list(&names),
                                 reason = error.as_str()
                             ));
                         }

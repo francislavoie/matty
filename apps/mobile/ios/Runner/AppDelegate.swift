@@ -93,8 +93,12 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
           UIApplication.shared.registerForRemoteNotifications()
         }
       }
+    case "ask":
+      center.requestAuthorization(options: [.alert, .badge, .sound]) { _, _ in
+        DispatchQueue.main.async { answer(nil) }
+      }
     case "notify":
-      // Asked here too, for servers that cannot send any.
+      // Asked here too, for someone who has not been.
       center.requestAuthorization(options: [.alert, .badge, .sound]) { allowed, _ in
         guard allowed else { return }
         let content = UNMutableNotificationContent()

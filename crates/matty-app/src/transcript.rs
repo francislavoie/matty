@@ -12,6 +12,7 @@ use matty_api::models::{Post as ApiPost, User};
 use matty_model::acknowledgements::not_acknowledged;
 use matty_model::authors::{self, AUTO_REPLY, AiGenerated, webhook_name};
 pub(crate) use matty_model::messages::within_group;
+use matty_model::system::{Activity, People, activity_text, system_text};
 use matty_notify::MentionKeys;
 
 use crate::attachments::PostFile;
@@ -82,6 +83,11 @@ pub fn channel_model(
     roots: &[ApiPost],
 ) -> ChannelModel {
     let today = viewer.today();
+    let people = People {
+        me: viewer.user_id,
+        users,
+        name: &|user| viewer.name(user),
+    };
     let mut rows: Vec<Post> = Vec::new();
     let mut run = MessageRun::default();
     // Joins and leaves since the last other row, combined into one row.
@@ -111,7 +117,7 @@ pub fn channel_model(
         if !viewer.join_leave && matty_model::joins::is_others(post, viewer.user_id) {
             continue;
         }
-        if let Some(entry) = Activity::of(post, users, viewer) {
+        if let Some(entry) = Activity::of(post, &people) {
             let last = rows.last_mut().filter(|last| {
                 matches!(last.kind, PostKind::System { activity: true, .. })
                     && last.day == day
@@ -147,7 +153,7 @@ pub fn channel_model(
             // A system row breaks the run of one author's posts.
             run = MessageRun::default();
             thread = None;
-            if let Some(text) = system_text(post, users, viewer) {
+            if let Some(text) = system_text(post, &people) {
                 let change = matches!(
                     post.kind.as_str(),
                     "system_header_change" | "system_purpose_change" | "system_displayname_change"
@@ -347,9 +353,16 @@ fn display_post(
         PostKind::Unsupported(post.kind.clone().into())
     };
     let body = match kind {
-        PostKind::System { .. } => system_text(post, users, viewer)
-            .unwrap_or_else(|| post.message.clone())
-            .into(),
+        PostKind::System { .. } => system_text(
+            post,
+            &People {
+                me: viewer.user_id,
+                users,
+                name: &|user| viewer.name(user),
+            },
+        )
+        .unwrap_or_else(|| post.message.clone())
+        .into(),
         _ if ephemeral => match add_to_channel_offer(post) {
             Some(offer) => format!("{}\n\n{offer}", post.message).into(),
             None => post.message.clone().into(),
@@ -480,209 +493,6 @@ fn system_post(
         date,
         body: text.into(),
         ..Default::default()
-    }
-}
-
-/// A string prop, or empty.
-fn prop<'a>(post: &'a ApiPost, key: &str) -> &'a str {
-    post.props
-        .get(key)
-        .and_then(|value| value.as_str())
-        .unwrap_or_default()
-}
-
-/// How a system message names someone: "You" for the viewer, then their
-/// display name, then the username the post carries, then "Someone".
-fn person(id: &str, username: &str, users: &HashMap<String, User>, viewer: &Viewer<'_>) -> String {
-    if !id.is_empty() && id == viewer.user_id {
-        return "You".into();
-    }
-    if username.is_empty() || users.contains_key(id) {
-        viewer.name_of(id, users)
-    } else {
-        format!("@{username}")
-    }
-}
-
-/// What a join, leave, add or remove did, worded as the web app does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Verb {
-    JoinChannel,
-    JoinChannelAsGuest,
-    LeaveChannel,
-    AddToChannel,
-    AddGuestToChannel,
-    RemoveFromChannel,
-    JoinTeam,
-    LeaveTeam,
-    AddToTeam,
-    RemoveFromTeam,
-}
-
-impl Verb {
-    fn of(kind: &str) -> Option<Self> {
-        Some(match kind {
-            "system_join_channel" => Self::JoinChannel,
-            "system_guest_join_channel" => Self::JoinChannelAsGuest,
-            "system_leave_channel" => Self::LeaveChannel,
-            "system_add_to_channel" => Self::AddToChannel,
-            "system_add_guest_to_chan" => Self::AddGuestToChannel,
-            "system_remove_from_channel" => Self::RemoveFromChannel,
-            "system_join_team" => Self::JoinTeam,
-            "system_leave_team" => Self::LeaveTeam,
-            "system_add_to_team" => Self::AddToTeam,
-            "system_remove_from_team" => Self::RemoveFromTeam,
-            _ => return None,
-        })
-    }
-
-    /// The predicate after `names`, without the actor of an add. As in
-    /// the web app, an add takes "were" for you or three or more people
-    /// ("You were added", "Ada and Sam added"), a removal "was" for one
-    /// other person.
-    fn words(self, names: &[String]) -> &'static str {
-        let you = matches!(names, [only] if only == "You");
-        let were = you || names.len() > 1;
-        let were_added = you || names.len() > 2;
-        match self {
-            Self::JoinChannel => "joined the channel",
-            Self::JoinChannelAsGuest => "joined the channel as a guest",
-            Self::LeaveChannel => "left the channel",
-            Self::AddToChannel if were_added => "were added to the channel by",
-            Self::AddToChannel => "added to the channel by",
-            Self::AddGuestToChannel if were_added => "were added to the channel as a guest by",
-            Self::AddGuestToChannel => "added to the channel as a guest by",
-            Self::RemoveFromChannel if were => "were removed from the channel",
-            Self::RemoveFromChannel => "was removed from the channel",
-            Self::JoinTeam => "joined the team",
-            Self::LeaveTeam => "left the team",
-            Self::AddToTeam if were_added => "were added to the team by",
-            Self::AddToTeam => "added to the team by",
-            Self::RemoveFromTeam if were => "were removed from the team",
-            Self::RemoveFromTeam => "was removed from the team",
-        }
-    }
-}
-
-/// One join, leave, add or remove: who it happened to and, for an add,
-/// who did it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Activity {
-    verb: Verb,
-    who: String,
-    by: Option<String>,
-}
-
-impl Activity {
-    fn of(post: &ApiPost, users: &HashMap<String, User>, viewer: &Viewer<'_>) -> Option<Self> {
-        let verb = Verb::of(&post.kind)?;
-        let name = |id_key: &str, name_key: &str, fallback_id: &str| {
-            let id = Some(prop(post, id_key))
-                .filter(|id| !id.is_empty())
-                .unwrap_or(fallback_id);
-            person(id, prop(post, name_key), users, viewer)
-        };
-        let actor = || person(&post.user_id, prop(post, "username"), users, viewer);
-        Some(match verb {
-            Verb::AddToChannel | Verb::AddGuestToChannel | Verb::AddToTeam => Self {
-                verb,
-                who: name("addedUserId", "addedUsername", ""),
-                by: Some(actor()),
-            },
-            Verb::RemoveFromChannel | Verb::RemoveFromTeam => Self {
-                verb,
-                who: name("removedUserId", "removedUsername", &post.user_id),
-                by: None,
-            },
-            _ => Self {
-                verb,
-                who: actor(),
-                by: None,
-            },
-        })
-    }
-}
-
-/// "Ada", "Ada and Sam", "Ada, Sam and Lena", "Ada, Sam and 3 others".
-pub(crate) fn name_list(names: &[String]) -> String {
-    match names {
-        [] => String::new(),
-        [one] => one.clone(),
-        [first, second] => format!("{first} and {second}"),
-        [first, second, third] => format!("{first}, {second} and {third}"),
-        [first, second, rest @ ..] => format!("{first}, {second} and {} others", rest.len()),
-    }
-}
-
-/// One sentence per kind of change, in the order they first happened, a
-/// line each: "Ada, Sam and 3 others joined the channel.\nLena left the
-/// channel."
-fn activity_text(entries: &[Activity]) -> String {
-    let mut groups: Vec<(Verb, Option<&str>, Vec<String>)> = Vec::new();
-    for entry in entries {
-        let by = entry.by.as_deref();
-        let group = match groups
-            .iter_mut()
-            .position(|(verb, actor, _)| *verb == entry.verb && *actor == by)
-        {
-            Some(index) => &mut groups[index],
-            None => {
-                groups.push((entry.verb, by, Vec::new()));
-                groups.last_mut().expect("just pushed")
-            }
-        };
-        if !group.2.contains(&entry.who) {
-            group.2.push(entry.who.clone());
-        }
-    }
-    groups
-        .iter()
-        .map(|(verb, by, names)| {
-            let words = verb.words(names);
-            match by {
-                Some(by) => format!("{} {words} {by}.", name_list(names)),
-                None => format!("{} {words}.", name_list(names)),
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-/// The sentence for a system post other than a join or leave, in the web
-/// app's wording; the server's own text for types Matty does not word
-/// itself. `None` when there is nothing to say.
-fn system_text(
-    post: &ApiPost,
-    users: &HashMap<String, User>,
-    viewer: &Viewer<'_>,
-) -> Option<String> {
-    if let Some(activity) = Activity::of(post, users, viewer) {
-        return Some(activity_text(&[activity]));
-    }
-    let actor = || person(&post.user_id, prop(post, "username"), users, viewer);
-    let server_text = || Some(post.message.trim().to_string()).filter(|text| !text.is_empty());
-    let change = |what: &str, old: &str, new: &str| {
-        let (old, new) = (prop(post, old).trim(), prop(post, new).trim());
-        match (old.is_empty(), new.is_empty()) {
-            (true, true) => server_text(),
-            (false, true) => Some(format!(
-                "{} removed the channel {what} (was: {old})",
-                actor()
-            )),
-            (true, false) => Some(format!("{} updated the channel {what} to: {new}", actor())),
-            (false, false) => Some(format!(
-                "{} updated the channel {what} from: {old} to: {new}",
-                actor()
-            )),
-        }
-    };
-    match post.kind.as_str() {
-        "system_header_change" => change("header", "old_header", "new_header"),
-        "system_purpose_change" => change("purpose", "old_purpose", "new_purpose"),
-        "system_displayname_change" => change("display name", "old_displayname", "new_displayname"),
-        "system_channel_deleted" => Some(format!("{} archived the channel", actor())),
-        "system_channel_restored" => Some(format!("{} unarchived the channel", actor())),
-        _ => server_text(),
     }
 }
 
@@ -871,34 +681,6 @@ fn image_sizes(post: &ApiPost) -> Vec<(SharedString, u32, u32)> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn adds_and_removals_read_as_the_web_app_words_them() {
-        let entry = |verb, who: &str, by: Option<&str>| Activity {
-            verb,
-            who: who.to_owned(),
-            by: by.map(str::to_owned),
-        };
-        let add = |who: &[&str]| {
-            activity_text(
-                &who.iter()
-                    .map(|who| entry(Verb::AddToChannel, who, Some("Ada")))
-                    .collect::<Vec<_>>(),
-            )
-        };
-        assert_eq!(add(&["You"]), "You were added to the channel by Ada.");
-        assert_eq!(add(&["Sam"]), "Sam added to the channel by Ada.");
-        assert_eq!(
-            add(&["Sam", "Lena"]),
-            "Sam and Lena added to the channel by Ada."
-        );
-        assert_eq!(
-            add(&["Sam", "Lena", "Zed"]),
-            "Sam, Lena and Zed were added to the channel by Ada."
-        );
-        let removed = |who: &str| activity_text(&[entry(Verb::RemoveFromTeam, who, None)]);
-        assert_eq!(removed("You"), "You were removed from the team.");
-        assert_eq!(removed("Sam"), "Sam was removed from the team.");
-    }
     use crate::sidebar::ChannelKind;
     use matty_api::models::Reaction;
 
@@ -1277,20 +1059,6 @@ mod tests {
         // The row sits where the first change happened.
         assert_eq!(model.posts[0].id, "j0");
         assert_eq!(model.posts[0].time, 12 * 60);
-    }
-
-    #[test]
-    fn name_lists_shorten_past_three() {
-        let names = |n: usize| -> Vec<String> {
-            ["A", "B", "C", "D", "E"][..n]
-                .iter()
-                .map(|name| name.to_string())
-                .collect()
-        };
-        assert_eq!(name_list(&names(1)), "A");
-        assert_eq!(name_list(&names(2)), "A and B");
-        assert_eq!(name_list(&names(3)), "A, B and C");
-        assert_eq!(name_list(&names(5)), "A, B and 3 others");
     }
 
     #[test]

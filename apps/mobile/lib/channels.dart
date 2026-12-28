@@ -433,7 +433,7 @@ class const ChannelDetails(final ChannelRow channel, {super.key}) extends Statel
             if (!archived) ...[
               (
                 icon: LucideIcons.star,
-                label: 'Favorite',
+                label: row.favorite ? 'Favorited' : 'Favorite',
                 on: row.favorite,
                 onTap: () => rust.favoriteChannel(channelId: row.id, favorite: !row.favorite),
               ),
@@ -458,6 +458,13 @@ class const ChannelDetails(final ChannelRow channel, {super.key}) extends Statel
                     builder: (_) => SearchScreen(searchInChannel(channelId: row.id), run: false),
                   ),
                 ),
+              ),
+            if (row.kind == .group)
+              (
+                icon: LucideIcons.userPlus,
+                label: 'Add people',
+                on: false,
+                onTap: () => _addToGroup(context, row),
               ),
             if (!archived && (row.kind == .public || row.kind == .private))
               (about?.canAdd ?? false)
@@ -1159,6 +1166,23 @@ class _EditBannerScreenState extends State<EditBannerScreen> with ForAccount {
   );
 }
 
+/// A group message cannot get more people, so this starts another with those in
+/// [group] and whoever the user adds.
+Future<void> _addToGroup(BuildContext context, ChannelRow group) async {
+  final core = Core.read(context);
+  await openList(
+    context,
+    load: () => rust.loadMembers(channelId: group.id),
+    ready: () => core.members.containsKey(group.id),
+    builder: (_) => NewMessageScreen(
+      chosen: {
+        for (final person in core.members[group.id] ?? const <PersonRow>[])
+          if (person.id != core.me?.id) person.id,
+      },
+    ),
+  );
+}
+
 Future<void> _openMembers(BuildContext context, ChannelRow channel) async {
   final core = Core.read(context);
   await openList(
@@ -1212,22 +1236,23 @@ class _MembersScreenState extends State<MembersScreen> with Waits {
       onFilter: (text) => setState(() => _filter = text),
       row: (person) => PersonTile(
         person,
-        onTap: person.id == Core.read(context).me?.id
-            ? null
-            : () => showPerson(
-                context,
-                person,
-                onAdmin: (Core.read(context).about[widget.channel.id]?.canSetAdmins ?? false)
-                    ? () => rust.setChannelAdmin(
-                        channelId: widget.channel.id,
-                        userId: person.id,
-                        admin: !person.admin,
-                      )
-                    : null,
-                onRemove: (Core.read(context).about[widget.channel.id]?.canRemove ?? false)
-                    ? () => _remove(person)
-                    : null,
-              ),
+        onTap: () {
+          final core = Core.read(context);
+          final about = core.about[widget.channel.id];
+          final me = person.id == core.me?.id;
+          showPerson(
+            context,
+            person,
+            onAdmin: !me && (about?.canSetAdmins ?? false)
+                ? () => rust.setChannelAdmin(
+                    channelId: widget.channel.id,
+                    userId: person.id,
+                    admin: !person.admin,
+                  )
+                : null,
+            onRemove: !me && (about?.canRemove ?? false) ? () => _remove(person) : null,
+          );
+        },
       ),
     ),
   );

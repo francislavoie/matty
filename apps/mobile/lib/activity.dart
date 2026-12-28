@@ -1,10 +1,12 @@
 import 'package:flutter/foundation.dart' show mergeSort;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'conversation.dart';
 import 'core.dart';
 import 'dates.dart';
+import 'forward.dart';
 import 'message.dart';
 import 'parts.dart';
 import 'priority.dart';
@@ -127,6 +129,12 @@ Future<void> _showMenu(BuildContext context, ActivityRow row) {
 
   final pinned = row.pinnedAt != null;
   return showActions(context, mention ? 'Mention' : 'Thread', [
+    if (row.rootId.isNotEmpty)
+      (
+        LucideIcons.cornerUpLeft,
+        'Open in channel',
+        () => openConversation(context, row.channel, showing: row.rootId),
+      ),
     if (row.done)
       (LucideIcons.undo2, 'Mark as to do', () => choices.finishMention(postId: id, done: false))
     else ...[
@@ -146,8 +154,67 @@ Future<void> _showMenu(BuildContext context, ActivityRow row) {
         pinned ? 'Unpin' : 'Pin to top',
         () => choices.pinThread(rootId: id, pin: !pinned),
       ),
-      (LucideIcons.bellOff, 'Unfollow thread', () => rust.followThread(rootId: id, follow: false)),
+      (LucideIcons.bellOff, 'Unfollow thread', () => followThread(context, id, follow: false)),
     ],
+  ]);
+}
+
+/// Follows a thread or a message, or stops, and says so: where it was chosen
+/// nothing else shows it.
+void followThread(BuildContext context, String rootId, {required bool follow}) {
+  rust.followThread(rootId: rootId, follow: follow);
+  final core = Core.read(context);
+  final account = core.account;
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text(follow ? 'Following. New replies show in Activity.' : 'No longer following'),
+        persist: false,
+        action: SnackBarAction(
+          label: 'Undo',
+          onPressed: () {
+            if (core.account == account) rust.followThread(rootId: rootId, follow: !follow);
+          },
+        ),
+      ),
+    );
+}
+
+/// What can be done with a message in a list of found or pinned ones, without
+/// opening it. [unpins] when it is one of those pinned in its channel.
+Future<void> showFoundMenu(BuildContext context, ActivityRow row, {bool unpins = false}) {
+  context = lasting(context);
+  final core = Core.read(context);
+  final saved = core.saved?.any((other) => other.postId == row.postId) ?? false;
+  final channel = row.channel;
+  return showActions(context, 'Message', [
+    (LucideIcons.forward, 'Forward', () => forwardMessage(context, row.postId)),
+    (
+      saved ? LucideIcons.bookmarkMinus : LucideIcons.bookmark,
+      saved ? 'Remove from saved' : 'Save message',
+      () => rust.setSaved(postId: row.postId, saved: !saved),
+    ),
+    (
+      LucideIcons.link,
+      'Copy link',
+      () {
+        Clipboard.setData(ClipboardData(text: rust.linkTo(postId: row.postId)));
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Link copied')));
+      },
+    ),
+    if (row.rootId.isNotEmpty)
+      (
+        LucideIcons.cornerUpLeft,
+        'Open in channel',
+        () => openConversation(context, channel, showing: row.rootId),
+      ),
+    if (unpins && (core.about[channel.id]?.canPost ?? true))
+      (
+        LucideIcons.pinOff,
+        'Unpin from channel',
+        () => rust.setPinned(postId: row.postId, pinned: false),
+      ),
   ]);
 }
 

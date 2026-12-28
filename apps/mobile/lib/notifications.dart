@@ -128,8 +128,8 @@ class Notifications(final MattyCore _core, final GlobalKey<NavigatorState> _navi
     );
   }
 
-  /// Has the account's server send its notifications here. The user is asked
-  /// only once there is a server that can.
+  /// Has the account's server send its notifications here, if it can. Either
+  /// way the user is asked whether Matty may show any.
   Future<void> _tell(SavedAccount account) async {
     final session = account.account;
     // Someone can sign out while the server or the user is still to answer.
@@ -138,6 +138,8 @@ class Notifications(final MattyCore _core, final GlobalKey<NavigatorState> _navi
     if (left()) return;
     if (can != null) _core.knowCanNotify(account, can);
     if (can == false) {
+      // Now rather than with the first message, which would interrupt someone.
+      await _channel.invokeMethod('ask');
       // Perhaps only until the plugin has reached Apple, or an admin adds it.
       _again.add(session);
       return;

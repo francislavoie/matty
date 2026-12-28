@@ -9,7 +9,7 @@ import 'src/rust/api/rows.dart';
 
 /// The groups of emoji, in the order the picker lists them.
 enum const _Group(final String id, final String label, final IconData icon) {
-  own('', 'This server’s', LucideIcons.building2),
+  own('', 'Custom', LucideIcons.building2),
   smileys('smileys-emotion', 'Smileys and emotion', LucideIcons.smile),
   people('people-body', 'People', LucideIcons.hand),
   animals('animals-nature', 'Animals and nature', LucideIcons.leaf),

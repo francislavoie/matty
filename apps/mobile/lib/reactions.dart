@@ -217,12 +217,10 @@ class _WhoReactedState extends State<_WhoReacted> {
                   return PersonTile(
                     person,
                     end: _Glyph(chip),
-                    onTap: person.id == Core.read(context).me?.id
-                        ? null
-                        : () {
-                            Navigator.pop(context);
-                            showPerson(widget.screen, person);
-                          },
+                    onTap: () {
+                      Navigator.pop(context);
+                      showPerson(widget.screen, person);
+                    },
                   );
                 },
               ),

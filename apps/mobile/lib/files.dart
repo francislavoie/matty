@@ -614,7 +614,12 @@ class _FileListState extends State<FileList> {
       return;
     }
     final pictures = files.where((file) => file.image != null).toList();
-    openImages(context, [for (final picture in pictures) picture.image!], pictures.indexOf(file));
+    openImages(
+      context,
+      [for (final picture in pictures) picture.image!],
+      first: pictures.indexOf(file),
+      by: [for (final picture in pictures) picture.author],
+    );
   }
 
   @override
@@ -767,11 +772,14 @@ ImageProvider inMessage(Uint8List bytes) =>
     ResizeImage(MemoryImage(bytes), width: 1200, height: 1200, policy: .fit);
 
 /// A message's images: one in its own shape, more as pairs of equal tiles, so
-/// a handful of photos does not fill the screen. A tap shows the whole image.
-class const AttachedImages(final List<ImageTile> images, {super.key}) extends StatelessWidget {
+/// a handful of photos does not fill the screen. A tap shows the whole image
+/// and that it is from [by].
+class const AttachedImages(final List<ImageTile> images, {super.key, final String by = ''})
+    extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    void open(int index) => openImages(context, images, index);
+    void open(int index) =>
+        openImages(context, images, first: index, by: List.filled(images.length, by));
     if (images case [final image]) return AttachedImage(image, onTap: () => open(0));
     return Padding(
       padding: const .only(top: 8, bottom: 4),
@@ -876,24 +884,34 @@ class const _ImageTile(final ImageTile image, {required final VoidCallback onTap
 }
 
 /// Shows a message's pictures over the whole screen, from [first].
-Future<void> openImages(BuildContext context, List<ImageTile> images, [int first = 0]) =>
-    Navigator.push(
-      context,
-      PageRouteBuilder<void>(
-        // What is under it shows while the picture is pulled away.
-        opaque: false,
-        fullscreenDialog: true,
-        pageBuilder: (_, _, _) => ImageScreen(images, first),
-        transitionsBuilder: (_, animation, _, child) =>
-            FadeTransition(opacity: animation, child: child),
-        transitionDuration: const Duration(milliseconds: 180),
-        reverseTransitionDuration: const Duration(milliseconds: 180),
-      ),
-    );
+Future<void> openImages(
+  BuildContext context,
+  List<ImageTile> images, {
+  int first = 0,
+  List<String> by = const [],
+}) => Navigator.push(
+  context,
+  PageRouteBuilder<void>(
+    // What is under it shows while the picture is pulled away.
+    opaque: false,
+    fullscreenDialog: true,
+    pageBuilder: (_, _, _) => ImageScreen(images, first, by),
+    transitionsBuilder: (_, animation, _, child) =>
+        FadeTransition(opacity: animation, child: child),
+    transitionDuration: const Duration(milliseconds: 180),
+    reverseTransitionDuration: const Duration(milliseconds: 180),
+  ),
+);
 
 /// A message's pictures over the whole screen, one at a time.
-class const ImageScreen(final List<ImageTile> images, final int first, {super.key})
-    extends StatefulWidget {
+class const ImageScreen(
+  final List<ImageTile> images,
+  final int first,
+
+  /// Who each one is from, where that is known.
+  final List<String> by, {
+  super.key,
+}) extends StatefulWidget {
   @override
   State<ImageScreen> createState() => _ImageScreenState();
 }
@@ -964,10 +982,21 @@ class _ImageScreenState extends State<ImageScreen> {
         backgroundColor: Colors.black.withValues(alpha: 1 - (_pulled.abs() / 500).clamp(0, .7)),
         appBar: AppBar(
           titleSpacing: 0,
-          title: Text(
-            image.name,
-            overflow: .ellipsis,
-            style: TextTheme.of(context).titleMedium!.copyWith(color: Colors.white),
+          title: Column(
+            crossAxisAlignment: .start,
+            children: [
+              Text(
+                image.name,
+                overflow: .ellipsis,
+                style: TextTheme.of(context).titleMedium!.copyWith(color: Colors.white),
+              ),
+              if (widget.by.elementAtOrNull(_at) case final by? when by.isNotEmpty)
+                Text(
+                  by,
+                  overflow: .ellipsis,
+                  style: TextTheme.of(context).bodySmall!.copyWith(color: Colors.white70),
+                ),
+            ],
           ),
           leading: IconButton(
             tooltip: 'Close',
