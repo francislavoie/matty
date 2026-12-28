@@ -142,6 +142,8 @@ pub enum CoreEvent {
         /// They run to the newest one. After `show_message` they can stop
         /// short of it, and `load_newer` brings the next.
         at_end: bool,
+        /// They run from the channel's first one.
+        at_start: bool,
     },
     /// An open channel's messages could not be loaded, and the phone has none
     /// from before. Opening it again tries again.
@@ -796,6 +798,16 @@ pub struct PersonRow {
     pub presence: Option<Presence>,
     /// They are an admin of the channel whose members are listed.
     pub admin: bool,
+    /// Their first and last name, when that is not the name to show.
+    pub full_name: String,
+    /// What they do, in their own words, or empty.
+    pub position: String,
+    /// Their custom status.
+    pub status: Option<StatusLine>,
+    /// How far their clock is ahead of UTC, in seconds, when known.
+    pub clock: Option<i32>,
+    /// A program and not a person.
+    pub bot: bool,
 }
 
 /// Whether someone is here.
@@ -963,6 +975,8 @@ pub struct ChannelRow {
     pub user_id: Option<String>,
     /// Whether they are here, when known.
     pub presence: Option<Presence>,
+    /// The other person's custom status.
+    pub status: Option<StatusLine>,
     /// The user's direct message with themselves.
     pub is_me: bool,
     /// The last message of a direct or group message on one line, starting

@@ -58,6 +58,7 @@ use crate::teams::TeamRights;
 use crate::threads::ThreadsModel;
 use crate::transcript::Viewer;
 use crate::{attachments, channel, clock, decoded_images, interactive, offline, t, transcript};
+use matty_model::sections::{dm_limit, shown_conversations};
 
 mod extras;
 mod popout;
@@ -5776,12 +5777,7 @@ impl Live {
         } else {
             team_id
         };
-        let path = match channel.kind.as_str() {
-            "D" => format!("messages/@{}", channel.display_name),
-            "G" => format!("messages/{}", channel.name),
-            _ => format!("channels/{}", channel.name),
-        };
-        self.team_link(team_id, &path)
+        self.team_link(team_id, &matty_model::messages::channel_path(channel))
     }
 
     fn team_name(&self) -> Option<SharedString> {
@@ -5953,43 +5949,6 @@ pub(crate) fn unreads_section(categories: &mut [Category], kept: Option<&str>) -
 /// How many direct and group messages the sidebar shows when the user has
 /// not chosen, as in the web app.
 const DM_LIMIT: usize = 40;
-
-/// The user's "Number of direct messages to show": a number, with the web
-/// app's "All" stored as a large one; `None` while they never chose.
-fn dm_limit(preferences: &[Preference]) -> Option<usize> {
-    preferences
-        .iter()
-        .find(|p| p.category == "sidebar_settings" && p.name == "limit_visible_dms_gms")
-        .and_then(|p| p.value.trim().parse().ok())
-        .filter(|limit| *limit > 0)
-}
-
-/// Which of a Direct messages category's conversations show (#619), in
-/// its order: the `limit` most recent, and any older one that is unread or
-/// open, as the web app does.
-fn shown_conversations(
-    channels: &[&SidebarChannel],
-    limit: usize,
-    open: Option<&str>,
-    deactivated: impl Fn(&SidebarChannel) -> bool,
-) -> Vec<bool> {
-    // A deactivated person's conversation shows only while unread or
-    // open, as in Mattermost (#1000).
-    let mut recent: Vec<usize> = (0..channels.len())
-        .filter(|&index| !deactivated(channels[index]))
-        .collect();
-    recent.sort_by_key(|&index| Reverse(channels[index].active_at));
-    let mut shown = vec![false; channels.len()];
-    for index in recent.into_iter().take(limit) {
-        shown[index] = true;
-    }
-    for (index, channel) in channels.iter().enumerate() {
-        if channel.unreads.is_unread() || open == Some(channel.id.as_str()) {
-            shown[index] = true;
-        }
-    }
-    shown
-}
 
 /// What sign-in does about a status the user set themselves, as the
 /// official client's "Your status is set to Away" prompt.
@@ -6783,71 +6742,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn deactivated_people_drop_out_unless_unread_or_open() {
-        let gone = SidebarChannel {
-            active_at: 9,
-            ..channel("gone", "D", 0, 0)
-        };
-        let here = SidebarChannel {
-            active_at: 1,
-            ..channel("here", "D", 0, 0)
-        };
-        let both = [&gone, &here];
-        let is_gone = |channel: &SidebarChannel| channel.id == "gone";
-        assert_eq!(
-            shown_conversations(&both, 20, None, is_gone),
-            vec![false, true]
-        );
-        assert_eq!(
-            shown_conversations(&both, 20, Some("gone"), is_gone),
-            vec![true, true]
-        );
-        let unread = SidebarChannel {
-            unreads: Unreads {
-                messages: 1,
-                ..Default::default()
-            },
-            ..gone.clone()
-        };
-        assert_eq!(
-            shown_conversations(&[&unread, &here], 20, None, is_gone),
-            vec![true, true]
-        );
-    }
-
-    #[test]
-    fn direct_messages_show_the_most_recent_plus_unread_and_open() {
-        let dms: Vec<SidebarChannel> = (0..30)
-            .map(|at| SidebarChannel {
-                active_at: at,
-                ..channel(&format!("d{at}"), "D", 0, 0)
-            })
-            .collect();
-        let shown = |dms: &[SidebarChannel], limit, open| {
-            dms.iter()
-                .zip(shown_conversations(
-                    &dms.iter().collect::<Vec<_>>(),
-                    limit,
-                    open,
-                    |_| false,
-                ))
-                .filter(|(_, shown)| *shown)
-                .map(|(dm, _)| dm.id.clone())
-                .collect::<Vec<_>>()
-        };
-        // The 20 newest, in the category's own order.
-        let newest: Vec<String> = (10..30).map(|at| format!("d{at}")).collect();
-        assert_eq!(shown(&dms, 20, None), newest);
-        // An old unread one and the open one show as well.
-        let mut with_unread = dms.clone();
-        with_unread[2].unreads.messages = 1;
-        let mut expected = vec!["d2".to_owned(), "d5".to_owned()];
-        expected.extend(newest.iter().cloned());
-        assert_eq!(shown(&with_unread, 20, Some("d5")), expected);
-        assert_eq!(shown(&dms, 10_000, None).len(), 30);
-    }
-
-    #[test]
     fn invites_report_what_went_out_and_why_the_rest_did_not() {
         let mut live = live();
         let outcome = |email: &str, error: Option<&str>| matty_api::InviteOutcome {
@@ -7007,21 +6901,6 @@ pub(crate) mod tests {
         live.join_leave_default = true;
         live.join_leave_chosen = Some(false);
         assert!(!live.join_leave());
-    }
-
-    #[test]
-    fn the_dm_limit_comes_from_sidebar_settings() {
-        let pref = |value: &str| matty_api::models::Preference {
-            category: "sidebar_settings".into(),
-            name: "limit_visible_dms_gms".into(),
-            value: value.into(),
-            ..Default::default()
-        };
-        assert_eq!(dm_limit(&[]), None);
-        assert_eq!(dm_limit(&[pref("40")]), Some(40));
-        assert_eq!(dm_limit(&[pref("10000")]), Some(10_000));
-        assert_eq!(dm_limit(&[pref("lots")]), None);
-        assert_eq!(dm_limit(&[pref("0")]), None);
     }
 
     pub(crate) fn team(id: &str) -> TeamWithUnreads {

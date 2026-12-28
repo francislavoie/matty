@@ -169,17 +169,23 @@ class const PresenceAvatar({
       .busy => colors.error,
       .offline || null => colors.outline,
     };
+    final dot = switch (size) {
+      < 32 => 12.0,
+      < 60 => 14.0,
+      _ => 20.0,
+    };
     return Stack(
       clipBehavior: .none,
       children: [
         Avatar(userId: userId, name: name, size: size),
         if (presence != null)
           Positioned(
-            right: -2,
-            bottom: -2,
+            // On the edge of the circle.
+            right: size * .146 - dot / 2,
+            bottom: size * .146 - dot / 2,
             child: Container(
-              width: 14,
-              height: 14,
+              width: dot,
+              height: dot,
               padding: const .all(2),
               decoration: ShapeDecoration(color: colors.surface, shape: const CircleBorder()),
               child: DecoratedBox(
@@ -550,6 +556,66 @@ class const SheetAction(
     );
   }
 }
+
+/// The few things done most, side by side.
+class const ActionBoxes(
+  final List<({IconData icon, String label, bool on, VoidCallback onTap})> actions, {
+  super.key,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final colors = ColorScheme.of(context);
+    return Padding(
+      padding: const .all(16),
+      child: Row(
+        spacing: 8,
+        children: [
+          for (final (:icon, :label, :on, :onTap) in actions)
+            Expanded(
+              child: Semantics(
+                button: true,
+                toggled: on ? true : null,
+                child: Material(
+                  color: on ? colors.primaryContainer : colors.surfaceContainer,
+                  borderRadius: .circular(10),
+                  clipBehavior: .antiAlias,
+                  child: InkWell(
+                    onTap: onTap,
+                    child: Padding(
+                      padding: const .symmetric(horizontal: 4, vertical: 10),
+                      child: Column(
+                        spacing: 6,
+                        children: [
+                          Icon(
+                            icon,
+                            size: 22,
+                            color: on ? colors.onPrimaryContainer : colors.onSurfaceVariant,
+                          ),
+                          Text(
+                            label,
+                            maxLines: 1,
+                            overflow: .ellipsis,
+                            style: TextTheme.of(context).labelMedium!
+                                .copyWith(color: on ? colors.onPrimaryContainer : colors.onSurface),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A custom status, unless its time has passed.
+StatusLine? notEnded(StatusLine? status) => switch (status) {
+  StatusLine(:final until) when until > 0 && until < DateTime.now().millisecondsSinceEpoch => null,
+  final status => status,
+};
 
 /// A context for what a sheet starts, when a row in a list opens it. The row can
 /// be gone by the time the user has chosen.

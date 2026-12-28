@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'channels.dart';
 import 'core.dart';
 import 'form.dart';
 import 'notes.dart';
@@ -68,6 +69,13 @@ Future<void> showChannelMenu(BuildContext context, ChannelRow row) {
       row.muted ? 'Unmute' : 'Mute',
       () => row.muted ? rust.muteChannel(channelId: row.id, mute: false) : chooseMute(context, row),
     ),
+    (
+      LucideIcons.info,
+      'Details',
+      () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ChannelDetails(row))),
+    ),
+    if (row.kind case .public || .private)
+      (LucideIcons.link, 'Copy link', () => copyChannelLink(context, row)),
     (LucideIcons.folderInput, 'Move to section', () => _moveTo(context, row, place)),
     if (place.canMoveUp) (LucideIcons.arrowUp, 'Move up', () => move(true)),
     if (place.canMoveDown) (LucideIcons.arrowDown, 'Move down', () => move(false)),
@@ -79,6 +87,7 @@ Future<void> showChannelMenu(BuildContext context, ChannelRow row) {
       (LucideIcons.eyeOff, 'Hide from Home', () => _hide(context, row)),
     if (row.kind case .direct || .group)
       (LucideIcons.x, 'Close conversation', () => rust.closeConversation(channelId: row.id)),
+    if (row.canLeave) (LucideIcons.logOut, 'Leave channel', () => leaveChannel(context, row)),
   ]);
 }
 

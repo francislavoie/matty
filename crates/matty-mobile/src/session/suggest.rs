@@ -546,7 +546,7 @@ impl State {
     }
 }
 
-fn full_name(user: &User) -> String {
+pub(super) fn full_name(user: &User) -> String {
     format!("{} {}", user.first_name, user.last_name)
         .trim()
         .to_owned()

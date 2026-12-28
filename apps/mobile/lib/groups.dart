@@ -297,6 +297,9 @@ class _GroupEditScreenState extends State<GroupEditScreen> {
           username: me.username,
           name: me.name,
           presence: me.presence,
+          bot: false,
+          fullName: '',
+          position: '',
           admin: false,
         ),
       for (final person in others ?? const <PersonRow>[])

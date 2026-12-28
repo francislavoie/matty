@@ -3,8 +3,9 @@
 
 use std::cmp::Reverse;
 
-use crate::sidebar::SidebarSection;
+use crate::sidebar::{SidebarChannel, SidebarSection};
 use icu_normalizer::DecomposingNormalizerBorrowed;
+use matty_api::models::Preference;
 
 /// Mattermost's limit on a section's name.
 pub const MAX_NAME: usize = 22;
@@ -147,9 +148,47 @@ impl NameOrder {
     }
 }
 
+/// The user's "Number of direct messages to show": a number, with the web
+/// app's "All" stored as a large one; `None` while they never chose.
+pub fn dm_limit(preferences: &[Preference]) -> Option<usize> {
+    preferences
+        .iter()
+        .find(|p| p.category == "sidebar_settings" && p.name == "limit_visible_dms_gms")
+        .and_then(|p| p.value.trim().parse().ok())
+        .filter(|limit| *limit > 0)
+}
+
+/// Which of a Direct messages category's conversations show (#619), in
+/// its order: the `limit` most recent, and any older one that is unread or
+/// open, as the web app does.
+pub fn shown_conversations(
+    channels: &[&SidebarChannel],
+    limit: usize,
+    open: Option<&str>,
+    deactivated: impl Fn(&SidebarChannel) -> bool,
+) -> Vec<bool> {
+    // A deactivated person's conversation shows only while unread or
+    // open, as in Mattermost (#1000).
+    let mut recent: Vec<usize> = (0..channels.len())
+        .filter(|&index| !deactivated(channels[index]))
+        .collect();
+    recent.sort_by_key(|&index| Reverse(channels[index].active_at));
+    let mut shown = vec![false; channels.len()];
+    for index in recent.into_iter().take(limit) {
+        shown[index] = true;
+    }
+    for (index, channel) in channels.iter().enumerate() {
+        if channel.unreads.is_unread() || open == Some(channel.id.as_str()) {
+            shown[index] = true;
+        }
+    }
+    shown
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sidebar::Unreads;
 
     #[test]
     fn sections_take_the_channels_mattermost_lets_them() {
@@ -205,5 +244,103 @@ mod tests {
         names.reverse();
         names.sort_by_cached_key(|name| NameOrder::of(name));
         assert_eq!(names, ordered);
+    }
+
+    fn channel(id: &str) -> SidebarChannel {
+        SidebarChannel {
+            id: id.into(),
+            kind: "D".into(),
+            name: String::new(),
+            display_name: String::new(),
+            dm_user_id: None,
+            dm_user: None,
+            unreads: Unreads::default(),
+            muted: false,
+            last_post_at: 0,
+            active_at: 0,
+            last_viewed_at: 0,
+            shared: false,
+            purpose: String::new(),
+        }
+    }
+
+    #[test]
+    fn deactivated_people_drop_out_unless_unread_or_open() {
+        let gone = SidebarChannel {
+            active_at: 9,
+            ..channel("gone")
+        };
+        let here = SidebarChannel {
+            active_at: 1,
+            ..channel("here")
+        };
+        let both = [&gone, &here];
+        let is_gone = |channel: &SidebarChannel| channel.id == "gone";
+        assert_eq!(
+            shown_conversations(&both, 20, None, is_gone),
+            vec![false, true]
+        );
+        assert_eq!(
+            shown_conversations(&both, 20, Some("gone"), is_gone),
+            vec![true, true]
+        );
+        let unread = SidebarChannel {
+            unreads: Unreads {
+                messages: 1,
+                ..Default::default()
+            },
+            ..gone.clone()
+        };
+        assert_eq!(
+            shown_conversations(&[&unread, &here], 20, None, is_gone),
+            vec![true, true]
+        );
+    }
+
+    #[test]
+    fn direct_messages_show_the_most_recent_plus_unread_and_open() {
+        let dms: Vec<SidebarChannel> = (0..30)
+            .map(|at| SidebarChannel {
+                active_at: at,
+                ..channel(&format!("d{at}"))
+            })
+            .collect();
+        let shown = |dms: &[SidebarChannel], limit, open| {
+            dms.iter()
+                .zip(shown_conversations(
+                    &dms.iter().collect::<Vec<_>>(),
+                    limit,
+                    open,
+                    |_| false,
+                ))
+                .filter(|(_, shown)| *shown)
+                .map(|(dm, _)| dm.id.clone())
+                .collect::<Vec<_>>()
+        };
+        // The 20 newest, in the category's own order.
+        let newest: Vec<String> = (10..30).map(|at| format!("d{at}")).collect();
+        assert_eq!(shown(&dms, 20, None), newest);
+        // An old unread one and the open one show as well.
+        let mut with_unread = dms.clone();
+        with_unread[2].unreads.messages = 1;
+        let mut expected = vec!["d2".to_owned(), "d5".to_owned()];
+        expected.extend(newest.iter().cloned());
+        assert_eq!(shown(&with_unread, 20, Some("d5")), expected);
+        assert_eq!(shown(&dms, 10_000, None).len(), 30);
+    }
+
+    #[test]
+    fn the_dm_limit_comes_from_sidebar_settings() {
+        let pref = |value: &str| Preference {
+            category: "sidebar_settings".into(),
+            name: "limit_visible_dms_gms".into(),
+            value: value.into(),
+            ..Default::default()
+        };
+        assert_eq!(dm_limit(&[]), None);
+        assert_eq!(dm_limit(&[pref("40")]), Some(40));
+        assert_eq!(dm_limit(&[pref("10000")]), Some(10_000));
+        assert_eq!(dm_limit(&[pref("lots")]), None);
+        assert_eq!(dm_limit(&[pref("0")]), None);
     }
 }

@@ -26,7 +26,16 @@ import 'src/rust/api/attachments.dart';
 import 'src/rust/api/burn.dart' show burnsAfter;
 import 'src/rust/api/rows.dart';
 
-enum _Source { photos, camera, files, gif, priority, burn, replies }
+/// What can go with a message.
+enum const Extra(final String label, final IconData icon) {
+  photos('Photos and videos', LucideIcons.image),
+  camera('Take a photo', LucideIcons.camera),
+  files('Files', LucideIcons.paperclip),
+  gif('GIF', LucideIcons.film),
+  priority('Priority', LucideIcons.circleAlert),
+  burn('Burn-on-read', LucideIcons.flame),
+  replies('Saved replies', LucideIcons.messageSquareQuote),
+}
 
 /// A file on the phone.
 typedef PickedFile = ({String path, String name});
@@ -38,25 +47,27 @@ typedef NewAttachment = ({String path, String name, int size, bool named});
 /// Asks what to add to the message being written: files from somewhere, or in a
 /// channel its priority or that it is deleted once it is read, where the
 /// server has that. [onWords] adds to its text:
-/// what a GIF or one of the user's saved replies says.
+/// what a GIF or one of the user's saved replies says. With [extra] it does not
+/// ask.
 Future<void> attachFiles(
   BuildContext context,
   String channelId,
   String rootId, {
+  Extra? extra,
   required Future<void> Function(Future<String?> Function() pick) onWords,
   required Future<String?> Function() replies,
 }) async {
   final core = Core.read(context);
   final workspace = core.workspace;
-  final source = await _ask(
-    context,
-    title: 'Add to message',
-    files: core.me?.takesFiles ?? true,
-    gifs: core.me?.hasGifs ?? false,
-    priority: rootId.isEmpty && (core.me?.canPrioritize ?? false),
-    burn: rootId.isEmpty && burnsAfter(channelId: channelId) != null,
-    replies: true,
-  );
+  final source =
+      extra ??
+      await _ask(context, [
+        if (core.me?.takesFiles ?? true) ..._files,
+        if (core.me?.hasGifs ?? false) .gif,
+        if (rootId.isEmpty && (core.me?.canPrioritize ?? false)) .priority,
+        if (rootId.isEmpty && burnsAfter(channelId: channelId) != null) .burn,
+        .replies,
+      ]);
   if (source == null) return;
   if (source == .replies || source == .gif) {
     if (context.mounted) await onWords(source == .gif ? () => pickGif(context) : replies);
@@ -113,7 +124,7 @@ int _bytes(String path) {
 /// Asks for one file, and where from.
 Future<PickedFile?> pickFile(BuildContext context) async {
   final core = Core.read(context);
-  final source = await _ask(context, title: 'Add a file');
+  final source = await _ask(context, _files);
   if (source == null) return null;
   final picked = await _pick(core, source, many: false);
   if (picked.isEmpty) return null;
@@ -121,34 +132,20 @@ Future<PickedFile?> pickFile(BuildContext context) async {
   return (path: file.path, name: named ? file.name : _nameFor(file.name, const []));
 }
 
-Future<_Source?> _ask(
-  BuildContext context, {
-  required String title,
-  bool files = true,
-  bool gifs = false,
-  bool priority = false,
-  bool burn = false,
-  bool replies = false,
-}) => pickOne(
+const _files = <Extra>[.photos, .camera, .files];
+
+Future<Extra?> _ask(BuildContext context, List<Extra> extras) => openSheet(
   context,
-  title: title,
-  choices: [
-    if (files) ...const [
-      (.photos, 'Photos and videos'),
-      (.camera, 'Take a photo'),
-      (.files, 'Files'),
-    ],
-    if (gifs) (.gif, 'GIF'),
-    if (priority) (.priority, 'Priority'),
-    if (burn) (.burn, 'Burn-on-read'),
-    if (replies) (.replies, 'Saved replies'),
-  ],
+  (context) => SheetRows([
+    for (final extra in extras)
+      SheetAction(extra.icon, extra.label, onTap: () => Navigator.pop(context, extra)),
+  ]),
 );
 
 /// What the user picks, and whether the phone knows its name.
 Future<List<(XFile, {bool named})>> _pick(
   MattyCore core,
-  _Source source, {
+  Extra source, {
   required bool many,
 }) async {
   // Phones have to be told that any file will do.

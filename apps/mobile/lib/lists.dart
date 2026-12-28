@@ -10,6 +10,7 @@ import 'core.dart';
 import 'dates.dart';
 import 'details.dart';
 import 'files.dart';
+import 'home.dart';
 import 'later.dart';
 import 'notes.dart';
 import 'parts.dart';
@@ -318,11 +319,11 @@ class _SearchScreenState extends State<SearchScreen> {
     _search(_terms);
   }
 
-  /// Asks once for everyone, to finish `from:` with.
+  /// Asks once for everyone, to name them and to finish `from:` with.
   void _knowPeople() {
-    if (!_box.text.contains('from:')) return;
+    if (_box.text.isEmpty) return;
     _box.removeListener(_knowPeople);
-    rust.loadPeople();
+    needPeople(Core.read(context));
   }
 
   void _search(String terms) {
@@ -357,6 +358,48 @@ class _SearchScreenState extends State<SearchScreen> {
     } else {
       _focus.requestFocus();
     }
+  }
+
+  /// What the words written name: channels and people, the best match first.
+  Widget _named(MattyCore core, String written) {
+    final filter = written.toLowerCase();
+    final channels = core.sections
+        .expand((section) => section.channels)
+        .where((row) => row.kind == .public || row.kind == .private)
+        .named(filter);
+    final direct = core.messages.named(filter);
+    final others = othersNamed(core, filter, direct);
+    final channel = channels.firstOrNull?.match(filter) ?? 9;
+    final person = direct.firstOrNull?.match(filter) ?? 9;
+    final groups = [
+      if (channels.isNotEmpty) ...[
+        const ListHeading('Channels'),
+        for (final row in channels.take(20)) ChannelTile(row),
+      ],
+      if (direct.isNotEmpty || others.isNotEmpty) ...[
+        const ListHeading('People'),
+        for (final row in direct.take(20)) ChannelTile(row),
+        for (final row in others.take(20))
+          PersonTile(row, onTap: () => messagePerson(context, row.id)),
+      ],
+    ];
+    final split = groups.indexWhere((row) => row is ListHeading && row.text == 'People');
+    return ListView(
+      keyboardDismissBehavior: .onDrag,
+      padding: const .only(bottom: 16),
+      children: [
+        HomeRow(
+          icon: LucideIcons.search,
+          label: 'Search messages for “$written”',
+          onTap: () => _write(written, whole: true),
+        ),
+        if (person < channel && split > 0) ...[
+          ...groups.skip(split),
+          ...groups.take(split),
+        ] else
+          ...groups,
+      ],
+    );
   }
 
   /// Adds a term to what is written.
@@ -526,7 +569,7 @@ class _SearchScreenState extends State<SearchScreen> {
       body: Column(
         children: [
           SearchBox(
-            'Search messages and files',
+            'Search',
             controller: _box,
             focusNode: _focus,
             autofocus: !_runs,
@@ -550,6 +593,10 @@ class _SearchScreenState extends State<SearchScreen> {
                     itemBuilder: (_, index) =>
                         SuggestionRow(suggested[index], onPick: (row) => _write(row.value)),
                   );
+                }
+                final words = written.text.trim();
+                if (words.isNotEmpty && words != _terms && !words.contains(':')) {
+                  return _named(core, words);
                 }
                 return results!;
               },
@@ -700,10 +747,19 @@ class const _SearchHelp({
     final searches = account?.searches ?? const [];
     final pinned = account?.pinned ?? const [];
     final today = DateTime.now().toIso8601String().substring(0, 10);
+    final rows = {
+      for (final row in core.sections.expand((section) => section.channels)) row.id: row,
+      for (final row in core.messages) row.id: row,
+    };
+    final recent = core.recent.map((id) => rows[id]).nonNulls.take(5);
     return ListView(
       keyboardDismissBehavior: .onDrag,
       padding: const .only(bottom: 16),
       children: [
+        if (recent.isNotEmpty) ...[
+          const ListHeading('Recent'),
+          for (final row in recent) ChannelTile(row),
+        ],
         if (pinned.isNotEmpty) ...[
           const ListHeading('Pinned searches'),
           for (final terms in pinned) _again(core, terms, pinned: true),
@@ -887,7 +943,15 @@ Future<void> showPerson(
   return showSheet(
     context,
     (sheet, close) => [
-      PersonTile(person),
+      PersonHead(person),
+      Padding(
+        padding: const .all(16),
+        child: FilledButton.icon(
+          onPressed: () => close(() => messagePerson(context, person.id)),
+          icon: const Icon(LucideIcons.messageCircle, size: 20),
+          label: const Text('Message'),
+        ),
+      ),
       if (note.isNotEmpty)
         Padding(
           padding: const .fromLTRB(20, 0, 20, 12),
@@ -909,11 +973,6 @@ Future<void> showPerson(
           ),
         ),
       const Divider(),
-      SheetAction(
-        LucideIcons.messageCircle,
-        'Message',
-        onTap: () => close(() => messagePerson(context, person.id)),
-      ),
       if (Core.read(context).me?.hasDetails ?? false)
         SheetAction(
           LucideIcons.idCard,

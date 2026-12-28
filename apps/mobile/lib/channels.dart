@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -9,6 +10,7 @@ import 'channel_notify.dart';
 import 'conversation.dart';
 import 'core.dart';
 import 'dates.dart';
+import 'emoji.dart';
 import 'form.dart';
 import 'lists.dart';
 import 'message.dart';
@@ -336,6 +338,26 @@ Future<void> leaveChannel(BuildContext context, ChannelRow channel) async {
   Navigator.popUntil(context, (route) => route.isFirst);
 }
 
+/// Copies the address of a channel.
+void copyChannelLink(BuildContext context, ChannelRow channel) {
+  Clipboard.setData(ClipboardData(text: rust.linkToChannel(channelId: channel.id)));
+  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Link copied')));
+}
+
+/// Finds people to add to a channel.
+Future<void> openAddPeople(BuildContext context, ChannelRow channel) {
+  final core = Core.read(context);
+  return openList(
+    context,
+    load: () {
+      core.addable.remove(channel.id);
+      rust.findAddable(channelId: channel.id);
+    },
+    ready: () => core.addable.containsKey(channel.id),
+    builder: (_) => AddPeopleScreen(channel),
+  );
+}
+
 /// What a channel is for and who is in it.
 class const ChannelDetails(final ChannelRow channel, {super.key}) extends StatelessWidget {
   Future<void> _archive(BuildContext context) async {
@@ -373,23 +395,10 @@ class const ChannelDetails(final ChannelRow channel, {super.key}) extends Statel
     final row = core.latest(channel);
     final about = core.about[row.id];
     final archived = about?.archived ?? row.archived;
-    final text = TextTheme.of(context);
-    final quiet = text.bodySmall!.copyWith(color: ColorScheme.of(context).onSurfaceVariant);
-    final facts = [
-      ('Name', Text(row.realName)),
-      if (row.name != row.realName) ('Your name for it', Text(row.name)),
-      if (row.purpose.isNotEmpty) ('Purpose', Text(row.purpose)),
-      if (about != null && about.header.isNotEmpty) ('Header', Blocks(about.headerBlocks)),
-      (
-        'Who can join',
-        Text(switch (row.kind) {
-          _ when archived => 'Nobody. It is archived.',
-          .public => 'Anyone in the team',
-          .private => 'Only people who are invited',
-          .direct || .group => 'Only the people in it',
-        }),
-      ),
-    ];
+    final person = switch (row.userId) {
+      final userId? => rust.people(userIds: [userId]).firstOrNull,
+      null => null,
+    };
     return Screen(
       appBar: AppBar(
         titleSpacing: 0,
@@ -407,70 +416,104 @@ class const ChannelDetails(final ChannelRow channel, {super.key}) extends Statel
         ],
       ),
       body: ListView(
-        padding: const .symmetric(vertical: 16),
+        padding: const .only(top: 16, bottom: 24),
         children: [
-          for (final (label, value) in facts)
-            Padding(
-              padding: const .fromLTRB(16, 0, 16, 16),
-              child: Column(
-                crossAxisAlignment: .start,
-                children: [
-                  Text(label, style: quiet),
-                  DefaultTextStyle.merge(style: text.bodyLarge, child: value),
-                ],
+          if (person != null) PersonHead(person) else _ChannelHead(row, archived: archived),
+          if (about != null && about.header.isNotEmpty)
+            Padding(padding: const .fromLTRB(16, 12, 16, 0), child: Blocks(about.headerBlocks)),
+          ActionBoxes([
+            if (!archived) ...[
+              (
+                icon: LucideIcons.star,
+                label: 'Favorite',
+                on: row.favorite,
+                onTap: () => rust.favoriteChannel(channelId: row.id, favorite: !row.favorite),
               ),
-            ),
-          const Divider(),
-          if (!archived) ...[
-            Setting(
-              title: 'Favorite',
-              about: 'Shown in Favorites on Home.',
-              icon: LucideIcons.star,
-              value: row.favorite,
-              onChanged: (on) => rust.favoriteChannel(channelId: row.id, favorite: on),
-            ),
+              (
+                icon: row.muted ? LucideIcons.bellOff : LucideIcons.bell,
+                label: row.muted ? 'Muted' : 'Mute',
+                on: row.muted,
+                onTap: () => row.muted
+                    ? rust.muteChannel(channelId: row.id, mute: false)
+                    : chooseMute(context, row),
+              ),
+            ],
+            // A group message has no name to search in.
+            if (row.kind != .group)
+              (
+                icon: LucideIcons.search,
+                label: 'Search',
+                on: false,
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => SearchScreen(searchInChannel(channelId: row.id), run: false),
+                  ),
+                ),
+              ),
+            if (!archived && (row.kind == .public || row.kind == .private))
+              (about?.canAdd ?? false)
+                  ? (
+                      icon: LucideIcons.userPlus,
+                      label: 'Add people',
+                      on: false,
+                      onTap: () => openAddPeople(context, row),
+                    )
+                  : (
+                      icon: LucideIcons.link,
+                      label: 'Copy link',
+                      on: false,
+                      onTap: () => copyChannelLink(context, row),
+                    ),
+          ]),
+          if (row.kind case .public || .private)
             _More(
-              icon: LucideIcons.bellOff,
-              title: 'Mute',
-              about: switch (row.mutedUntil) {
-                _ when !row.muted => 'Off',
-                final until? => 'Until ${Moment(until).until(context)}',
-                null => 'Until you unmute it',
-              },
-              onTap: () => chooseMute(context, row),
+              icon: LucideIcons.users,
+              title: 'Members',
+              count: row.members,
+              onTap: () => _openMembers(context, row),
             ),
+          if (!archived)
             _More(
               icon: LucideIcons.bell,
               title: 'Notifications',
-              about: switch (about?.notify) {
-                final notify? when !row.muted => notifyName(notify.level ?? notify.usual),
-                _ => notifyName(row.muted ? .nothing : .mentions),
+              about: switch (row.mutedUntil) {
+                final until? when row.muted => 'Muted until ${Moment(until).until(context)}',
+                null when row.muted => 'Muted',
+                _ => switch (about?.notify) {
+                  final notify? => notifyName(notify.level ?? notify.usual),
+                  null => notifyName(.mentions),
+                },
               },
               onTap: () => openChannelNotify(context, row),
             ),
-          ],
-          // A group message has no name to search in.
-          if (row.kind != .group)
-            _More(
-              icon: LucideIcons.search,
-              title: 'Search messages and files',
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute<void>(
-                  builder: (_) => SearchScreen(searchInChannel(channelId: row.id), run: false),
-                ),
-              ),
-            ),
-          _More(
-            icon: LucideIcons.calendar,
-            title: 'Jump to date',
-            onTap: () => _jumpToDate(context, row),
-          ),
           _More(
             icon: LucideIcons.pin,
             title: 'Pinned messages',
             count: about?.pinned ?? 0,
             onTap: () => openPinned(context, row),
+          ),
+          _More(
+            icon: LucideIcons.paperclip,
+            title: 'Files',
+            onTap: () => openChannelFiles(context, row),
+          ),
+          if (about?.bookmarks case final bookmarks?
+              when bookmarks.canAdd || bookmarks.rows.isNotEmpty)
+            _More(
+              icon: LucideIcons.bookmark,
+              title: 'Bookmarks',
+              count: bookmarks.rows.length,
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(builder: (_) => BookmarksScreen(row.id)),
+              ),
+            ),
+          const Divider(height: 24),
+          _More(
+            icon: LucideIcons.calendar,
+            title: 'Jump to date',
+            onTap: () => _jumpToDate(context, row),
           ),
           if (row.kind != .direct)
             _More(
@@ -484,34 +527,13 @@ class const ChannelDetails(final ChannelRow channel, {super.key}) extends Statel
                   openNote(context, .channel, row.id, hint: 'Who to ask, where to find things'),
             ),
           _More(
-            icon: LucideIcons.link,
+            icon: LucideIcons.bookmarkPlus,
             title: 'My links',
             count: choices.channelLinks(channelId: row.id).length,
             onTap: () => openOwnLinks(context, row.id),
           ),
-          if (about?.bookmarks case final bookmarks?
-              when bookmarks.canAdd || bookmarks.rows.isNotEmpty)
-            _More(
-              icon: LucideIcons.bookmark,
-              title: 'Bookmarks',
-              count: bookmarks.rows.length,
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute<void>(builder: (_) => BookmarksScreen(row.id)),
-              ),
-            ),
-          _More(
-            icon: LucideIcons.paperclip,
-            title: 'Files',
-            onTap: () => openChannelFiles(context, row),
-          ),
-          if (row.kind case .public || .private)
-            _More(
-              icon: LucideIcons.users,
-              title: 'Members',
-              count: row.members,
-              onTap: () => _openMembers(context, row),
-            ),
+          if (!archived && (about?.canAdd ?? true) && row.kind != .group)
+            SheetAction(LucideIcons.link, 'Copy link', onTap: () => copyChannelLink(context, row)),
           if (about?.bannerSettings case final banner?)
             _More(
               icon: LucideIcons.flag,
@@ -536,33 +558,34 @@ class const ChannelDetails(final ChannelRow channel, {super.key}) extends Statel
               title: 'Convert to private channel',
               onTap: () => _convertGroup(context, row),
             ),
+          const Divider(height: 24),
           if (row.kind case .direct || .group)
-            _More(
-              icon: LucideIcons.x,
-              title: 'Close conversation',
+            SheetAction(
+              LucideIcons.x,
+              'Close conversation',
               onTap: () {
                 rust.closeConversation(channelId: row.id);
                 Navigator.popUntil(context, (route) => route.isFirst);
               },
             ),
           if (row.canLeave && !archived)
-            _More(
-              icon: LucideIcons.logOut,
-              title: 'Leave channel',
+            SheetAction(
+              LucideIcons.logOut,
+              'Leave channel',
               danger: true,
               onTap: () => leaveChannel(context, row),
             ),
           if (about?.canArchive ?? false)
-            _More(
-              icon: LucideIcons.archive,
-              title: 'Archive channel',
+            SheetAction(
+              LucideIcons.archive,
+              'Archive channel',
               danger: true,
               onTap: () => _archive(context),
             ),
           if (about?.canUnarchive ?? false)
-            _More(
-              icon: LucideIcons.archiveRestore,
-              title: 'Unarchive channel',
+            SheetAction(
+              LucideIcons.archiveRestore,
+              'Unarchive channel',
               onTap: () => rust.unarchiveChannel(channelId: row.id),
             ),
         ],
@@ -571,39 +594,125 @@ class const ChannelDetails(final ChannelRow channel, {super.key}) extends Statel
   }
 }
 
-/// A row of a channel's details that leads somewhere, or in red one that does
-/// something that is not easily taken back.
+/// What a channel is, in words.
+String channelKind(ChannelRow row, {bool archived = false}) => switch (row.kind) {
+  _ when archived => 'Archived channel',
+  .public => 'Public channel',
+  .private => 'Private channel',
+  .group => 'Group message',
+  .direct => 'Direct message',
+};
+
+/// A channel's name and what it is for, at the top of its details.
+class const _ChannelHead(final ChannelRow row, {required final bool archived})
+    extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final text = TextTheme.of(context);
+    final quiet = text.bodyMedium!.copyWith(color: ColorScheme.of(context).onSurfaceVariant);
+    return Padding(
+      padding: const .symmetric(horizontal: 16),
+      child: Column(
+        crossAxisAlignment: .start,
+        spacing: 4,
+        children: [
+          Text(row.realName, style: text.headlineSmall!.copyWith(fontWeight: .w600)),
+          Text(channelKind(row, archived: archived), style: quiet),
+          if (row.name != row.realName) Text('You call it ${row.name}', style: quiet),
+          if (row.purpose.isNotEmpty)
+            Padding(
+              padding: const .only(top: 4),
+              child: Text(row.purpose, style: text.bodyLarge),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Who someone is: their picture and names, what they do, and whether they are
+/// here.
+class const PersonHead(final PersonRow person, {super.key}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final PersonRow(:id, :name, :username, :fullName, :position, :presence, :clock) = person;
+    final text = TextTheme.of(context);
+    final quiet = text.bodyMedium!.copyWith(color: ColorScheme.of(context).onSurfaceVariant);
+    final theirs = clock == null
+        ? null
+        : TimeOfDay.fromDateTime(DateTime.timestamp().add(Duration(seconds: clock)));
+    final elsewhere = clock != null && clock != DateTime.now().timeZoneOffset.inSeconds;
+    return Padding(
+      padding: const .symmetric(horizontal: 16),
+      child: Column(
+        spacing: 4,
+        children: [
+          Padding(
+            padding: const .only(bottom: 8),
+            child: PresenceAvatar(userId: id, name: name, presence: presence, size: 80),
+          ),
+          Text(
+            name,
+            textAlign: .center,
+            style: text.headlineSmall!.copyWith(fontWeight: .w600),
+          ),
+          Text(
+            [if (fullName.isNotEmpty) fullName, '@$username'].join(' · '),
+            textAlign: .center,
+            style: quiet,
+          ),
+          if (position.isNotEmpty) Text(position, textAlign: .center, style: text.bodyMedium),
+          if (notEnded(person.status) case final status?)
+            Row(
+              mainAxisSize: .min,
+              spacing: 6,
+              children: [
+                EmojiGlyph(name: status.name, emoji: status.emoji, size: 16),
+                if (status.text.isNotEmpty) Flexible(child: Text(status.text)),
+              ],
+            ),
+          Text(
+            [
+              ?(person.bot ? 'Bot' : presenceWord(presence)),
+              if (theirs != null && elsewhere)
+                '${MaterialLocalizations.of(context).formatTimeOfDay(theirs, alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context))} for them',
+            ].join(' · '),
+            textAlign: .center,
+            style: quiet,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A row of a channel's details that leads somewhere.
 class const _More({
   required final IconData icon,
   required final String title,
   required final VoidCallback onTap,
   final String? about,
   final int count = 0,
-  final bool danger = false,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = ColorScheme.of(context);
     final text = TextTheme.of(context);
-    final color = danger ? colors.error : null;
     return ListTile(
       // As tall as a setting, which has two lines too.
       minTileHeight: about == null ? 52 : 72,
-      iconColor: color,
-      leading: Icon(icon, size: 20),
-      title: Text(title, style: text.bodyLarge!.copyWith(color: color)),
+      leading: Icon(icon, size: 22),
+      title: Text(title, style: text.bodyLarge),
       subtitle: about == null ? null : Text(about!),
-      trailing: danger
-          ? null
-          : Row(
-              mainAxisSize: .min,
-              spacing: 8,
-              children: [
-                if (count > 0)
-                  Text('$count', style: text.bodySmall!.copyWith(color: colors.onSurfaceVariant)),
-                Icon(LucideIcons.chevronRight, size: 20, color: colors.onSurfaceVariant),
-              ],
-            ),
+      trailing: Row(
+        mainAxisSize: .min,
+        spacing: 8,
+        children: [
+          if (count > 0)
+            Text('$count', style: text.bodySmall!.copyWith(color: colors.onSurfaceVariant)),
+          Icon(LucideIcons.chevronRight, size: 20, color: colors.onSurfaceVariant),
+        ],
+      ),
       onTap: onTap,
     );
   }
@@ -1061,19 +1170,6 @@ class const MembersScreen(final ChannelRow channel, {super.key}) extends Statefu
 class _MembersScreenState extends State<MembersScreen> with Waits {
   String _filter = '';
 
-  Future<void> _add() async {
-    final core = Core.read(context);
-    await openList(
-      context,
-      load: () {
-        core.addable.remove(widget.channel.id);
-        rust.findAddable(channelId: widget.channel.id);
-      },
-      ready: () => core.addable.containsKey(widget.channel.id),
-      builder: (_) => AddPeopleScreen(widget.channel),
-    );
-  }
-
   Future<void> _remove(PersonRow person) async {
     final channel = Core.read(context).latest(widget.channel);
     final sure = await confirm(
@@ -1096,7 +1192,7 @@ class _MembersScreenState extends State<MembersScreen> with Waits {
         if (Core.of(context).about[widget.channel.id]?.canAdd ?? true)
           IconButton(
             tooltip: 'Add people',
-            onPressed: _add,
+            onPressed: () => openAddPeople(context, widget.channel),
             icon: const Icon(LucideIcons.userPlus, size: 22),
           ),
       ],

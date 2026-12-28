@@ -855,6 +855,9 @@ class ChannelRow {
   /// Whether they are here, when known.
   final Presence? presence;
 
+  /// The other person's custom status.
+  final StatusLine? status;
+
   /// The user's direct message with themselves.
   final bool isMe;
 
@@ -896,6 +899,7 @@ class ChannelRow {
     required this.lastPostAt,
     this.userId,
     this.presence,
+    this.status,
     required this.isMe,
     required this.preview,
     required this.previewBot,
@@ -925,6 +929,7 @@ class ChannelRow {
       lastPostAt.hashCode ^
       userId.hashCode ^
       presence.hashCode ^
+      status.hashCode ^
       isMe.hashCode ^
       preview.hashCode ^
       previewBot.hashCode ^
@@ -953,6 +958,7 @@ class ChannelRow {
           lastPostAt == other.lastPostAt &&
           userId == other.userId &&
           presence == other.presence &&
+          status == other.status &&
           isMe == other.isMe &&
           preview == other.preview &&
           previewBot == other.previewBot &&
@@ -1244,6 +1250,9 @@ sealed class CoreEvent with _$CoreEvent {
     /// They run to the newest one. After `show_message` they can stop
     /// short of it, and `load_newer` brings the next.
     required bool atEnd,
+
+    /// They run from the channel's first one.
+    required bool atStart,
   }) = CoreEvent_Channel;
 
   /// An open channel's messages could not be loaded, and the phone has none
@@ -2917,12 +2926,32 @@ class PersonRow {
   /// They are an admin of the channel whose members are listed.
   final bool admin;
 
+  /// Their first and last name, when that is not the name to show.
+  final String fullName;
+
+  /// What they do, in their own words, or empty.
+  final String position;
+
+  /// Their custom status.
+  final StatusLine? status;
+
+  /// How far their clock is ahead of UTC, in seconds, when known.
+  final int? clock;
+
+  /// A program and not a person.
+  final bool bot;
+
   const PersonRow({
     required this.id,
     required this.username,
     required this.name,
     this.presence,
     required this.admin,
+    required this.fullName,
+    required this.position,
+    this.status,
+    this.clock,
+    required this.bot,
   });
 
   @override
@@ -2931,7 +2960,12 @@ class PersonRow {
       username.hashCode ^
       name.hashCode ^
       presence.hashCode ^
-      admin.hashCode;
+      admin.hashCode ^
+      fullName.hashCode ^
+      position.hashCode ^
+      status.hashCode ^
+      clock.hashCode ^
+      bot.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -2942,7 +2976,12 @@ class PersonRow {
           username == other.username &&
           name == other.name &&
           presence == other.presence &&
-          admin == other.admin;
+          admin == other.admin &&
+          fullName == other.fullName &&
+          position == other.position &&
+          status == other.status &&
+          clock == other.clock &&
+          bot == other.bot;
 }
 
 /// One message.

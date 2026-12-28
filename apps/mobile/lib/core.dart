@@ -266,6 +266,12 @@ class MattyCore extends ChangeNotifier {
   /// Open channels whose messages stop short of the newest.
   final away = <String>{};
 
+  /// The channels opened last, newest first, for the search to start with.
+  final recent = <String>[];
+
+  /// Open channels whose first message is among those here.
+  final begun = <String>{};
+
   /// Open channels whose messages could not be loaded.
   final notLoaded = <String>{};
 
@@ -803,6 +809,8 @@ class MattyCore extends ChangeNotifier {
     invitable.clear();
     devices = null;
     away.clear();
+    begun.clear();
+    recent.clear();
     _stopTimers();
     members.clear();
     about.clear();
@@ -922,6 +930,7 @@ class MattyCore extends ChangeNotifier {
       case CoreEvent_Channel():
         channels[event.id] = event.posts;
         event.atEnd ? away.remove(event.id) : away.add(event.id);
+        event.atStart ? begun.add(event.id) : begun.remove(event.id);
         notLoaded.remove(event.id);
       case CoreEvent_NotLoaded():
         notLoaded.add(event.channelId);

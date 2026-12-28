@@ -271,3 +271,19 @@ class const EmojiGlyph({
     ),
   };
 }
+
+/// A name with the emoji of a custom status after it.
+class const WithStatus(final StatusLine? status, final Widget name, {super.key})
+    extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => switch (notEnded(status)) {
+    null => name,
+    final status => Row(
+      spacing: 6,
+      children: [
+        Flexible(child: name),
+        EmojiGlyph(name: status.name, emoji: status.emoji, size: 14),
+      ],
+    ),
+  };
+}

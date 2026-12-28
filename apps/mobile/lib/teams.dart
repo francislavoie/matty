@@ -262,8 +262,7 @@ Future<void> showTeamMenu(BuildContext context) => showSheet(context, (sheet, cl
         (LucideIcons.checkCheck, 'Mark all as read', () => _readAll(context, team)),
         if (rights.browse) (LucideIcons.hash, 'Browse channels', () => openBrowse(context)),
         (LucideIcons.users, 'People', () => _openPeople(context, team)),
-        if (rights.invite)
-          (LucideIcons.userPlus, 'Invite people', () => _openInvite(context, team)),
+        if (rights.invite) (LucideIcons.userPlus, 'Invite people', () => openInvite(context, team)),
         if (groups != null)
           (LucideIcons.atSign, 'User groups', () => _push(context, const GroupsScreen())),
         if (rights.integrate)
@@ -314,7 +313,8 @@ Future<void> _openPeople(BuildContext context, TeamTab team) async {
   if (context.mounted) await _push(context, TeamPeopleScreen(team));
 }
 
-Future<void> _openInvite(BuildContext context, TeamTab team) async {
+/// Opens what brings people into a team.
+Future<void> openInvite(BuildContext context, TeamTab team) async {
   final core = Core.read(context);
   core.invitable.remove(team.id);
   unawaited(rust.findInvitable(teamId: team.id));
@@ -835,7 +835,7 @@ class _TeamPeopleScreenState extends State<TeamPeopleScreen> with Waits {
           if (rights.invite)
             IconButton(
               tooltip: 'Invite people',
-              onPressed: () => _openInvite(context, widget.team),
+              onPressed: () => openInvite(context, widget.team),
               icon: const Icon(LucideIcons.userPlus, size: 22),
             ),
         ],

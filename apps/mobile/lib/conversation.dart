@@ -14,6 +14,7 @@ import 'channels.dart';
 import 'commands.dart';
 import 'core.dart';
 import 'dates.dart';
+import 'emoji.dart';
 import 'files.dart';
 import 'form.dart';
 import 'later.dart';
@@ -59,6 +60,11 @@ Future<void> openConversation(
   // Another account can open meanwhile, and this channel is not there.
   bool goesOn() => context.mounted && (from?.isActive ?? true) && core.workspace == workspace;
   final isThread = rootId.isNotEmpty;
+  if (!isThread) {
+    core.recent
+      ..remove(channel.id)
+      ..insert(0, channel.id);
+  }
   final id = isThread ? rootId : channel.id;
   List<PostRow>? posts() => isThread ? core.threads[id] : core.channels[id];
   final open = core.screens.update(id, (screens) => screens + 1, ifAbsent: () => 1);
@@ -792,14 +798,7 @@ class _ConversationState extends State<Conversation> with ForAccount {
             ? 'Archived channel'
             : switch (channel.kind == .direct ? 0 : channel.members) {
                 // Always a line, so the name above stays put when the count comes.
-                0 =>
-                  presenceWord(channel.presence) ??
-                      switch (channel.kind) {
-                        .public => 'Public channel',
-                        .private => 'Private channel',
-                        .group => 'Group message',
-                        .direct => 'Direct message',
-                      },
+                0 => presenceWord(channel.presence) ?? channelKind(channel),
                 1 => '1 member',
                 final members => '$members members',
               });
@@ -818,19 +817,35 @@ class _ConversationState extends State<Conversation> with ForAccount {
           child: SizedBox(
             width: .infinity,
             height: kToolbarHeight,
-            child: Column(
-              mainAxisAlignment: .center,
-              crossAxisAlignment: .start,
+            child: Row(
+              spacing: 10,
               children: [
-                Text(
-                  _isThread ? 'Thread' : widget.channel.name,
-                  overflow: .ellipsis,
-                  style: text.titleMedium,
-                ),
-                Text(
-                  sub,
-                  overflow: .ellipsis,
-                  style: text.bodySmall!.copyWith(color: ColorScheme.of(context).onSurfaceVariant),
+                if (channel.userId case final userId? when !_isThread)
+                  PresenceAvatar(
+                    userId: userId,
+                    name: channel.name,
+                    presence: channel.presence,
+                    size: 32,
+                  ),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: .center,
+                    crossAxisAlignment: .start,
+                    children: [
+                      Text(
+                        _isThread ? 'Thread' : widget.channel.name,
+                        overflow: .ellipsis,
+                        style: text.titleMedium,
+                      ),
+                      Text(
+                        sub,
+                        overflow: .ellipsis,
+                        style: text.bodySmall!.copyWith(
+                          color: ColorScheme.of(context).onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -880,7 +895,7 @@ class _ConversationState extends State<Conversation> with ForAccount {
                                           )
                                         : const Center(child: CircularProgressIndicator.adaptive())
                                   : posts.isEmpty
-                                  ? const EmptyNote('No messages yet.')
+                                  ? _nothingYet(channel)
                                   : center >= 0
                                   ? Opacity(
                                       opacity: _placing ? 0 : 1,
@@ -978,13 +993,14 @@ class _ConversationState extends State<Conversation> with ForAccount {
                         ],
                       ),
                 files: core.attached(channel.id, widget.rootId),
-                onAttach: () {
+                onAttach: (extra) {
                   if (mayGo('Attach it again.')) {
                     unawaited(
                       attachFiles(
                         context,
                         channel.id,
                         widget.rootId,
+                        extra: extra,
                         onWords: _addWords,
                         replies: _pickReply,
                       ),
@@ -1061,6 +1077,13 @@ class _ConversationState extends State<Conversation> with ForAccount {
     ),
   );
 
+  Widget _nothingYet(ChannelRow channel) => _isThread
+      ? const EmptyNote('No messages yet.')
+      : Align(
+          alignment: .bottomCenter,
+          child: SingleChildScrollView(reverse: true, child: ConversationStart(channel)),
+        );
+
   Widget _wayDown() {
     final colors = ColorScheme.of(context);
     const arrow = Icon(LucideIcons.arrowDown, size: 20);
@@ -1118,6 +1141,8 @@ class _ConversationState extends State<Conversation> with ForAccount {
       key: ValueKey(post.id),
       crossAxisAlignment: .stretch,
       children: [
+        if (at == 0 && !_isThread && _core.begun.contains(widget.channel.id))
+          ConversationStart(_core.latest(widget.channel)),
         if (_isThread && at == 1) ...[
           LabeledLine(switch (failed == null
               ? posts.length - 1
@@ -1149,6 +1174,64 @@ class _ConversationState extends State<Conversation> with ForAccount {
         else
           message,
       ],
+    );
+  }
+}
+
+/// The top of a conversation, above its first message: who or what it is with.
+class const ConversationStart(final ChannelRow channel, {super.key}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final colors = ColorScheme.of(context);
+    final text = TextTheme.of(context);
+    final ChannelRow(:kind, :name, :userId, :purpose) = channel;
+    final about = Core.of(context).about[channel.id];
+    return Padding(
+      padding: const .fromLTRB(16, 32, 16, 16),
+      child: Column(
+        crossAxisAlignment: .start,
+        spacing: 8,
+        children: [
+          if (userId != null)
+            PresenceAvatar(userId: userId, name: name, presence: channel.presence, size: 64)
+          else
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                color: colors.surfaceContainer,
+                borderRadius: .circular(12),
+              ),
+              child: Icon(
+                switch (kind) {
+                  .private => LucideIcons.lock,
+                  .group => LucideIcons.users,
+                  _ => LucideIcons.hash,
+                },
+                size: 26,
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+          Text(name, style: text.headlineSmall!.copyWith(fontWeight: .w600)),
+          Text(switch (kind) {
+            .direct when channel.isMe =>
+              'This is your own space. Keep notes, links and files here. Only you see them.',
+            .direct =>
+              'This is the start of your messages with $name. Only the two of you see them.',
+            .group => 'This is the start of this group. Only the people in it see it.',
+            .private =>
+              'This is the start of $name, a private channel. Only people who are added see it.',
+            .public => 'This is the start of $name. Anyone on the team can join and read it.',
+          }, style: text.bodyLarge!.copyWith(color: colors.onSurfaceVariant)),
+          if (purpose.isNotEmpty) Text(purpose, style: text.bodyLarge),
+          if ((kind == .public || kind == .private) && (about?.canAdd ?? false))
+            OutlinedButton.icon(
+              onPressed: () => openAddPeople(context, channel),
+              icon: const Icon(LucideIcons.userPlus, size: 18),
+              label: const Text('Add people'),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -1250,9 +1333,10 @@ class const Composer({
   /// How it is marked, above it.
   final Widget? tag,
 
-  /// What goes with it, and what to do with each.
+  /// What goes with it, and what to do with each. [onAttach] adds something, and
+  /// asks what when it is told nothing.
   final List<Attachment> files = const [],
-  final VoidCallback? onAttach,
+  final ValueChanged<Extra?>? onAttach,
   final ValueChanged<Attachment>? onRetry,
   final ValueChanged<Attachment>? onDetach,
   final void Function(Attachment file, String name)? onRename,
@@ -1278,26 +1362,35 @@ class const _SendButton({
   required final VoidCallback? onLater,
 }) extends StatelessWidget {
   @override
-  Widget build(BuildContext context) => MergeSemantics(
-    child: Semantics(
-      customSemanticsActions: {const CustomSemanticsAction(label: 'Send later'): ?onLater},
-      // Its words show when it is held, unless that does something.
-      child: TooltipTheme(
-        data: TooltipThemeData(triggerMode: onLater == null ? null : .manual),
-        child: IconButton(
-          tooltip: saves ? 'Save' : 'Send',
-          onPressed: onSend,
-          onLongPress: onLater,
-          icon: busy
-              ? const SizedBox.square(
-                  dimension: 20,
-                  child: CircularProgressIndicator.adaptive(semanticsLabel: 'Sending'),
-                )
-              : Icon(saves ? LucideIcons.check : LucideIcons.arrowUp),
+  Widget build(BuildContext context) {
+    final colors = ColorScheme.of(context);
+    return MergeSemantics(
+      child: Semantics(
+        customSemanticsActions: {const CustomSemanticsAction(label: 'Send later'): ?onLater},
+        // Its words show when it is held, unless that does something.
+        child: TooltipTheme(
+          data: TooltipThemeData(triggerMode: onLater == null ? null : .manual),
+          child: IconButton(
+            tooltip: saves ? 'Save' : 'Send',
+            padding: .zero,
+            onPressed: onSend,
+            onLongPress: onLater,
+            icon: busy
+                ? const SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator.adaptive(semanticsLabel: 'Sending'),
+                  )
+                : CircleAvatar(
+                    radius: 17,
+                    backgroundColor: onSend == null ? colors.surfaceContainer : colors.primary,
+                    foregroundColor: onSend == null ? colors.onSurfaceVariant : colors.onPrimary,
+                    child: Icon(saves ? LucideIcons.check : LucideIcons.arrowUp, size: 20),
+                  ),
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// How long a message is, once it is close to all that the server takes.
@@ -1334,8 +1427,13 @@ class _ComposerState extends State<Composer> {
       if (_inside) widget.onChanged?.call(_text);
     });
 
+  final _focus = FocusNode();
+
   /// The user is in the box.
   bool _inside = false;
+
+  /// The formats show in place of the other tools.
+  bool _formatting = false;
 
   /// The draft that was put in the box, and what was last to become the draft
   /// while that has not happened yet.
@@ -1387,6 +1485,7 @@ class _ComposerState extends State<Composer> {
     _leaving.cancel();
     _leave();
     _text.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
@@ -1407,6 +1506,20 @@ class _ComposerState extends State<Composer> {
       text: before.replaceRange(at.start, at.end, text),
       selection: .collapsed(offset: at.start + text.length),
     );
+  }
+
+  /// Starts a word with [sign], which brings up what it can be.
+  void _begin(String sign) {
+    final TextEditingValue(:text, :selection) = _text.value;
+    final before = selection.isValid ? selection.textBefore(text) : text;
+    insert(before.isEmpty || RegExp(r'\s$').hasMatch(before) ? sign : ' $sign');
+  }
+
+  Future<void> _addEmoji() async {
+    final choice = await pickEmoji(context);
+    if (!mounted) return;
+    if (choice != null) insert(choice.emoji.isEmpty ? ':${choice.name}: ' : choice.emoji);
+    _focus.requestFocus();
   }
 
   /// Empties the box, if [line] is still all there is in it.
@@ -1479,7 +1592,7 @@ class _ComposerState extends State<Composer> {
                 if (widget.onAttach case final attach?)
                   IconButton(
                     tooltip: 'Add to message',
-                    onPressed: attach,
+                    onPressed: () => attach(null),
                     icon: const Icon(LucideIcons.plus),
                   ),
                 Expanded(
@@ -1487,11 +1600,15 @@ class _ComposerState extends State<Composer> {
                     canRequestFocus: false,
                     skipTraversal: true,
                     onFocusChange: (inside) {
-                      _inside = inside;
+                      setState(() {
+                        _inside = inside;
+                        if (!inside) _formatting = false;
+                      });
                       widget.onChanged?.call(inside ? _text : null);
                     },
                     child: TextField(
                       controller: _text,
+                      focusNode: _focus,
                       onChanged: (text) {
                         if (text.isNotEmpty) widget.onTyping?.call();
                       },
@@ -1523,9 +1640,66 @@ class _ComposerState extends State<Composer> {
                 ),
               ],
             ),
+            AnimatedSize(
+              duration: MediaQuery.reduceMotionOf(context) ? .zero : Durations.short4,
+              curve: Easing.standard,
+              alignment: .topCenter,
+              // On its side a phone has no room for them.
+              child: _inside && MediaQuery.heightOf(context) > 500
+                  ? _tools(context)
+                  : const SizedBox(width: .infinity),
+            ),
           ],
         ),
       ),
     ),
   );
+
+  /// Right above the keyboard: what can go in the message, or how it can look.
+  Widget _tools(BuildContext context) {
+    final quiet = IconButton.styleFrom(foregroundColor: ColorScheme.of(context).onSurfaceVariant);
+    Widget tool(String label, IconData icon, VoidCallback? onPressed) =>
+        IconButton(tooltip: label, style: quiet, onPressed: onPressed, icon: Icon(icon, size: 22));
+    final attach = widget.onAttach;
+    final files = Core.of(context).me?.takesFiles ?? true;
+    return Container(
+      alignment: .centerLeft,
+      height: 44,
+      margin: const .only(top: 4),
+      child: SingleChildScrollView(
+        scrollDirection: .horizontal,
+        child: Row(
+          children: _formatting
+              ? [
+                  tool('Back', LucideIcons.x, () => setState(() => _formatting = false)),
+                  for (final (format, label, icon) in textFormats)
+                    tool(label, icon, () => _text.value = formatted(_text.value, format)),
+                ]
+              : [
+                  tool(
+                    'Formatting',
+                    LucideIcons.aLargeSmall,
+                    () => setState(() => _formatting = true),
+                  ),
+                  tool('Emoji', LucideIcons.smile, _addEmoji),
+                  tool('Mention someone', LucideIcons.atSign, () => _begin('@')),
+                  if (attach != null) ...[
+                    ValueListenableBuilder(
+                      valueListenable: _text,
+                      builder: (context, value, _) => tool(
+                        'Commands',
+                        LucideIcons.squareSlash,
+                        value.text.isEmpty ? () => _begin('/') : null,
+                      ),
+                    ),
+                    if (files) ...[
+                      tool('Photos and videos', LucideIcons.image, () => attach(.photos)),
+                      tool('Take a photo', LucideIcons.camera, () => attach(.camera)),
+                    ],
+                  ],
+                ],
+        ),
+      ),
+    );
+  }
 }

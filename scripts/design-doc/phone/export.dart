@@ -155,7 +155,7 @@ Future<String> _do(String path, Map<String, String> q) async {
       if (path == '/home') {
         nav!.popUntil((r) => r.isFirst);
       } else {
-        nav!.pop();
+        nav!.canPop() ? nav!.pop() : null;
       }
       return 'ok';
     case '/scroll':

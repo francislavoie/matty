@@ -40,7 +40,7 @@ use matty_model::ephemeral::{is_ephemeral, take_ephemeral, with_ephemeral, with_
 use matty_model::file_kinds;
 use matty_model::links::{self, LinkTarget, Opening};
 use matty_model::meetings;
-use matty_model::messages::{self, patched, permalink, within_group};
+use matty_model::messages::{self, channel_path, patched, permalink, within_group};
 use matty_model::presence::{self, OFFLINE_AFTER, TYPING_FOR};
 use matty_model::previews::{
     LinkPreview, LinkedPicture, attachment_fields, attachment_text, is_web_page, link_preview,
@@ -1209,6 +1209,10 @@ impl Session {
 
     pub fn link_to(&self, post_id: &str) -> String {
         lock(&self.state).link_to(post_id)
+    }
+
+    pub fn link_to_channel(&self, channel_id: &str) -> String {
+        lock(&self.state).link_to_channel(channel_id)
     }
 
     pub fn flag_form(&self) -> Option<FlagForm> {
@@ -2665,11 +2669,11 @@ impl State {
                     at_end,
                     failed,
                 } => {
-                    if at_start {
-                        self.begun.insert(channel_id.clone());
+                    let begun = if at_start {
+                        self.begun.insert(channel_id.clone())
                     } else {
-                        self.begun.remove(&channel_id);
-                    }
+                        self.begun.remove(&channel_id)
+                    };
                     let moved = if at_end {
                         self.away.remove(&channel_id)
                     } else {
@@ -2680,7 +2684,7 @@ impl State {
                             channel_id: channel_id.clone(),
                         });
                     }
-                    if moved {
+                    if moved || begun {
                         channels.insert(channel_id);
                     }
                 }
@@ -3207,7 +3211,13 @@ impl State {
                     self.name_threads(&id, &shown, &mut rows);
                 }
                 let posts = rows;
-                events.push(CoreEvent::Channel { id, posts, at_end });
+                let at_start = self.begun.contains(&id);
+                events.push(CoreEvent::Channel {
+                    id,
+                    posts,
+                    at_end,
+                    at_start,
+                });
             }
         }
         for root_id in threads {
@@ -3748,6 +3758,13 @@ impl State {
             name: self.names.of(user),
             presence: self.presence(&user.id, &user.username),
             admin: false,
+            full_name: Some(suggest::full_name(user))
+                .filter(|full| *full != self.names.of(user))
+                .unwrap_or_default(),
+            position: user.position.trim().to_owned(),
+            status: user.custom_status().as_ref().and_then(status_line),
+            clock: clock(user),
+            bot: user.is_bot,
         }
     }
 
@@ -4069,6 +4086,23 @@ impl State {
         )
     }
 
+    fn link_to_channel(&self, channel_id: &str) -> String {
+        let Some(channel) = self.channel(channel_id) else {
+            return String::new();
+        };
+        // Direct messages are in every team, so the one on screen will do.
+        let team = match channel.kind.as_str() {
+            "D" | "G" => self.team.clone(),
+            _ => self.team_of(channel_id),
+        };
+        let team = self.team_names.get(&team).map_or("", String::as_str);
+        format!(
+            "{}/{team}/{}",
+            self.server.trim_end_matches('/'),
+            channel_path(channel)
+        )
+    }
+
     /// The row of a channel the user can open to read: their own, or an
     /// archived one.
     fn readable(&mut self, id: &str) -> Option<ChannelRow> {
@@ -4367,6 +4401,12 @@ impl State {
                 .dm_user
                 .as_ref()
                 .and_then(|user| self.presence(&user.id, &user.username)),
+            status: channel
+                .dm_user_id
+                .as_ref()
+                .and_then(|id| self.users.get(id)?.custom_status())
+                .as_ref()
+                .and_then(status_line),
             is_me: channel.dm_user_id.as_deref() == Some(self.me.id.as_str()),
             preview,
             preview_bot,
@@ -5050,6 +5090,12 @@ fn status_line(status: &CustomStatus) -> Option<StatusLine> {
         // 0 is for never.
         until: shown.until.unwrap_or(0) * 1000,
     })
+}
+
+/// How far someone's clock is ahead of UTC now, in seconds.
+fn clock(user: &User) -> Option<i32> {
+    let zone = jiff::tz::TimeZone::get(presence::time_zone(&user.timezone)?).ok()?;
+    Some(zone.to_offset(jiff::Timestamp::now()).seconds())
 }
 
 /// What a file is by its extension.

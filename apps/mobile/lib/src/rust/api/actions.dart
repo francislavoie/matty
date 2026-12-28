@@ -653,6 +653,10 @@ List<PersonRow> people({required List<String> userIds}) =>
 String linkTo({required String postId}) =>
     RustLib.instance.api.crateApiActionsLinkTo(postId: postId);
 
+/// The web address of a channel.
+String linkToChannel({required String channelId}) =>
+    RustLib.instance.api.crateApiActionsLinkToChannel(channelId: channelId);
+
 /// Every emoji, the server's own first.
 List<EmojiChoice> emojiChoices() =>
     RustLib.instance.api.crateApiActionsEmojiChoices();

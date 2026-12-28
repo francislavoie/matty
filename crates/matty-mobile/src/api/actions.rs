@@ -753,6 +753,12 @@ pub fn link_to(post_id: String) -> String {
     session().link_to(&post_id)
 }
 
+/// The web address of a channel.
+#[frb(sync)]
+pub fn link_to_channel(channel_id: String) -> String {
+    session().link_to_channel(&channel_id)
+}
+
 /// Every emoji, the server's own first.
 #[frb(sync)]
 pub fn emoji_choices() -> Vec<EmojiChoice> {

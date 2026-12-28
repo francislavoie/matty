@@ -166,12 +166,6 @@ Future<void> _pickPresence(BuildContext context, Presence? now) async {
   );
 }
 
-/// A status, unless it has ended since the server said it.
-StatusLine? _notEnded(StatusLine? status) => switch (status) {
-  StatusLine(:final until) when until > 0 && until < DateTime.now().millisecondsSinceEpoch => null,
-  final status => status,
-};
-
 /// Waits until [done], or until the server refuses what was sent to it, and
 /// says so when it does not answer. False when it did not happen.
 Future<bool> _answered(MattyCore core, bool Function() done, Duration patience) async {
@@ -195,7 +189,7 @@ class const _StatusRow(final StatusLine? status, {required final VoidCallback on
     extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    final status = _notEnded(this.status);
+    final status = notEnded(this.status);
     if (status == null) return SettingRow(LucideIcons.smilePlus, 'Set a status', onTap: onTap);
     final text = TextTheme.of(context);
     final quiet = ColorScheme.of(context).onSurfaceVariant;
@@ -281,7 +275,7 @@ class const StatusScreen(final StatusLine? now, {super.key}) extends StatefulWid
 }
 
 class _StatusScreenState extends State<StatusScreen> with ForAccount {
-  late final StatusLine? _now = _notEnded(widget.now);
+  late final StatusLine? _now = notEnded(widget.now);
   late final _text = TextEditingController(text: _now?.text);
 
   /// The emoji's name and character.

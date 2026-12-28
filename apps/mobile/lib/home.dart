@@ -10,6 +10,7 @@ import 'conversation.dart';
 import 'channels.dart';
 import 'core.dart';
 import 'dates.dart';
+import 'emoji.dart';
 import 'lists.dart';
 import 'mfa.dart';
 import 'parts.dart';
@@ -172,10 +173,6 @@ class const ChannelsTab({super.key}) extends StatefulWidget {
 class _ChannelsTabState extends State<ChannelsTab> {
   /// Sections just closed or opened, until the server's copy says the same.
   final _tapped = <String, bool>{};
-  final _search = TextEditingController();
-  String _written = '';
-  String get _filter => _written.toLowerCase();
-
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -192,14 +189,6 @@ class _ChannelsTabState extends State<ChannelsTab> {
     rust.collapseSection(sectionId: section.id, collapsed: closed);
   }
 
-  @override
-  void dispose() {
-    _search.dispose();
-    super.dispose();
-  }
-
-  void _find(String terms) => _push(context, SearchScreen(terms));
-
   bool _hidden = false;
 
   /// A closed category still shows what is unread, as in Mattermost.
@@ -211,57 +200,13 @@ class _ChannelsTabState extends State<ChannelsTab> {
     itemBuilder: (context, index) => ChannelTile(rows[index]),
   );
 
-  /// The channels and the people a search names. What fits best comes first.
-  List<Widget> _found(MattyCore core) {
-    final channels = core.sections
-        .expand((section) => section.channels)
-        .where((row) => row.kind == .public || row.kind == .private)
-        .named(_filter);
-    final people = core.messages.named(_filter);
-    final others = othersNamed(core, _filter, people);
-    if (channels.isEmpty && people.isEmpty && others.isEmpty) {
-      return [
-        if (core.people != null)
-          const SliverToBoxAdapter(child: EmptyNote('No channel or person has that name.')),
-      ];
-    }
-    final groups = [
-      if (channels.isNotEmpty)
-        SliverMainAxisGroup(
-          key: const ValueKey('channels'),
-          slivers: [
-            const PinnedHeaderSliver(child: SectionHeader('Channels', open: true)),
-            _tiles(channels),
-          ],
-        ),
-      if (people.isNotEmpty || others.isNotEmpty)
-        SliverMainAxisGroup(
-          key: const ValueKey('people'),
-          slivers: [
-            const PinnedHeaderSliver(child: SectionHeader('People', open: true)),
-            SliverList.builder(
-              itemCount: people.length,
-              itemBuilder: (context, index) => MessageTile(people[index]),
-            ),
-            SliverList.builder(
-              itemCount: others.length,
-              itemBuilder: (context, index) => _OtherPerson(others[index]),
-            ),
-          ],
-        ),
-    ];
-    final channel = channels.firstOrNull?.match(_filter) ?? 9;
-    final person = people.firstOrNull?.match(_filter) ?? 9;
-    return person < channel ? groups.reversed.toList() : groups;
-  }
-
   @override
   Widget build(BuildContext context) {
     final core = Core.of(context);
     final all = core.sections.expand((section) => section.channels);
     final away = all.where((row) => row.away).length;
-    final screen = Screen(
-      appBar: AppBar(title: const TeamTitle(), actions: const [NewMessageButton()]),
+    return Screen(
+      appBar: AppBar(title: const TeamTitle(), actions: const [_AddButton()]),
       body: Column(
         children: [
           if (core.teams.length > 1) const SizedBox(width: .infinity, child: TeamBar()),
@@ -273,19 +218,9 @@ class _ChannelsTabState extends State<ChannelsTab> {
             child: CustomScrollView(
               keyboardDismissBehavior: .onDrag,
               slivers: [
-                SliverToBoxAdapter(
-                  child: SearchBox(
-                    'Search',
-                    controller: _search,
-                    onChanged: (text) {
-                      if (_written.isEmpty && text.isNotEmpty) needPeople(core);
-                      setState(() => _written = text);
-                    },
-                    onSearch: _find,
-                  ),
-                ),
+                const SliverToBoxAdapter(child: _SearchButton()),
                 if (core.needsMfa) const SliverToBoxAdapter(child: _MfaNeeded()),
-                if (_filter.isEmpty && core.teams.isNotEmpty)
+                if (core.teams.isNotEmpty)
                   SliverList.list(
                     children: [
                       if (core.me?.display.threads ?? true)
@@ -309,14 +244,6 @@ class _ChannelsTabState extends State<ChannelsTab> {
                       ),
                     ],
                   ),
-                if (_filter.isNotEmpty && core.teams.isNotEmpty)
-                  SliverToBoxAdapter(
-                    child: HomeRow(
-                      icon: LucideIcons.search,
-                      label: 'Search for “$_written”',
-                      onTap: () => _find(_written),
-                    ),
-                  ),
                 if (core.teams.isEmpty && !core.needsMfa)
                   SliverFillRemaining(
                     hasScrollBody: false,
@@ -324,26 +251,23 @@ class _ChannelsTabState extends State<ChannelsTab> {
                         ? const NoTeams()
                         : const Center(child: CircularProgressIndicator.adaptive()),
                   ),
-                if (_filter.isNotEmpty)
-                  ..._found(core)
-                else
-                  for (final section in core.sections)
-                    SliverMainAxisGroup(
-                      key: ValueKey(section.id),
-                      slivers: [
-                        PinnedHeaderSliver(
-                          child: SectionHeader(
-                            section.title,
-                            open: !_closed(section),
-                            muted: section.muted,
-                            onTap: section.kept ? () => _toggle(section) : null,
-                            onLongPress: () => showSectionMenu(context, section),
-                          ),
+                for (final section in core.sections)
+                  SliverMainAxisGroup(
+                    key: ValueKey(section.id),
+                    slivers: [
+                      PinnedHeaderSliver(
+                        child: SectionHeader(
+                          section.title,
+                          open: !_closed(section),
+                          muted: section.muted,
+                          onTap: section.kept ? () => _toggle(section) : null,
+                          onLongPress: () => showSectionMenu(context, section),
                         ),
-                        _tiles([...section.channels.where((row) => _shows(section, row))]),
-                      ],
-                    ),
-                if (_filter.isEmpty && away > 0)
+                      ),
+                      _tiles([...section.channels.where((row) => _shows(section, row))]),
+                    ],
+                  ),
+                if (away > 0)
                   SliverToBoxAdapter(
                     child: HomeRow(
                       icon: _hidden ? LucideIcons.eye : LucideIcons.eyeOff,
@@ -351,7 +275,7 @@ class _ChannelsTabState extends State<ChannelsTab> {
                       onTap: () => setState(() => _hidden = !_hidden),
                     ),
                   ),
-                if (_filter.isEmpty && core.teams.isNotEmpty && core.rights.browse)
+                if (core.teams.isNotEmpty && core.rights.browse)
                   SliverToBoxAdapter(
                     child: HomeRow(
                       icon: LucideIcons.plus,
@@ -366,21 +290,52 @@ class _ChannelsTabState extends State<ChannelsTab> {
         ],
       ),
     );
-    // Android's back ends the search first, while this tab is the open one.
-    return PopScope(
-      canPop: _written.isEmpty || !Visibility.of(context),
-      onPopInvokedWithResult: (popped, _) {
-        if (popped || !Visibility.of(context)) return;
-        _search.clear();
-        FocusManager.instance.primaryFocus?.unfocus();
-      },
-      child: screen,
-    );
   }
 }
 
 void _push(BuildContext context, Widget screen) =>
     Navigator.push(context, MaterialPageRoute<void>(builder: (_) => screen));
+
+/// Opens the search, and looks like the box there.
+class const _SearchButton() extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    onTap: () => _push(context, const SearchScreen('')),
+    child: const AbsorbPointer(child: ExcludeFocus(child: SearchBox('Search'))),
+  );
+}
+
+/// What can be started from Home, as in Mattermost.
+class const _AddButton() extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final MattyCore(:teams, :teamId, :rights) = Core.of(context);
+    final team = teams.where((team) => team.id == teamId).firstOrNull;
+    if (team == null) return const NewMessageButton();
+    return IconButton(
+      tooltip: 'Add',
+      onPressed: () => showSheet(
+        context,
+        (_, close) => [
+          for (final (icon, label, act) in [
+            (LucideIcons.squarePen, 'New message', () => _push(context, const NewMessageScreen())),
+            if (rights.browse) (LucideIcons.hash, 'Browse channels', () => openBrowse(context)),
+            if (rights.createPublic || rights.createPrivate)
+              (
+                LucideIcons.plus,
+                'Create channel',
+                () => _push(context, const CreateChannelScreen()),
+              ),
+            if (rights.invite)
+              (LucideIcons.userPlus, 'Invite people', () => openInvite(context, team)),
+          ])
+            SheetAction(icon, label, onTap: () => close(act)),
+        ],
+      ),
+      icon: const Icon(LucideIcons.plus),
+    );
+  }
+}
 
 /// Starts a message to someone.
 class const NewMessageButton({super.key}) extends StatelessWidget {
@@ -395,7 +350,10 @@ class const NewMessageButton({super.key}) extends StatelessWidget {
 /// One line of Home: a channel, or a list such as Drafts.
 class const HomeRow({
   super.key,
-  required final IconData icon,
+  final IconData? icon,
+
+  /// A picture in place of the icon.
+  final Widget? picture,
   required final String label,
   required final VoidCallback onTap,
   final VoidCallback? onLongPress,
@@ -403,6 +361,7 @@ class const HomeRow({
   final bool strong = false,
   final Widget? badge,
   final ColorTag? tag,
+  final StatusLine? status,
 
   /// What only its icon or its color shows, for a screen reader.
   final List<String> about = const [],
@@ -426,14 +385,20 @@ class const HomeRow({
           child: Row(
             spacing: 12,
             children: [
-              Icon(icon, size: 20, color: color),
+              SizedBox(
+                width: 24,
+                child: Center(child: picture ?? Icon(icon, size: 20, color: color)),
+              ),
               Expanded(
                 child: Tagged(
                   tag,
-                  Text(
-                    label,
-                    overflow: .ellipsis,
-                    style: text.bodyLarge!.copyWith(color: color, fontWeight: weight),
+                  WithStatus(
+                    status,
+                    Text(
+                      label,
+                      overflow: .ellipsis,
+                      style: text.bodyLarge!.copyWith(color: color, fontWeight: weight),
+                    ),
                   ),
                 ),
               ),
@@ -563,8 +528,22 @@ class const ChannelTile(final ChannelRow row, {super.key}) extends StatelessWidg
         .group => LucideIcons.users,
         .direct => LucideIcons.userRound,
       },
-      label: row.name,
-      about: [if (row.kind == .private) 'Private', if (row.muted) 'Muted'],
+      picture: switch (row.userId) {
+        final userId? => PresenceAvatar(
+          userId: userId,
+          name: row.name,
+          presence: row.presence,
+          size: 24,
+        ),
+        null => null,
+      },
+      label: row.isMe ? '${row.name} (you)' : row.name,
+      status: row.status,
+      about: [
+        ?presenceWord(row.presence),
+        if (row.kind == .private) 'Private',
+        if (row.muted) 'Muted',
+      ],
       strong: row.unread || row.mentions > 0,
       badge: row.mentions > 0 ? MentionBadge(row.mentions) : null,
       tag: row.tag,
@@ -710,10 +689,13 @@ class _MessageTileState extends State<MessageTile> {
                         Expanded(
                           child: Tagged(
                             row.tag,
-                            Text(
-                              row.isMe ? '${row.name} (you)' : row.name,
-                              overflow: .ellipsis,
-                              style: text.bodyLarge!.copyWith(fontWeight: strong ? .w600 : .w400),
+                            WithStatus(
+                              row.status,
+                              Text(
+                                row.isMe ? '${row.name} (you)' : row.name,
+                                overflow: .ellipsis,
+                                style: text.bodyLarge!.copyWith(fontWeight: strong ? .w600 : .w400),
+                              ),
                             ),
                           ),
                         ),

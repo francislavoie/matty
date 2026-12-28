@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use matty_model::sections::{CategoryKind, MAX_NAME, Sorting};
+use matty_model::sections::{CategoryKind, MAX_NAME, Sorting, dm_limit, shown_conversations};
 use matty_model::sidebar::{SidebarChannel, SidebarSection};
 use matty_sync::Command;
 
@@ -21,7 +21,7 @@ impl Session {
     }
 
     /// Moves a section past the one drawn before or after it. Those that Home
-    /// does not draw, such as Direct Messages, do not count.
+    /// does not draw, as they are empty, do not count.
     pub fn move_section(&self, section_id: String, up: bool) {
         let index = lock(&self.state).place_beside(&section_id, up);
         if let Some(index) = index {
@@ -52,10 +52,14 @@ impl Session {
     }
 }
 
+/// How many direct messages Home lists when the user has not chosen, as in
+/// Mattermost's phone app.
+const DM_LIMIT: usize = 20;
+
 /// Whether Home draws a section. One the user just made is empty, and has to
 /// be there to be filled.
 fn is_drawn(section: &SidebarSection) -> bool {
-    section.kind != "direct_messages" && (section.kind == "custom" || !section.channels.is_empty())
+    section.kind == "custom" || !section.channels.is_empty()
 }
 
 /// Whether a channel is in the section of unread ones at the top, when the
@@ -100,14 +104,32 @@ impl State {
             .collect()
     }
 
+    /// How many direct messages Home lists. Messages has them all.
+    fn dm_limit(&self) -> usize {
+        let chosen = self.display.account.as_deref().and_then(dm_limit);
+        chosen.unwrap_or(DM_LIMIT)
+    }
+
     /// The sections Home draws, each in its own order.
     pub(super) fn drawn_sections(&mut self, listed: &[SidebarSection]) -> Vec<ChannelSection> {
         let mut drawn = Vec::new();
         for section in listed.iter().filter(|section| is_drawn(section)) {
             let sorting = Sorting::of(section);
-            let mut channels: Vec<_> = section
-                .channels
-                .iter()
+            let listed: Vec<_> = section.channels.iter().collect();
+            let shown = if section.kind == "direct_messages" {
+                shown_conversations(&listed, self.dm_limit(), None, |channel| {
+                    channel
+                        .dm_user
+                        .as_ref()
+                        .is_some_and(|user| user.delete_at != 0)
+                })
+            } else {
+                vec![true; listed.len()]
+            };
+            let mut channels: Vec<_> = listed
+                .into_iter()
+                .zip(shown)
+                .filter_map(|(channel, shown)| shown.then_some(channel))
                 .map(|channel| (channel.active_at, self.channel_row(channel)))
                 .collect();
             sorting.arrange(

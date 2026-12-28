@@ -1,6 +1,7 @@
 //! Whether people are there: online, away, typing, and the user's own
 //! connection.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 /// How long a typing notice lasts without another.
@@ -50,4 +51,21 @@ impl Presence {
             Self::OutOfOffice => "ooo",
         }
     }
+}
+
+/// The zone a user's `timezone` props name: the automatic one when they
+/// chose it, else the manual one; `None` when neither is set.
+pub fn time_zone(props: &HashMap<String, String>) -> Option<&str> {
+    let automatic = props
+        .get("useAutomaticTimezone")
+        .is_some_and(|v| v == "true");
+    let key = if automatic {
+        "automaticTimezone"
+    } else {
+        "manualTimezone"
+    };
+    props
+        .get(key)
+        .filter(|zone| !zone.is_empty())
+        .map(String::as_str)
 }

@@ -1,23 +1,32 @@
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'src/rust/api/writing.dart' as rust;
 
-const _formats = [
-  (rust.TextFormat.bold, 'Bold'),
-  (rust.TextFormat.italic, 'Italic'),
-  (rust.TextFormat.strikethrough, 'Strikethrough'),
-  (rust.TextFormat.code, 'Code'),
-  (rust.TextFormat.quote, 'Quote'),
-  (rust.TextFormat.bullets, 'Bulleted list'),
-  (rust.TextFormat.numbers, 'Numbered list'),
+/// What can be done to the text that is selected, or to what is written next.
+const textFormats = [
+  (rust.TextFormat.bold, 'Bold', LucideIcons.bold),
+  (rust.TextFormat.italic, 'Italic', LucideIcons.italic),
+  (rust.TextFormat.strikethrough, 'Strikethrough', LucideIcons.strikethrough),
+  (rust.TextFormat.code, 'Code', LucideIcons.code),
+  (rust.TextFormat.quote, 'Quote', LucideIcons.textQuote),
+  (rust.TextFormat.bullets, 'Bulleted list', LucideIcons.list),
+  (rust.TextFormat.numbers, 'Numbered list', LucideIcons.listOrdered),
 ];
 
 /// The phone's own menu over a text box, with formats for what is selected.
 Widget formatMenu(BuildContext context, EditableTextState box) {
-  final TextEditingValue(:text, :selection) = box.textEditingValue;
+  final TextEditingValue(:selection) = box.textEditingValue;
   final formats = [
     if (selection.isValid && !selection.isCollapsed)
-      for (final (format, label) in _formats) (label, () => _format(box, format, text, selection)),
+      for (final (format, label, _) in textFormats)
+        (
+          label,
+          () {
+            box.userUpdateTextEditingValue(formatted(box.textEditingValue, format), .toolbar);
+            box.hideToolbar();
+          },
+        ),
   ];
   if (SystemContextMenu.isSupportedByField(box)) {
     final items = SystemContextMenu.getDefaultItems(box);
@@ -46,24 +55,23 @@ Widget formatMenu(BuildContext context, EditableTextState box) {
   );
 }
 
-void _format(EditableTextState box, rust.TextFormat format, String text, TextSelection selection) {
+/// What is written, once [format] is put on what is selected or taken off it.
+TextEditingValue formatted(TextEditingValue value, rust.TextFormat format) {
+  final TextEditingValue(:text, :selection) = value;
+  final at = selection.isValid ? selection : TextSelection.collapsed(offset: text.length);
   final rust.Selected(:before, :selected, :after) = rust.formatText(
     text: rust.Selected(
-      before: selection.textBefore(text),
-      selected: selection.textInside(text),
-      after: selection.textAfter(text),
+      before: at.textBefore(text),
+      selected: at.textInside(text),
+      after: at.textAfter(text),
     ),
     format: format,
   );
-  box.userUpdateTextEditingValue(
-    TextEditingValue(
-      text: '$before$selected$after',
-      selection: TextSelection(
-        baseOffset: before.length,
-        extentOffset: before.length + selected.length,
-      ),
+  return TextEditingValue(
+    text: '$before$selected$after',
+    selection: TextSelection(
+      baseOffset: before.length,
+      extentOffset: before.length + selected.length,
     ),
-    .toolbar,
   );
-  box.hideToolbar();
 }

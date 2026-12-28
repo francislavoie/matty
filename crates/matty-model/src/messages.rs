@@ -1,5 +1,6 @@
 //! What a message's place, type and edits mean for how a list shows it.
 
+use crate::sidebar::SidebarChannel;
 use matty_api::models::Post;
 
 /// The type of a message that is deleted some time after it is read.
@@ -63,6 +64,17 @@ pub fn patched(posts: &[Post], changed: &Post) -> Option<Vec<Post>> {
 /// The address of a post on `server`, by the name of its `team`.
 pub fn permalink(server: &str, team: &str, post_id: &str) -> String {
     format!("{}/{team}/pl/{post_id}", server.trim_end_matches('/'))
+}
+
+/// Where a channel is under its team's address, as in the web app's "Copy
+/// Link": `channels/{name}`, `messages/@{user}` for a direct message and
+/// `messages/{name}` for a group.
+pub fn channel_path(channel: &SidebarChannel) -> String {
+    match channel.kind.as_str() {
+        "D" => format!("messages/@{}", channel.display_name),
+        "G" => format!("messages/{}", channel.name),
+        _ => format!("channels/{}", channel.name),
+    }
 }
 
 #[cfg(test)]

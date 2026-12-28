@@ -380,18 +380,7 @@ pub fn automatic_zone_update(
 /// The zone a user's `timezone` props name: the automatic one when they
 /// chose it, else the manual one; `None` when neither is set.
 pub fn time_zone(props: &HashMap<String, String>) -> Option<SharedString> {
-    let automatic = props
-        .get("useAutomaticTimezone")
-        .is_some_and(|v| v == "true");
-    let key = if automatic {
-        "automaticTimezone"
-    } else {
-        "manualTimezone"
-    };
-    props
-        .get(key)
-        .filter(|zone| !zone.is_empty())
-        .map(|zone| SharedString::from(zone.clone()))
+    matty_model::presence::time_zone(props).map(|zone| SharedString::from(zone.to_owned()))
 }
 
 /// "Last online 5 min ago", "… 3 hr ago", "… yesterday" or "… on
