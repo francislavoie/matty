@@ -13,6 +13,7 @@ import 'dates.dart';
 import 'emoji.dart';
 import 'lists.dart';
 import 'mfa.dart';
+import 'message.dart' show emojiSized;
 import 'parts.dart';
 import 'sections.dart';
 import 'src/rust/api/actions.dart' show catchUp, loadPreview;
@@ -238,12 +239,13 @@ class _ChannelsTabState extends State<ChannelsTab> {
                             strong: core.unreadThreads > 0,
                             onTap: () => _push(context, const ThreadsScreen()),
                           ),
-                        HomeRow(
-                          icon: LucideIcons.pencilLine,
-                          label: 'Drafts',
-                          note: core.drafts.isEmpty ? null : '${core.drafts.length}',
-                          onTap: () => _push(context, const DraftsScreen()),
-                        ),
+                        if (core.drafts.isNotEmpty || core.scheduled.isNotEmpty)
+                          HomeRow(
+                            icon: LucideIcons.pencilLine,
+                            label: 'Drafts',
+                            note: core.drafts.isEmpty ? null : '${core.drafts.length}',
+                            onTap: () => _push(context, const DraftsScreen()),
+                          ),
                         HomeRow(
                           icon: LucideIcons.bookmark,
                           label: 'Saved',
@@ -525,38 +527,44 @@ class const SectionHeader(
 
 class const ChannelTile(final ChannelRow row, {super.key}) extends StatelessWidget {
   @override
-  Widget build(BuildContext context) => Opacity(
-    opacity: row.muted ? .6 : 1,
-    child: HomeRow(
-      icon: switch (row.kind) {
-        .public => LucideIcons.hash,
-        .private => LucideIcons.lock,
-        .group => LucideIcons.users,
-        .direct => LucideIcons.userRound,
-      },
-      picture: switch (row.userId) {
-        final userId? => PresenceAvatar(
-          userId: userId,
-          name: row.name,
-          presence: row.presence,
-          size: 24,
-        ),
-        null => null,
-      },
-      label: row.isMe ? '${row.name} (you)' : row.name,
-      status: row.status,
-      about: [
-        ?presenceWord(row.presence),
-        if (row.kind == .private) 'Private',
-        if (row.muted) 'Muted',
-      ],
-      strong: row.unread || row.mentions > 0,
-      badge: row.mentions > 0 ? MentionBadge(row.mentions) : null,
-      tag: row.tag,
-      onTap: () => openConversation(context, row),
-      onLongPress: () => showChannelMenu(context, row),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final drafted = Core.of(context).draft(row.id, '') != null;
+    return Opacity(
+      opacity: row.muted ? .6 : 1,
+      child: HomeRow(
+        icon: switch (row.kind) {
+          // As on the desktop and in Mattermost.
+          _ when drafted => LucideIcons.pencil,
+          .public => LucideIcons.hash,
+          .private => LucideIcons.lock,
+          .group => LucideIcons.users,
+          .direct => LucideIcons.userRound,
+        },
+        picture: switch (row.userId) {
+          final userId? when !drafted => PresenceAvatar(
+            userId: userId,
+            name: row.name,
+            presence: row.presence,
+            size: 24,
+          ),
+          _ => null,
+        },
+        label: row.isMe ? '${row.name} (you)' : row.name,
+        status: row.status,
+        about: [
+          ?presenceWord(row.presence),
+          if (row.kind == .private) 'Private',
+          if (row.muted) 'Muted',
+          if (drafted) 'Draft',
+        ],
+        strong: row.unread || row.mentions > 0,
+        badge: row.mentions > 0 ? MentionBadge(row.mentions) : null,
+        tag: row.tag,
+        onTap: () => openConversation(context, row),
+        onLongPress: () => showChannelMenu(context, row),
+      ),
+    );
+  }
 }
 
 /// Direct and group messages, newest first.
@@ -726,11 +734,12 @@ class _MessageTileState extends State<MessageTile> {
                               TextSpan(
                                 children: [
                                   if (row.previewBot) BotTag.span,
-                                  TextSpan(text: row.preview),
+                                  ...emojiSized(row.preview, text.bodyMedium!),
                                 ],
                               ),
                               maxLines: 1,
                               overflow: .ellipsis,
+                              strutStyle: .fromTextStyle(text.bodyMedium!, forceStrutHeight: true),
                               style: text.bodyMedium!.copyWith(
                                 color: strong ? null : colors.onSurfaceVariant,
                               ),

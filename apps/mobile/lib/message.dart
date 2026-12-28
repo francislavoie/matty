@@ -615,7 +615,12 @@ class const Blocks(final List<RichBlock> blocks, {super.key}) extends StatelessW
           crossAxisAlignment: .start,
           spacing: 8,
           children: [
-            Text(marker),
+            // Letters draw the empty box smaller than the one with a check.
+            switch (marker) {
+              '☑' => const _Box(LucideIcons.squareCheck, 'Done'),
+              '☐' => const _Box(LucideIcons.square, 'Not done'),
+              _ => Text(marker),
+            },
             Expanded(child: SpanText(spans)),
           ],
         ),
@@ -749,15 +754,22 @@ bool onlyEmoji(List<RichBlock> blocks) {
 /// that and draws them small, with a hole after each.
 List<TextSpan> emojiSized(String text, TextStyle style, {GestureRecognizer? recognizer}) {
   final size = style.fontSize!;
-  if (defaultTargetPlatform != .iOS || size > 17) {
+  if (defaultTargetPlatform != .iOS) {
     return [TextSpan(text: text, recognizer: recognizer)];
   }
-  final large = TextStyle(fontSize: size * 1.25, letterSpacing: -2);
+  final large = TextStyle(
+    fontFamily: emojiFont,
+    fontSize: size > 17 ? null : size * 1.25,
+    letterSpacing: size > 17 ? null : -2,
+  );
   final spans = <TextSpan>[];
   text.splitMapJoin(
     _emoji,
     onMatch: (match) {
-      spans.add(TextSpan(text: match[0], style: large, recognizer: recognizer));
+      // That font has no other look for them to ask for, and the mark that
+      // asks would be tightened as a letter of its own.
+      final text = match[0]!.replaceAll(RegExp('\ufe0f(?![\u20e3\u200d])'), '');
+      spans.add(TextSpan(text: text, style: large, recognizer: recognizer));
       return '';
     },
     onNonMatch: (rest) {
@@ -766,6 +778,22 @@ List<TextSpan> emojiSized(String text, TextStyle style, {GestureRecognizer? reco
     },
   );
   return spans;
+}
+
+/// The box of a line in a checklist.
+class const _Box(final IconData icon, final String label) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => Text.rich(
+    WidgetSpan(
+      alignment: .middle,
+      child: Icon(
+        icon,
+        size: 17,
+        color: ColorScheme.of(context).onSurfaceVariant,
+        semanticLabel: label,
+      ),
+    ),
+  );
 }
 
 /// Code in a message or a file.

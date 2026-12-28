@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show setEquals;
+import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -851,7 +852,7 @@ class const _Drafts() extends StatelessWidget {
   Widget build(BuildContext context) {
     final rows = Core.of(context).drafts;
     if (rows.isEmpty) {
-      return const EmptyNote('Messages you start and don’t send will be listed here.');
+      return const EmptyNote('No drafts.');
     }
     return ListView.separated(
       itemCount: rows.length,
@@ -864,10 +865,54 @@ class const _Drafts() extends StatelessWidget {
           text: text,
           files: files,
           onTap: () => openConversation(context, channel, rootId: rootId),
+          onLongPress: () => _showDraftActions(context, rows[index]),
         );
       },
     );
   }
+}
+
+/// What can be done with a message the user began, as in Mattermost.
+Future<void> _showDraftActions(BuildContext context, DraftRow row) {
+  final screen = lasting(context);
+  // Another account can open before the user is done.
+  final core = Core.read(screen);
+  final account = core.account;
+  return showActions(
+    screen,
+    'Draft',
+    [
+      (LucideIcons.pencil, 'Edit', () => openConversation(screen, row.channel, rootId: row.rootId)),
+      if (row.text.trim().isNotEmpty)
+        (
+          LucideIcons.copy,
+          'Copy text',
+          () {
+            Clipboard.setData(ClipboardData(text: row.text));
+            ScaffoldMessenger.of(screen).showSnackBar(const SnackBar(content: Text('Text copied')));
+          },
+        ),
+    ],
+    last: (
+      'Delete',
+      () async {
+        final sure = await confirm(
+          screen,
+          title: 'Delete draft?',
+          text: 'What you wrote will be gone.',
+          action: 'Delete',
+        );
+        if (!sure || !core.goesTo(account, 'Delete it again.')) return;
+        rust.saveDraft(
+          account: account,
+          channelId: row.channel.id,
+          rootId: row.rootId,
+          text: '',
+          fileIds: const [],
+        );
+      },
+    ),
+  );
 }
 
 /// A message that is not sent yet: where it goes, what it says and what goes
@@ -883,6 +928,7 @@ class const UnsentTile({
   final Widget? marks,
   final Widget? note,
   required final VoidCallback onTap,
+  final VoidCallback? onLongPress,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -890,6 +936,7 @@ class const UnsentTile({
     final quiet = style.bodySmall!.copyWith(color: ColorScheme.of(context).onSurfaceVariant);
     return InkWell(
       onTap: onTap,
+      onLongPress: onLongPress,
       child: Padding(
         padding: const .symmetric(horizontal: 16, vertical: 12),
         child: Column(
@@ -1133,6 +1180,7 @@ class _NewMessageScreenState extends State<NewMessageScreen> with Waits {
                         padding: const .only(right: 8),
                         child: InputChip(
                           label: Text(person.name),
+                          deleteIcon: const Icon(LucideIcons.x, size: 18),
                           onDeleted: () => _choose(person.id),
                           deleteButtonTooltipMessage: 'Remove ${person.name}',
                         ),

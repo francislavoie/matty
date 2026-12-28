@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -249,6 +250,10 @@ class const _ToneButton() extends StatelessWidget {
   }
 }
 
+/// The font to draw emoji in. In the font of the letters iPhone draws a few of
+/// them, such as ⚠️, as plain signs.
+final emojiFont = defaultTargetPlatform == .iOS ? 'Apple Color Emoji' : null;
+
 /// One emoji: a character, or the picture of a server's own.
 class const EmojiGlyph({
   super.key,
@@ -267,7 +272,7 @@ class const EmojiGlyph({
     _ => Text(
       emoji.isEmpty ? ':$name:' : emoji,
       textScaler: .noScaling,
-      style: TextStyle(fontSize: size, height: 1.2),
+      style: TextStyle(fontFamily: emoji.isEmpty ? null : emojiFont, fontSize: size, height: 1.2),
     ),
   };
 }
