@@ -1056,6 +1056,11 @@ def spread(k):
     return d == "row" and len(f) > 1 and max(b.x - a.X for a, b in zip(f, f[1:])) > 40
 
 
+def fills(k):
+    """A row with a part that takes all the room left: its right edge is where the app puts it."""
+    return k.kind == "group" and any(q.grow == "tight" and q.gax == "x" and abs(q.X - k.X) < 1 for q in k.kids)
+
+
 def arrange(n, c):
     d, flow, fl = split(n)
     L, T, Rr, B = (
@@ -1120,6 +1125,8 @@ def arrange(n, c):
                     i for i, k in enumerate(flow) if k.grow == "loose" and k.gax != "y" and k.kind == "group"
                 ]
                 full = w if w and n.fill else []
+            if not full and n.fill and len(flow) > 1:
+                full = [i for i, k in enumerate(flow) if fills(k)][:1]
             if not full and n.fill and len(flow) > 1:
                 full = [i for i, k in enumerate(flow) if many(k)][:1]
                 if (
@@ -1245,6 +1252,8 @@ def arrange(n, c):
                             c["padding-right"] = px(pr if any(stretch) or pr < 30 else pl)
                     for i, k in enumerate(flow):
                         if stretch[i] and k.kind not in FIX and not k.fit_:
+                            if fills(k) and rn[i] - pr > 1:
+                                place[i]["margin-right"] = px(rn[i] - pr)
                             continue
                         if k.kind == "text" and abs(ln[i] - pl) < 1:
                             if k.fit_:
