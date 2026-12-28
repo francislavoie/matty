@@ -14,15 +14,18 @@ part 'suggestions.freezed.dart';
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// What goes with the word at the end of `before`, the text up to the cursor
-/// in a box of a channel or of the thread `root_id` there.
+/// in a box of a channel or of the thread `root_id` there. Emoji the user
+/// picks `often` come first.
 Suggested suggestionsFor({
   required String channelId,
   required String rootId,
   required String before,
+  required List<String> often,
 }) => RustLib.instance.api.crateApiSuggestionsSuggestionsFor(
   channelId: channelId,
   rootId: rootId,
   before: before,
+  often: often,
 );
 
 /// Puts a suggestion's value in place of the word at the cursor.

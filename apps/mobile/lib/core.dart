@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'accounts.dart';
+import 'emoji.dart' show usualEmoji;
 import 'pictures.dart';
 import 'src/rust/api/account.dart' as rust;
 import 'src/rust/api/actions.dart' as rust;
@@ -430,7 +431,11 @@ class MattyCore extends ChangeNotifier {
 
   /// The emoji picked most first. Of those picked as often, the latest is first.
   Map<String, int> _emojiUse = {};
-  Iterable<String> get usedEmoji => _emojiUse.keys;
+
+  /// Their names, and after them what is offered before any was picked.
+  List<String> get oftenEmoji => [
+    ...{..._emojiUse.keys, ...usualEmoji},
+  ];
 
   void countEmoji(String name) {
     final count = (_emojiUse.remove(name) ?? 0) + 1;

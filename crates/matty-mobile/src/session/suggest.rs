@@ -24,6 +24,8 @@ const MOST_NAMES: i64 = 200;
 pub(super) struct Typed {
     /// Its text up to the cursor.
     before: String,
+    /// The names of the emoji the user picks often.
+    often: Vec<String>,
     /// Who the server found, and whether they are in the channel.
     people: PeopleAsk<(User, bool)>,
 }
@@ -34,6 +36,7 @@ impl Session {
         channel_id: String,
         root_id: String,
         before: String,
+        often: Vec<String>,
     ) -> Suggested {
         let mut state = lock(&self.state);
         let online = state.online && !state.demo;
@@ -42,6 +45,7 @@ impl Session {
         let word = Word::at_end(&before).map(|word| (word.trigger, word.query.to_owned()));
         let typed = state.typed.entry(place.clone()).or_default();
         typed.before = before;
+        typed.often = often;
         let term = match &word {
             Some((trigger, query)) => typed.people.ask(*trigger, query),
             None => typed.people.ask(' ', ""),
@@ -334,7 +338,7 @@ impl State {
                 rows
             }
             '~' => self.channel_suggestions(&place.0, &query),
-            _ => self.emoji_suggestions(&query),
+            _ => self.emoji_suggestions(&query, &typed.often),
         }
     }
 
@@ -520,10 +524,14 @@ impl State {
         rows
     }
 
-    fn emoji_suggestions(&self, query: &str) -> Vec<Suggestion> {
+    fn emoji_suggestions(&self, query: &str, often: &[String]) -> Vec<Suggestion> {
         let custom = self.custom_emoji.values().map(String::as_str);
         let names = emoji::entries().iter().map(|entry| entry.names.as_slice());
-        mentions::matching_emoji(query, LIMIT, std::iter::empty(), names, custom)
+        let known = |name: &&str| {
+            text::emoji(name).is_some() || self.custom_emoji.values().any(|own| own == name)
+        };
+        let often = often.iter().map(String::as_str).filter(known);
+        mentions::matching_emoji(query, LIMIT, often, names, custom)
             .into_iter()
             .map(|name| {
                 let emoji = text::emoji(name).unwrap_or_default().to_owned();

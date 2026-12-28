@@ -89,10 +89,16 @@ pub struct Correction {
 }
 
 /// What goes with the word at the end of `before`, the text up to the cursor
-/// in a box of a channel or of the thread `root_id` there.
+/// in a box of a channel or of the thread `root_id` there. Emoji the user
+/// picks `often` come first.
 #[frb(sync)]
-pub fn suggestions_for(channel_id: String, root_id: String, before: String) -> Suggested {
-    session().suggestions_for(channel_id, root_id, before)
+pub fn suggestions_for(
+    channel_id: String,
+    root_id: String,
+    before: String,
+    often: Vec<String>,
+) -> Suggested {
+    session().suggestions_for(channel_id, root_id, before, often)
 }
 
 /// Puts a suggestion's value in place of the word at the cursor.

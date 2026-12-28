@@ -14,7 +14,7 @@ import 'src/rust/api/rows.dart';
 /// the usual ones.
 List<EmojiChoice> quickEmoji(MattyCore core) {
   final all = {for (final choice in rust.emojiChoices()) choice.name: choice};
-  return {...core.usedEmoji, ...usualEmoji}.map((name) => all[name]).nonNulls.take(5).toList();
+  return core.oftenEmoji.map((name) => all[name]).nonNulls.take(5).toList();
 }
 
 void _react(PostRow post, String name) {

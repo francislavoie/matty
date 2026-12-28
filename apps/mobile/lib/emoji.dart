@@ -52,7 +52,7 @@ class _EmojiPickerState extends State<EmojiPicker> {
   String _filter = '';
 
   /// Two rows of them on most phones, with the [usualEmoji] at first. One that was deleted since is left out.
-  late final _used = {...Core.read(context).usedEmoji, ...usualEmoji}
+  late final _used = Core.read(context).oftenEmoji
       .map((name) => _all.where((choice) => choice.name == name).firstOrNull)
       .nonNulls
       .take(14)

@@ -9018,12 +9018,14 @@ fn wire__crate__api__suggestions__suggestions_for_impl(
             let api_channel_id = <String>::sse_decode(&mut deserializer);
             let api_root_id = <String>::sse_decode(&mut deserializer);
             let api_before = <String>::sse_decode(&mut deserializer);
+            let api_often = <Vec<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok = Ok::<_, ()>(crate::api::suggestions::suggestions_for(
                     api_channel_id,
                     api_root_id,
                     api_before,
+                    api_often,
                 ))?;
                 std::result::Result::Ok(output_ok)
             })())

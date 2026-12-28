@@ -59,7 +59,12 @@ class Suggestions extends ChangeNotifier {
     _wait?.cancel();
     _wait = null;
     if (before.isEmpty || _core.workspace != _workspace) return _show(const []);
-    final now = rust.suggestionsFor(channelId: _channel.id, rootId: _rootId, before: before);
+    final now = rust.suggestionsFor(
+      channelId: _channel.id,
+      rootId: _rootId,
+      before: before,
+      often: _core.oftenEmoji,
+    );
     if (rows.isEmpty && now.waiting) {
       _wait = Timer(const Duration(milliseconds: 150), () {
         _wait = null;
@@ -93,6 +98,7 @@ class Suggestions extends ChangeNotifier {
   void pick(rust.Suggestion row) {
     final box = _box;
     if (box == null) return;
+    if (row.mark case rust.SuggestionMark_Emoji(:final name)) _core.countEmoji(name);
     final rust.Halves(:before, :after) = rust.complete(
       before: _before,
       after: box.text.substring(_before.length),

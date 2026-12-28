@@ -1089,6 +1089,7 @@ abstract class RustLibApi extends BaseApi {
     required String channelId,
     required String rootId,
     required String before,
+    required List<String> often,
   });
 
   void crateApiChoicesTagChannel({
@@ -9116,6 +9117,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required String channelId,
     required String rootId,
     required String before,
+    required List<String> often,
   }) {
     return handler.executeSync(
       SyncTask(
@@ -9124,6 +9126,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(channelId, serializer);
           sse_encode_String(rootId, serializer);
           sse_encode_String(before, serializer);
+          sse_encode_list_String(often, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -9135,7 +9138,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: null,
         ),
         constMeta: kCrateApiSuggestionsSuggestionsForConstMeta,
-        argValues: [channelId, rootId, before],
+        argValues: [channelId, rootId, before, often],
         apiImpl: this,
       ),
     );
@@ -9144,7 +9147,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiSuggestionsSuggestionsForConstMeta =>
       const TaskConstMeta(
         debugName: "suggestions_for",
-        argNames: ["channelId", "rootId", "before"],
+        argNames: ["channelId", "rootId", "before", "often"],
       );
 
   @override
