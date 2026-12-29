@@ -348,8 +348,10 @@ pub(crate) fn backoff(attempts: i64) -> std::time::Duration {
     std::time::Duration::from_secs(2u64.pow(exponent))
 }
 
-/// When an upload last got further.
-pub(crate) type Moved = std::sync::Arc<std::sync::Mutex<Instant>>;
+/// When an upload last got further, and whether all of it was handed to the
+/// connection then: what is left is the system sending it and the server's
+/// answer, which say nothing on the way.
+pub(crate) type Moved = std::sync::Arc<std::sync::Mutex<(Instant, bool)>>;
 
 /// Sends a file, noting in `moved` when it gets further. Reports progress in
 /// steps of at least 5% so the views redraw a few dozen times, not once per
@@ -371,7 +373,8 @@ pub(crate) async fn upload(
         let results = results.clone();
         let upload_id = upload_id.clone();
         Arc::new(move |sent, total| {
-            *moved.lock().unwrap_or_else(|error| error.into_inner()) = Instant::now();
+            *moved.lock().unwrap_or_else(|error| error.into_inner()) =
+                (Instant::now(), sent >= total);
             let percent =
                 u32::try_from((sent * 100).checked_div(total).unwrap_or(100)).unwrap_or(100);
             let last = reported.load(Ordering::Relaxed);

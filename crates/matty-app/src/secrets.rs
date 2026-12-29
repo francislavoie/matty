@@ -232,15 +232,19 @@ fn entry(key: &str) -> Option<keyring::Entry> {
         .ok()
 }
 
-/// Connects to the Secret Service on the first call, and keeps the answer.
+/// Connects to the Secret Service on the first call that gets there, and
+/// keeps that connection. One that fails, as when Matty starts with the
+/// session before the service does, is tried again on the next call.
 #[cfg(target_os = "linux")]
-fn secret_service() -> &'static keyring::Result<()> {
-    static CONNECTED: OnceLock<keyring::Result<()>> = OnceLock::new();
-    CONNECTED.get_or_init(|| {
+fn secret_service() -> keyring::Result<()> {
+    static CONNECTED: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
+    let mut connected = CONNECTED.lock().unwrap_or_else(|error| error.into_inner());
+    if !*connected {
         let store = zbus_secret_service_keyring_store::Store::new()?;
         keyring::set_default_store(store);
-        Ok(())
-    })
+        *connected = true;
+    }
+    Ok(())
 }
 
 #[cfg(not(target_family = "wasm"))]

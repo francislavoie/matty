@@ -407,6 +407,9 @@ impl Supervisor {
                     attempt = 0;
                     due = None;
                     wanted = false;
+                    // The dial that took long got there: when this connection
+                    // ends, it is an ordinary drop.
+                    silent = false;
                     match self.serve(connection, events, &mut resume).await {
                         Ended::Stop => break,
                         Ended::ReconnectNow(reason) => {

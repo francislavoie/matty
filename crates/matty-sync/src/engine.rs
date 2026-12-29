@@ -59,6 +59,10 @@ const ANSWERS_WHILE_LOADING: Duration = Duration::from_secs(10);
 /// How long an upload may stand still before the same check. Longer, as the
 /// system takes much of a file before the network does.
 const STILL_FOR: Duration = Duration::from_secs(10);
+/// The same once the whole file was handed to the connection. A slow line is
+/// still sending what the system took, and the server may be making previews,
+/// so a reconnect in that time must not fail a file that is getting there.
+const STILL_FOR_SENT: Duration = Duration::from_secs(60);
 /// How long commands wait when the database could not take them.
 const STORE_AGAIN: Duration = Duration::from_secs(1);
 /// How long after lost events caused a full sync more of them cause another.
@@ -2047,6 +2051,11 @@ impl Engine {
                             });
                         }
                         dirty.all_teams = true;
+                        // One opened before the account loaded and closed
+                        // again stays closed: the later choice wins.
+                        self.shown_early.retain(|early| {
+                            early.category != preference.category || early.name != preference.name
+                        });
                         writes.push(Write::Preferences(vec![preference]));
                     }
                 }
@@ -3305,7 +3314,7 @@ impl Engine {
         if let Some(old) = self.uploads.remove(&upload_id) {
             old.task.abort();
         }
-        let moved = outbox::Moved::new(Instant::now().into());
+        let moved = outbox::Moved::new((Instant::now(), false).into());
         let task = matty_api::rt::spawn(outbox::upload(
             session.client.clone(),
             upload,
@@ -4858,7 +4867,7 @@ impl Engine {
             Loaded::UploadIsSlow { upload_id } => {
                 if let Some(upload) = self.uploads.get(&upload_id) {
                     // Not before it can have stood still that long.
-                    let mut again = STILL_FOR.saturating_sub(upload.still_for());
+                    let mut again = upload.limit().saturating_sub(upload.still_for());
                     if again.is_zero() {
                         again = STILL_FOR;
                     }
@@ -6446,12 +6455,18 @@ impl Uploading {
     /// Whether it has got no further for a while. Browsers don't say how far
     /// it is.
     fn is_still(&self) -> bool {
-        !cfg!(target_family = "wasm") && self.still_for() >= STILL_FOR
+        !cfg!(target_family = "wasm") && self.still_for() >= self.limit()
     }
 
     fn still_for(&self) -> Duration {
         let moved = self.moved.lock().unwrap_or_else(|error| error.into_inner());
-        moved.elapsed()
+        moved.0.elapsed()
+    }
+
+    /// How long it may stand still: longer once all of it was handed over.
+    fn limit(&self) -> Duration {
+        let moved = self.moved.lock().unwrap_or_else(|error| error.into_inner());
+        if moved.1 { STILL_FOR_SENT } else { STILL_FOR }
     }
 }
 
@@ -7926,10 +7941,17 @@ mod tests {
     #[tokio::test]
     async fn a_file_stuck_on_a_lost_network_fails_once_there_is_another() {
         let mut engine = sending();
-        for (id, since) in [("stuck", STILL_FOR * 2), ("moving", Duration::ZERO)] {
+        // One that was handed over whole may be on a slow line, or with a
+        // server that is making its preview.
+        for (id, since, sent) in [
+            ("stuck", STILL_FOR * 2, false),
+            ("moving", Duration::ZERO, false),
+            ("sent", STILL_FOR * 2, true),
+            ("stuck sent", STILL_FOR_SENT * 2, true),
+        ] {
             let task = tokio::spawn(std::future::pending());
             let moved = Instant::now().checked_sub(since).unwrap();
-            let moved = outbox::Moved::new(moved.into());
+            let moved = outbox::Moved::new((moved, sent).into());
             engine.uploads.insert(id.into(), Uploading { task, moved });
         }
         let lost = ConnectionState::Reconnecting {
@@ -7937,12 +7959,14 @@ mod tests {
             reason: "moved".into(),
         };
         write(&mut engine, socket(lost));
-        assert_eq!(engine.uploads.len(), 2, "either may still get there");
+        assert_eq!(engine.uploads.len(), 4, "any may still get there");
         let mut dirty = Dirty::default();
         engine
             .write_loaded(connected("session"), &mut dirty)
             .unwrap();
-        assert!(engine.uploads.keys().eq(["moving"]));
+        let mut left: Vec<&str> = engine.uploads.keys().map(String::as_str).collect();
+        left.sort_unstable();
+        assert_eq!(left, ["moving", "sent"]);
         let failed = dirty.direct.iter().any(|change| {
             matches!(change, ChangeSet::Upload { upload_id, state: UploadState::Failed(_) }
                 if upload_id == "stuck")

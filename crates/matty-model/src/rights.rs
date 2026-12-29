@@ -131,6 +131,12 @@ impl Roles {
 
     /// Whether the user has `permission` in a team, or it is not known yet.
     pub fn allow_in_team(&self, team_id: &str, permission: &str) -> bool {
+        // A team joined since the roles were asked for is not among them:
+        // the user's roles in it are not known, whatever is known elsewhere.
+        let in_team = |teams: &HashMap<String, TeamMember>| teams.contains_key(team_id);
+        if !self.teams.as_ref().is_some_and(in_team) {
+            return true;
+        }
         self.allow(&self.names(team_id, None), permission)
     }
 
@@ -300,6 +306,15 @@ mod tests {
         assert!(roles.grant_in_team("t", "join_public_channels"));
         roles.know_own("system_admin system_user");
         assert!(roles.grant_in_team("t", "manage_team"));
+    }
+
+    #[test]
+    fn a_team_joined_since_the_roles_were_asked_for_allows_everything() {
+        let mut roles = in_team();
+        roles.know(&[role("system_user", &[]), role("team_user", &[])]);
+        assert!(!roles.allow_in_team("t", "create_public_channel"));
+        assert!(roles.allow_in_team("joined later", "create_public_channel"));
+        assert!(!roles.grant_in_team("joined later", "manage_team"));
     }
 
     #[test]
