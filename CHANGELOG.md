@@ -20,6 +20,7 @@ Fixed, Removed.
 - File cards on a message that don't fit beside each other go on the next line, where the last one was cut off in a narrow window.
 - Undoing something right after you did it, such as saving a message, pinning it, reacting to it or setting a status, now always sticks. The two could reach the server in the wrong order.
 - On a network that takes everything and answers nothing, such as in a lift or behind a stuck VPN, Matty says it is offline about 15 seconds after you send a message. It took a minute.
+- Before Matty has reached the server, a channel no longer says that it starts at the oldest message kept on this device.
 - After you move to another network, a message that was on its way goes again within about 10 seconds, where it could wait for 30.
 
 ## [1.5.0] - 2026-12-27

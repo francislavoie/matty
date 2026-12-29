@@ -2701,15 +2701,16 @@ impl Engine {
             return;
         }
         let Some(session) = self.session.as_ref().filter(|s| !s.user_id.is_empty()) else {
-            // Without a server (the web demo) the store is all there is,
-            // so older pages come from it, and its oldest post is the start.
-            let failed = !matches!(page, Page::Older) || history.anchor.is_some();
+            // Without a server older pages come from the store. In the web
+            // demo that is all there is, and its oldest post is the start.
+            let mut failed = !matches!(page, Page::Older) || history.anchor.is_some();
             if !failed {
                 let roots_only = matches!(cached_crt(self.store.conn()), Ok(true));
                 let shown = POSTS_WINDOW + history.extra;
                 match posts::count_after(self.store.conn(), &channel_id, i64::MIN, roots_only) {
                     Ok(count) if count > shown => history.extra += HISTORY_PAGE as usize,
-                    Ok(_) => history.at_start = true,
+                    Ok(_) if self.demo => history.at_start = true,
+                    Ok(_) => failed = true,
                     Err(error) => tracing::error!(%error, "could not read a posts snapshot"),
                 }
                 dirty.channels.insert(channel_id.clone());

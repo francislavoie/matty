@@ -80,6 +80,16 @@ async fn offline_the_cache_answers_and_server_commands_are_refused() {
     });
     next(&changes, |c| ids(c) == ["p1", "p2"]).await;
 
+    // The oldest cached post is not the channel's first: only the server
+    // knows whether there are older ones.
+    sync.send(Command::LoadOlder {
+        channel_id: "c1".into(),
+    });
+    let page = wait_for!(
+        changes, ChangeSet::History { at_start, failed, .. } => (at_start, failed)
+    );
+    assert_eq!(page, (false, true));
+
     // Saved and pinned come from the cache instead of loading forever.
     sync.send(Command::LoadListing(Listing::Saved));
     assert_eq!(ids(&next(&changes, listed(Listing::Saved)).await), ["p2"]);
