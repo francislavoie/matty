@@ -15,10 +15,14 @@
       #loading { position: fixed; inset: 0; display: grid; place-items: center; background: inherit;
         font: 14px/1.4 system-ui, sans-serif; color: #6b7280; padding: 24px; text-align: center; }
       #loading[hidden] { display: none; }
+      #loading button { display: block; margin: 16px auto; padding: 6px 16px; font: inherit; color: #fff;
+        background: #1f2937; border: 0; border-radius: 6px; cursor: pointer; }
+      #loading small { display: block; max-width: 60ch; overflow-wrap: anywhere; }
+      @media (prefers-color-scheme: dark) { #loading button { color: #111214; background: #e5e7eb; } }
     </style>
   </head>
   <body>
-    <div id="loading">Loading Matty…</div>
+    <div id="loading" role="status">Loading Matty…</div>
     <script type="module">
       const loading = document.getElementById("loading");
       // The smallest module with a SIMD instruction, which a browser without
@@ -282,6 +286,8 @@
           : fetch("./demo.sqlite.gz")
               .then((r) => (r.ok ? new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer() : null))
               .catch(() => null);
+        // Set while the page loads itself again after a start that failed.
+        const RETRIED = "Matty/retried-start";
         Promise.all([code, demo, fonts, restored])
           .then(([{ default: init }, bytes, plex]) => {
             window.mattyDemo = bytes;
@@ -290,6 +296,9 @@
           })
           .then(() => {
             loading.hidden = !graphicsFailed;
+            try {
+              sessionStorage.removeItem(RETRIED);
+            } catch {}
             // Once the start is over.
             setTimeout(() => giveAddress().catch((error) => console.warn("giveAddress:", error)), 5000);
             // sw.js keeps the app's files in the browser, so the next launch
@@ -299,12 +308,42 @@
               navigator.serviceWorker.register("./sw.js").catch(() => {});
             }
           })
-          .catch((error) => {
-            loading.textContent = "Matty could not start: " + error;
+          .catch(async (error) => {
+            console.error("Matty could not start:", error);
             // A copy that can't start isn't served again: reloading fetches
-            // everything from the host.
-            navigator.serviceWorker?.getRegistrations().then((all) => all.forEach((r) => r.unregister()));
-            caches?.keys().then((keys) => keys.forEach((k) => caches.delete(k)));
+            // everything from the host. Only this app's own worker and kept
+            // files go, not those of another page on the same host.
+            const path = new URL("./", location).pathname;
+            const forgotten = Promise.all([
+              navigator.serviceWorker
+                ?.getRegistrations()
+                .then((all) => Promise.all(all.filter((r) => new URL(r.scope).pathname === path).map((r) => r.unregister()))),
+              globalThis.caches?.delete(`matty-shell:${path}`),
+              globalThis.caches?.delete("matty-shell-v1"),
+            ]).catch(() => {});
+            // Most failed starts are a download cut short or a kept copy gone
+            // bad, which a fresh load gets past: the page tries one by
+            // itself, and asks only when that failed too.
+            let retried = true;
+            try {
+              retried = sessionStorage.getItem(RETRIED) !== null;
+              sessionStorage.setItem(RETRIED, "1");
+            } catch {} // no storage: no reload that could repeat forever
+            if (!retried) {
+              await forgotten;
+              location.reload();
+              return;
+            }
+            const reload = document.createElement("button");
+            reload.type = "button";
+            reload.textContent = "Reload";
+            reload.addEventListener("click", () => forgotten.then(() => location.reload()));
+            const detail = document.createElement("small");
+            detail.textContent = String(error);
+            const message = document.createElement("div");
+            message.append("Matty could not start. Check your connection, then reload.", reload, detail);
+            loading.replaceChildren(message);
+            reload.focus();
           });
       }
     </script>

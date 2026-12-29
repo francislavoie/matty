@@ -2,11 +2,24 @@
 //! dialog, so a hidden `<input type="file">` asks the browser, and each
 //! chosen file is read into memory: the page has no paths to read later.
 
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+};
 
 use wasm_bindgen::JsCast as _;
 
 use crate::attachments::{PickedFile, UploadSource};
+
+/// The largest file any server signed in to takes. A larger one is not
+/// read: the page would hold all of it in memory, twice, only for the tray
+/// to refuse it, and a file of a few gigabytes ends the page instead.
+static LARGEST: AtomicU64 = AtomicU64::new(crate::attachments::DEFAULT_MAX_FILE_SIZE);
+
+/// Notes a server's `MaxFileSize`.
+pub fn allow_up_to(bytes: u64) {
+    LARGEST.fetch_max(bytes, Ordering::Relaxed);
+}
 
 async fn read(files: web_sys::FileList) -> Vec<UploadSource> {
     let mut picked = Vec::new();
@@ -14,6 +27,15 @@ async fn read(files: web_sys::FileList) -> Vec<UploadSource> {
         let Some(file) = files.get(index) else {
             continue;
         };
+        // A browser counts a file's bytes as a float.
+        let size = file.size() as u64;
+        if size > LARGEST.load(Ordering::Relaxed) {
+            picked.push(UploadSource::Picked(Arc::new(PickedFile::unread(
+                file.name(),
+                size,
+            ))));
+            continue;
+        }
         match wasm_bindgen_futures::JsFuture::from(file.array_buffer()).await {
             Ok(buffer) => picked.push(UploadSource::Picked(Arc::new(PickedFile::new(
                 file.name(),

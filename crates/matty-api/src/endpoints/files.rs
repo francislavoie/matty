@@ -11,6 +11,7 @@ use std::{
     time::Duration,
 };
 
+#[cfg(not(target_family = "wasm"))]
 use bytes::Bytes;
 #[cfg(not(target_family = "wasm"))]
 use futures_util::{StreamExt as _, TryStreamExt as _, stream};

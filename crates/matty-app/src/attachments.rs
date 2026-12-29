@@ -235,6 +235,9 @@ where
 #[derive(Debug, PartialEq, Eq)]
 pub struct PickedFile {
     pub name: SharedString,
+    /// The file's size. More than `bytes` holds for a file too large for
+    /// any server signed in to, which is named and sized but never read.
+    pub size: u64,
     pub bytes: Vec<u8>,
     /// The same bytes as an image, for the tray's thumbnail, when the name
     /// says it is one GPUI can draw.
@@ -253,7 +256,23 @@ impl PickedFile {
             _ => None,
         };
         let image = format.map(|format| Arc::new(Image::from_bytes(format, bytes.clone())));
-        Self { name, bytes, image }
+        Self {
+            name,
+            size: bytes.len() as u64,
+            bytes,
+            image,
+        }
+    }
+
+    /// A file of `size` bytes that is too large to send, so none of it was
+    /// read: the tray refuses it by its size, with its name.
+    pub fn unread(name: impl Into<SharedString>, size: u64) -> Self {
+        Self {
+            name: name.into(),
+            size,
+            bytes: Vec::new(),
+            image: None,
+        }
     }
 }
 
@@ -322,7 +341,7 @@ impl Upload {
         Self {
             id: id.into(),
             name: file.name.clone(),
-            size: file.bytes.len() as u64,
+            size: file.size,
             source: UploadSource::Picked(file),
             status: AttachmentStatus::Uploading(0.),
             queued: false,
@@ -590,6 +609,8 @@ impl UploadTray {
     /// The server's `MaxFileSize`.
     pub fn set_max_file_size(&mut self, bytes: u64) {
         self.max_file_size = bytes;
+        #[cfg(target_family = "wasm")]
+        crate::web_files::allow_up_to(bytes);
     }
 
     /// Why files were left out, or why a waiting send did not go.
@@ -1618,6 +1639,21 @@ mod tests {
             .write_to(&mut bytes, image::ImageFormat::Bmp)
             .unwrap();
         Arc::new(Image::from_bytes(ImageFormat::Bmp, bytes.into_inner()))
+    }
+
+    #[test]
+    fn a_file_too_large_to_read_is_refused_by_its_size() {
+        let mut tray = UploadTray::new("tray");
+        tray.set_max_file_size(100 * 1024 * 1024);
+        let film = PickedFile::unread("film.mkv", 3 * 1024 * 1024 * 1024);
+        let accepted = tray.add([UploadSource::Picked(Arc::new(film))]);
+        assert!(accepted.is_empty());
+        let notice = tray.notice().expect("a word about it").to_string();
+        assert!(notice.contains("film.mkv"), "{notice}");
+        assert!(
+            notice.contains("3 GB") || notice.contains("3.0 GB"),
+            "{notice}"
+        );
     }
 
     #[test]
