@@ -71,9 +71,9 @@ use crate::api::rows::{
     DraftRow, EmojiChoice, FileKind, FileRow, FlagForm, ForwardHome, ForwardPlace, FoundFile,
     GifChoice, ImageTile, LinkPlace, LinkStep, Me, Meeting, Mfa, Moves, MyNotify, MyNotifyChange,
     NotifyChange, NotifyLevel, NotifyWhen, OpenChannel, OwnEmoji, PasswordProblem, PasswordRules,
-    PersonRow, PostRow, Presence, Preview, Priority, Profile, ProfileLocks, ReactionChip, Replier,
-    ReplyTo, RichBlock, ScheduledRow, SendPriority, StatusLine, TeamTab, Transfer, Version,
-    Webhook,
+    PersonRow, PostRow, Presence, Preview, Priority, Profile, ProfileLocks, ProfileProblems,
+    ReactionChip, Replier, ReplyTo, RichBlock, ScheduledRow, SendPriority, StatusLine, StatusOffer,
+    TeamTab, Transfer, Version, Webhook,
 };
 use crate::display::{self, Settings};
 use crate::interactive::{self, Answer, Interactive};
@@ -452,6 +452,7 @@ fn open(
             emoji_asked: HashMap::new(),
             lost_pictures: HashMap::new(),
             synced_profile: SyncedProfile::default(),
+            tags_guests: true,
             needs_mfa: false,
             needs_secret: false,
             site: String::new(),
@@ -811,16 +812,7 @@ impl Session {
         let status = status.map(|(emoji, text, clear, until)| CustomStatus {
             emoji,
             text: text.trim().to_owned(),
-            duration: match clear {
-                ClearAfter::Never => "",
-                ClearAfter::HalfHour => "thirty_minutes",
-                ClearAfter::Hour => "one_hour",
-                ClearAfter::FourHours => "four_hours",
-                ClearAfter::Today => "today",
-                ClearAfter::Week => "this_week",
-                ClearAfter::Moment => "date_and_time",
-            }
-            .into(),
+            duration: clear.server_name().into(),
             expires_at: until
                 .and_then(|end| jiff::Timestamp::from_millisecond(end).ok())
                 .map(|end| end.to_string())
@@ -832,7 +824,9 @@ impl Session {
         });
     }
 
-    pub fn set_profile(&self, profile: Profile) {
+    /// Changes the user's profile. `password` is theirs, which the server wants
+    /// with a new email address.
+    pub fn set_profile(&self, profile: Profile, password: String) {
         let (before, locks) = {
             let state = lock(&self.state);
             (state.me.profile.clone(), state.me.locks)
@@ -841,23 +835,46 @@ impl Session {
             let text = text.trim();
             (!locked && text != before).then(|| text.to_owned())
         };
+        let email = field(&profile.email, &before.email, locks.email).map(|it| it.to_lowercase());
         let patch = ProfilePatch {
             first_name: field(&profile.first_name, &before.first_name, locks.name),
             last_name: field(&profile.last_name, &before.last_name, locks.name),
             nickname: field(&profile.nickname, &before.nickname, locks.nickname),
             position: field(&profile.position, &before.position, locks.position),
+            username: field(&profile.username, &before.username, locks.username),
+            email: email.clone(),
+            password: email.map(|_| password),
             ..ProfilePatch::default()
         };
         self.change_me(Request::UpdateProfile { patch }, |state| {
             state.me.name = own_name(&User {
-                username: state.me.username.clone(),
+                username: profile.username.clone(),
                 first_name: profile.first_name.clone(),
                 last_name: profile.last_name.clone(),
                 nickname: profile.nickname.clone(),
                 ..User::default()
             });
+            state.me.username.clone_from(&profile.username);
             state.me.profile = profile;
         });
+    }
+
+    /// What is wrong with a profile the user typed. What they left as it was
+    /// is not.
+    pub fn profile_problems(&self, typed: &Profile) -> ProfileProblems {
+        let before = lock(&self.state).me.profile.clone();
+        let email = typed.email.trim();
+        let is_email = !email.contains(char::is_whitespace)
+            && email.split_once('@').is_some_and(|(name, domain)| {
+                !name.is_empty() && !domain.is_empty() && !domain.contains('@')
+            });
+        ProfileProblems {
+            username: (typed.username.trim() != before.username)
+                .then(|| hooks::username_problem(typed.username.trim()))
+                .flatten(),
+            email: (email != before.email && !is_email)
+                .then(|| "Enter an email address, such as ada@example.com".into()),
+        }
     }
 
     /// Sets the user's picture from an image's bytes and file name, or goes
@@ -1730,6 +1747,8 @@ struct State {
     /// The version of each picture that did not come, to ask again.
     lost_pictures: HashMap<(Picture, String), i64>,
     synced_profile: SyncedProfile,
+    /// Guests are marked as such.
+    tags_guests: bool,
     /// The server offers multi-factor authentication, and it asks for it.
     offers_mfa: (bool, bool),
     offers_tokens: bool,
@@ -2212,6 +2231,17 @@ impl State {
                         (home, rows, saved_list) = (true, true, true);
                         events.push(CoreEvent::Chosen);
                     }
+                    let recent: Vec<_> = CustomStatus::recent(&preferences)
+                        .into_iter()
+                        .map(|status| StatusOffer {
+                            emoji: text::emoji(&status.emoji).unwrap_or_default().to_owned(),
+                            name: status.emoji,
+                            text: status.text,
+                            clear: ClearAfter::again(&status.duration),
+                        })
+                        .collect();
+                    home |= recent != self.me.recent_statuses;
+                    self.me.recent_statuses = recent;
                     self.display.account = Some(preferences);
                     display = true;
                     names |= self.names.settle();
@@ -2233,6 +2263,7 @@ impl State {
                     self.me.has_apps = server.oauth_apps;
                     self.me.has_public_links = server.public_links;
                     self.me.has_details = server.profile_attributes;
+                    self.me.verifies_email = server.email_verification;
                     self.me.can_deactivate = server.gates.deactivation;
                     self.moves = server.move_threads.clone();
                     self.site = server
@@ -2266,6 +2297,7 @@ impl State {
                     }
                     self.max_file_size = server.max_file_size;
                     self.synced_profile = server.synced_profile;
+                    self.tags_guests = !server.hide_guest_tags;
                     self.team_rules.know_server(&server);
                     self.groups.can_create = server.custom_groups;
                     self.hooks.know_server(&server);
@@ -3523,6 +3555,9 @@ impl State {
             name: locks.name,
             nickname: locks.nickname,
             position: locks.position,
+            username: locks.username,
+            // As the desktop has it: whoever keeps the password keeps this too.
+            email: !service.is_empty() && service != "email",
             picture: locks.picture,
         }
     }
@@ -3807,6 +3842,8 @@ impl State {
             status: user.custom_status().as_ref().and_then(status_line),
             clock: clock(user),
             bot: user.is_bot,
+            guest: self.tags_guests && has_role(user, "system_guest"),
+            server_admin: has_role(user, "system_admin"),
         }
     }
 
@@ -3867,6 +3904,8 @@ impl State {
                 last_name: user.last_name.clone(),
                 nickname: user.nickname.clone(),
                 position: user.position.clone(),
+                username: user.username.clone(),
+                email: user.email.clone(),
             },
             locks: self.locks(Some(user)),
             sign_in: service_name(&user.auth_service),
@@ -3878,6 +3917,8 @@ impl State {
             has_picture: user.last_picture_update > 0,
             presence: None,
             status: user.custom_status().as_ref().and_then(status_line),
+            recent_statuses: self.me.recent_statuses.clone(),
+            verifies_email: self.me.verifies_email,
             has_statuses: self.me.has_statuses,
             has_public_links: self.me.has_public_links,
             has_details: self.me.has_details,
@@ -5186,6 +5227,10 @@ fn status_line(status: &CustomStatus) -> Option<StatusLine> {
         // 0 is for never.
         until: shown.until.unwrap_or(0) * 1000,
     })
+}
+
+fn has_role(user: &User, role: &str) -> bool {
+    user.roles.split_whitespace().any(|has| has == role)
 }
 
 /// How far someone's clock is ahead of UTC now, in seconds.

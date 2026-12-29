@@ -39,12 +39,22 @@ bool setStatus({
 /// Takes the custom status off.
 Future<void> clearStatus() => RustLib.instance.api.crateApiYouClearStatus();
 
-/// Changes the user's name and title. False when the open account is not the
+/// What is wrong with a profile before it is sent.
+ProfileProblems profileProblems({required Profile typed}) =>
+    RustLib.instance.api.crateApiYouProfileProblems(typed: typed);
+
+/// Changes the user's name and title. `password` is theirs, which a new email
+/// address takes. False when the open account is not the
 /// one with the key `account`.
-bool setProfile({required String account, required Profile profile}) => RustLib
-    .instance
-    .api
-    .crateApiYouSetProfile(account: account, profile: profile);
+bool setProfile({
+  required String account,
+  required Profile profile,
+  required String password,
+}) => RustLib.instance.api.crateApiYouSetProfile(
+  account: account,
+  profile: profile,
+  password: password,
+);
 
 /// Sets the user's picture from an image file's `bytes` and `name`. False when
 /// the open account is not the one with the key `account`.

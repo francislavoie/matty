@@ -250,6 +250,7 @@ const _clears = [
   (ClearAfter.fourHours, '4 hours'),
   (ClearAfter.today, 'Today'),
   (ClearAfter.week, 'This week'),
+  (ClearAfter.moment, 'Another time'),
 ];
 
 /// When a status set now clears.
@@ -269,12 +270,12 @@ DateTime? _end(ClearAfter clear) {
 }
 
 /// The same ones Mattermost's own apps offer.
-const _suggestions = [
-  ('calendar', '📆', 'In a meeting', ClearAfter.hour),
-  ('hamburger', '🍔', 'Out for lunch', ClearAfter.halfHour),
-  ('sneezing_face', '🤧', 'Out sick', ClearAfter.today),
-  ('house', '🏠', 'Working from home', ClearAfter.today),
-  ('palm_tree', '🌴', 'On a vacation', ClearAfter.week),
+const _suggestions = <StatusOffer>[
+  .new(name: 'calendar', emoji: '📆', text: 'In a meeting', clear: .hour),
+  .new(name: 'hamburger', emoji: '🍔', text: 'Out for lunch', clear: .halfHour),
+  .new(name: 'sneezing_face', emoji: '🤧', text: 'Out sick', clear: .today),
+  .new(name: 'house', emoji: '🏠', text: 'Working from home', clear: .today),
+  .new(name: 'palm_tree', emoji: '🌴', text: 'On a vacation', clear: .week),
 ];
 
 /// Sets the user's custom status.
@@ -299,6 +300,12 @@ class _StatusScreenState extends State<StatusScreen> with ForAccount {
     StatusLine(until: 0) => .never,
     _ => .moment,
   };
+
+  /// The moment it clears at, for [ClearAfter.moment].
+  late int _until = _now?.until ?? 0;
+
+  /// The user chose the emoji, which can do without words.
+  late bool _chose = _now != null;
   bool _saving = false;
 
   @override
@@ -310,28 +317,40 @@ class _StatusScreenState extends State<StatusScreen> with ForAccount {
   Future<void> _pickEmoji() async {
     final choice = await pickEmoji(context);
     if (choice != null && mounted) {
-      setState(() => _emoji = (choice.name, choice.emoji));
+      setState(() {
+        _emoji = (choice.name, choice.emoji);
+        _chose = true;
+      });
     }
   }
 
-  /// The usual times, after the one the status already has.
-  List<(ClearAfter, String)> get _choices => [
-    if (_now case StatusLine(:final until) when until > 0)
-      (.moment, 'Until ${Moment(until).end(context)}'),
-    ..._clears,
-  ];
-
   Future<void> _pickClear() async {
-    final clear = await pickOne(context, title: 'Clear after', choices: _choices, chosen: _clear);
-    if (clear != null && mounted) setState(() => _clear = clear);
+    const title = 'Clear after';
+    final clear = await pickOne(context, title: title, choices: _clears, chosen: _clear);
+    if (clear == null || !mounted) return;
+    if (clear == .moment) {
+      final start = _until > 0 ? DateTime.fromMillisecondsSinceEpoch(_until) : null;
+      final until = await pickTime(context, title: title, start: start);
+      if (until == null || !mounted) return;
+      _until = until.millisecondsSinceEpoch;
+    }
+    setState(() => _clear = clear);
   }
+
+  void _take(StatusOffer offer) => setState(() {
+    final StatusOffer(:name, :emoji, :text, :clear) = offer;
+    _emoji = (name, emoji);
+    _chose = true;
+    _clear = clear;
+    _text.text = text;
+  });
 
   Future<void> _save() async {
     final core = Core.read(context);
     // What was wrong the last time.
     ScaffoldMessenger.of(context).removeCurrentSnackBar();
     final (name, emoji) = _emoji;
-    final until = _clear == .moment ? _now!.until : _end(_clear)?.millisecondsSinceEpoch;
+    final until = _clear == .moment ? _until : _end(_clear)?.millisecondsSinceEpoch;
     final before = core.me?.status;
     final wanted = StatusLine(name: name, emoji: emoji, text: _text.text.trim(), until: until ?? 0);
     if (wanted != before) {
@@ -351,7 +370,13 @@ class _StatusScreenState extends State<StatusScreen> with ForAccount {
 
   @override
   Widget build(BuildContext context) {
-    final text = TextTheme.of(context);
+    // One with an emoji only says nothing in a list.
+    final before = Core.of(context).me?.recentStatuses ?? const [];
+    final recent = [...before.where((offer) => offer.text.isNotEmpty).take(5)];
+    final suggested = [
+      for (final offer in _suggestions)
+        if (recent.every((other) => other.text != offer.text)) offer,
+    ];
     return Screen(
       appBar: AppBar(
         titleSpacing: 0,
@@ -360,8 +385,10 @@ class _StatusScreenState extends State<StatusScreen> with ForAccount {
         actions: [
           ValueListenableBuilder(
             valueListenable: _text,
-            builder: (context, value, _) =>
-                BarButton('Save', onPressed: _saving || value.text.trim().isEmpty ? null : _save),
+            builder: (context, value, _) => BarButton(
+              'Save',
+              onPressed: _saving || !_chose && value.text.trim().isEmpty ? null : _save,
+            ),
           ),
         ],
       ),
@@ -408,44 +435,49 @@ class _StatusScreenState extends State<StatusScreen> with ForAccount {
           SettingRow(
             LucideIcons.clock,
             'Clear after',
-            value: _choices.firstWhere((choice) => choice.$1 == _clear).$2,
+            value: _clear == .moment
+                ? 'Until ${Moment(_until).until(context)}'
+                : _clears.firstWhere((choice) => choice.$1 == _clear).$2,
             onTap: _pickClear,
           ),
-          const Divider(),
-          Padding(
-            padding: const .fromLTRB(16, 16, 16, 4),
-            child: Semantics(
-              header: true,
-              child: Text(
-                'Suggestions',
-                style: text.labelLarge!.copyWith(color: ColorScheme.of(context).onSurfaceVariant),
-              ),
-            ),
-          ),
-          for (final (name, emoji, label, clear) in _suggestions)
-            Semantics(
-              container: true,
-              button: true,
-              child: InkWell(
-                onTap: () => setState(() {
-                  _emoji = (name, emoji);
-                  _clear = clear;
-                  _text.text = label;
-                }),
-                child: Container(
-                  constraints: const BoxConstraints(minHeight: 52),
-                  padding: const .symmetric(horizontal: 16, vertical: 8),
-                  child: Row(
-                    spacing: 12,
-                    children: [
-                      Lead(EmojiGlyph(name: name, emoji: emoji, size: 20)),
-                      Expanded(child: Text(label, style: text.bodyLarge)),
-                    ],
-                  ),
-                ),
-              ),
-            ),
+          for (final (title, offers) in [('Recent', recent), ('Suggestions', suggested)])
+            if (offers.isNotEmpty) ...[
+              const Divider(),
+              ListHeading(title),
+              for (final offer in offers) _OfferRow(offer, onTap: () => _take(offer)),
+            ],
         ],
+      ),
+    );
+  }
+}
+
+/// A status to set with a tap, and when it clears.
+class const _OfferRow(final StatusOffer offer, {required final VoidCallback onTap})
+    extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final text = TextTheme.of(context);
+    return Semantics(
+      container: true,
+      button: true,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 52),
+          padding: const .symmetric(horizontal: 16, vertical: 8),
+          child: Row(
+            spacing: 12,
+            children: [
+              Lead(EmojiGlyph(name: offer.name, emoji: offer.emoji, size: 20)),
+              Expanded(child: Text(offer.text, style: text.bodyLarge)),
+              Text(
+                _clears.firstWhere((choice) => choice.$1 == offer.clear).$2,
+                style: text.bodySmall!.copyWith(color: ColorScheme.of(context).onSurfaceVariant),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -463,6 +495,16 @@ class _ProfileScreenState extends State<ProfileScreen> with ForAccount {
   late final _lastName = TextEditingController(text: _before.lastName);
   late final _nickname = TextEditingController(text: _before.nickname);
   late final _position = TextEditingController(text: _before.position);
+  late final _username = TextEditingController(text: _before.username);
+  late final _email = TextEditingController(text: _before.email);
+
+  /// The server wants it with a new email address.
+  final _password = TextEditingController();
+  bool _showsPassword = false;
+
+  /// What was wrong when the user last pressed Save.
+  ProfileProblems _problems = const .new();
+  String? _passwordProblem;
 
   /// A new picture is on its way.
   bool _sending = false;
@@ -479,7 +521,15 @@ class _ProfileScreenState extends State<ProfileScreen> with ForAccount {
 
   @override
   void dispose() {
-    for (final field in [_firstName, _lastName, _nickname, _position]) {
+    for (final field in [
+      _firstName,
+      _lastName,
+      _nickname,
+      _position,
+      _username,
+      _email,
+      _password,
+    ]) {
       field.dispose();
     }
     for (final detail in _details) {
@@ -494,28 +544,45 @@ class _ProfileScreenState extends State<ProfileScreen> with ForAccount {
     if (mounted && own != null) setState(() => _details = [...own.rows.map(DetailField.new)]);
   }
 
+  bool get _changesEmail => _email.text.trim() != _before.email;
+
   Future<void> _save() async {
     final core = Core.read(context);
     // What was wrong the last time.
     ScaffoldMessenger.of(context).removeCurrentSnackBar();
     final before = core.me?.profile;
     final wanted = Profile(
+      username: _username.text.trim(),
+      email: _email.text.trim(),
       firstName: _firstName.text.trim(),
       lastName: _lastName.text.trim(),
       nickname: _nickname.text.trim(),
       position: _position.text.trim(),
     );
+    final problems = rust.profileProblems(typed: wanted);
+    final needsPassword = _changesEmail && _password.text.isEmpty;
+    setState(() {
+      _problems = problems;
+      _passwordProblem = needsPassword ? 'Enter your password.' : null;
+    });
+    if (problems.username != null || problems.email != null || needsPassword) return;
     if (wanted != before) {
       if (!mayGo('Change it again.')) return;
       setState(() => _saving = true);
-      rust.setProfile(account: account, profile: wanted);
+      rust.setProfile(account: account, profile: wanted, password: _password.text);
+      final waits = _changesEmail && (core.me?.verifiesEmail ?? false);
+      final me = core.me;
       final saved = await _answered(
         core,
-        () => core.me?.profile != before,
+        // An address that waits for its link does not show yet.
+        () => waits ? !identical(core.me, me) : core.me?.profile != before,
         const Duration(seconds: 30),
       );
       if (!mounted) return;
       if (!saved) return setState(() => _saving = false);
+      if (waits) {
+        core.failures.add('Open the link sent to ${wanted.email} to finish changing your email.');
+      }
     }
     final changes = [for (final detail in _details) ?detail.change];
     if (changes.isNotEmpty) {
@@ -605,7 +672,7 @@ class _ProfileScreenState extends State<ProfileScreen> with ForAccount {
         title: const Text('Edit profile'),
         bottom: const BarLine(),
         actions: [
-          if (!(locks.name && locks.nickname && locks.position) ||
+          if (!(locks.name && locks.nickname && locks.position && locks.username && locks.email) ||
               _details.any((detail) => !detail.locked))
             BarButton('Save', onPressed: _saving ? null : _save),
         ],
@@ -631,7 +698,42 @@ class _ProfileScreenState extends State<ProfileScreen> with ForAccount {
                   words: true,
                   locked: locked,
                   note: locked && note ? managedElsewhere : null,
-                  action: field == _position ? .done : .next,
+                  action: .next,
+                ),
+              LabeledField(
+                label: 'Username',
+                controller: _username,
+                locked: locks.username,
+                problem: _problems.username,
+                note: locks.username
+                    ? managedElsewhere
+                    : 'Changing it breaks the mentions of you in older messages.',
+                action: .next,
+              ),
+              LabeledField(
+                label: 'Email',
+                controller: _email,
+                keyboard: .emailAddress,
+                locked: locks.email,
+                problem: _problems.email,
+                note: locks.email ? managedElsewhere : null,
+                onChanged: (_) => setState(() {}),
+                action: .done,
+              ),
+              if (_changesEmail)
+                LabeledField(
+                  label: 'Password',
+                  controller: _password,
+                  hidden: !_showsPassword,
+                  autofill: const [AutofillHints.password],
+                  problem: _passwordProblem,
+                  note: 'To change your email.',
+                  action: .done,
+                  end: IconButton(
+                    tooltip: _showsPassword ? 'Hide password' : 'Show password',
+                    onPressed: () => setState(() => _showsPassword = !_showsPassword),
+                    icon: Icon(_showsPassword ? LucideIcons.eyeOff : LucideIcons.eye, size: 20),
+                  ),
                 ),
               for (final detail in _details) DetailBox(detail, onChanged: () => setState(() {})),
             ],

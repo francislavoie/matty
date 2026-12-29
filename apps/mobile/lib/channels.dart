@@ -673,6 +673,8 @@ class const PersonHead(final PersonRow person, {super.key}) extends StatelessWid
             textAlign: .center,
             style: text.headlineSmall!.copyWith(fontWeight: .w600),
           ),
+          if (PersonTags.has(person))
+            Padding(padding: const .symmetric(vertical: 4), child: PersonTags(person)),
           Text(
             [if (fullName.isNotEmpty) fullName, '@$username'].join(' · '),
             textAlign: .center,
@@ -690,7 +692,7 @@ class const PersonHead(final PersonRow person, {super.key}) extends StatelessWid
             ),
           Text(
             [
-              ?(person.bot ? 'Bot' : presenceWord(presence)),
+              if (!person.bot) ?presenceWord(presence),
               if (theirs != null && elsewhere)
                 '${MaterialLocalizations.of(context).formatTimeOfDay(theirs, alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context))} for them',
             ].join(' · '),
@@ -1433,7 +1435,15 @@ class const PersonTile(
       child: ListTile(
         minTileHeight: large ? 72 : 60,
         leading: PresenceAvatar(userId: id, name: name, presence: presence, size: 40),
-        title: Text(name, style: TextTheme.of(context).bodyLarge),
+        title: Row(
+          spacing: 8,
+          children: [
+            Flexible(
+              child: Text(name, overflow: .ellipsis, style: TextTheme.of(context).bodyLarge),
+            ),
+            if (person.bot || person.guest) PersonTags(person, brief: true),
+          ],
+        ),
         subtitle: Text('@$username'),
         trailing: switch (chosen) {
           null when admin => Text(

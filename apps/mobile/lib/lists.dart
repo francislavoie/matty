@@ -982,11 +982,13 @@ class const UnsentTile({
   }
 }
 
-/// Who someone is and what can be done with them. [onAdmin] makes them an admin
+/// Who someone is and what can be done with them. [onMention] writes their name
+/// in the conversation they were opened from. [onAdmin] makes them an admin
 /// of the channel or team they are listed in, or no longer one.
 Future<void> showPerson(
   BuildContext context,
   PersonRow person, {
+  VoidCallback? onMention,
   VoidCallback? onAdmin,
   VoidCallback? onRemove,
   String place = 'channel',
@@ -1000,10 +1002,25 @@ Future<void> showPerson(
       PersonHead(person),
       Padding(
         padding: const .all(16),
-        child: FilledButton.icon(
-          onPressed: () => close(() => messagePerson(context, person.id)),
-          icon: const Icon(LucideIcons.messageCircle, size: 20),
-          label: const Text('Message'),
+        child: Row(
+          spacing: 8,
+          children: [
+            Expanded(
+              child: FilledButton.icon(
+                onPressed: () => close(() => messagePerson(context, person.id)),
+                icon: const Icon(LucideIcons.messageCircle, size: 20),
+                label: const Text('Message'),
+              ),
+            ),
+            if (onMention != null)
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => close(onMention),
+                  icon: const Icon(LucideIcons.atSign, size: 20),
+                  label: const Text('Mention'),
+                ),
+              ),
+          ],
         ),
       ),
       if (note.isNotEmpty)

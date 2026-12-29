@@ -285,6 +285,9 @@ pub struct Gates {
     /// Notification emails can be batched (`EnableEmailBatching`), so the
     /// user may pick how often they come.
     pub email_batching: bool,
+    /// A new email address counts only once its owner opened the link sent
+    /// there (`RequireEmailVerification`).
+    pub email_verification: bool,
     /// The server sends mobile push notifications (`SendPushNotifications`).
     pub push_notifications: bool,
     /// Users may set an out-of-office reply
@@ -729,6 +732,7 @@ impl ServerCapabilities {
             confirm_channel_wide: flag(config, "EnableConfirmNotificationsToChannel"),
             email_notifications: flag(config, "SendEmailNotifications"),
             email_batching: flag(config, "EnableEmailBatching"),
+            email_verification: flag(config, "RequireEmailVerification"),
             push_notifications: flag(config, "SendPushNotifications"),
             automatic_replies: flag(config, "ExperimentalEnableAutomaticReplies"),
             mfa: flag(config, "EnableMultifactorAuthentication"),

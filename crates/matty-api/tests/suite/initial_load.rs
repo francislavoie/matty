@@ -8,8 +8,8 @@ use matty_api::{
     Client, Fetched, ServerCapabilities,
     capabilities::OldFormat,
     models::{
-        Channel, ChannelMember, ChannelStats, Emoji, SidebarCategories, Status, Team, TeamMember,
-        User,
+        Channel, ChannelMember, ChannelStats, Emoji, Preference, SidebarCategories, Status, Team,
+        TeamMember, User,
     },
 };
 use serde_json::{Value, json};
@@ -271,22 +271,28 @@ async fn custom_status_is_set_cleared_and_read_from_props() {
     client.set_custom_status("u1", &status).await.unwrap();
     client.clear_custom_status("u1").await.unwrap();
 
-    // The server keeps both as JSON strings in `props`.
+    // The server keeps the status as a JSON string in `props`, and the
+    // recent ones as one in a preference.
     let user: User = serde_json::from_value(json!({
         "id": "u1",
         "props": {
-            "customStatus": serde_json::to_string(&status).unwrap(),
-            "recentCustomStatuses": "[{\"emoji\":\"palm_tree\",\"text\":\"On a vacation\",\"duration\":\"this_week\"}]"
+            "customStatus": serde_json::to_string(&status).unwrap()
         }
     }))
     .unwrap();
     assert_eq!(user.custom_status(), Some(status));
-    assert_eq!(user.recent_custom_statuses()[0].emoji, "palm_tree");
+    let recent: Preference = serde_json::from_value(json!({
+        "category": "custom_status",
+        "name": "recent_custom_statuses",
+        "value": "[{\"emoji\":\"palm_tree\",\"text\":\"On a vacation\",\"duration\":\"this_week\"}]"
+    }))
+    .unwrap();
+    assert_eq!(CustomStatus::recent(&[recent])[0].emoji, "palm_tree");
+    assert!(CustomStatus::recent(&[]).is_empty());
     // Cleared statuses, missing ones and `null` props read as none.
     let cleared: User =
         serde_json::from_value(json!({"id": "u1", "props": {"customStatus": ""}})).unwrap();
     assert_eq!(cleared.custom_status(), None);
     let bare: User = serde_json::from_value(json!({"id": "u1", "props": null})).unwrap();
     assert_eq!(bare.custom_status(), None);
-    assert!(bare.recent_custom_statuses().is_empty());
 }

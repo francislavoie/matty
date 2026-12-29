@@ -592,6 +592,10 @@ pub struct Me {
     pub presence: Option<Presence>,
     /// Their custom status, if they set one.
     pub status: Option<StatusLine>,
+    /// Those they set before, newest first.
+    pub recent_statuses: Vec<StatusOffer>,
+    /// A new email address counts only once they open the link sent there.
+    pub verifies_email: bool,
     /// The server lets people set custom statuses.
     pub has_statuses: bool,
     /// The server sends messages later for them.
@@ -698,6 +702,19 @@ pub struct Profile {
     pub nickname: String,
     /// Job title.
     pub position: String,
+    /// Without the `@`.
+    pub username: String,
+    /// Email address.
+    pub email: String,
+}
+
+/// What is wrong with a [`Profile`] that the user typed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProfileProblems {
+    /// Why the server does not take the username.
+    pub username: Option<String>,
+    /// Why it is no email address.
+    pub email: Option<String>,
 }
 
 /// What the user may do in a team. A guest usually may do none of it.
@@ -772,6 +789,10 @@ pub struct ProfileLocks {
     pub nickname: bool,
     /// Job title.
     pub position: bool,
+    /// Username.
+    pub username: bool,
+    /// Email address.
+    pub email: bool,
     /// Picture.
     pub picture: bool,
 }
@@ -788,6 +809,19 @@ pub struct StatusLine {
     pub text: String,
     /// When it clears, in milliseconds since 1970, or 0 when it does not.
     pub until: i64,
+}
+
+/// A custom status to set again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StatusOffer {
+    /// The emoji's Mattermost name.
+    pub name: String,
+    /// The character, or empty for a custom emoji.
+    pub emoji: String,
+    /// The text, which can be empty.
+    pub text: String,
+    /// When it cleared.
+    pub clear: ClearAfter,
 }
 
 /// When a custom status clears. The app works out the moment in the phone's
@@ -808,6 +842,37 @@ pub enum ClearAfter {
     Week,
     /// At a moment of its own, such as when the status it changes ended.
     Moment,
+}
+
+impl ClearAfter {
+    /// Each with its name on the server, which has none for a status that
+    /// stays.
+    const NAMES: [(Self, &str); 7] = [
+        (Self::Never, ""),
+        (Self::HalfHour, "thirty_minutes"),
+        (Self::Hour, "one_hour"),
+        (Self::FourHours, "four_hours"),
+        (Self::Today, "today"),
+        (Self::Week, "this_week"),
+        (Self::Moment, "date_and_time"),
+    ];
+
+    /// Its name on the server.
+    pub(crate) fn server_name(self) -> &'static str {
+        let named = Self::NAMES.iter().find(|(clear, _)| *clear == self);
+        named.map_or("", |(_, name)| name)
+    }
+
+    /// The one to offer again for what the server calls `name`. A moment of
+    /// its own has passed.
+    pub(crate) fn again(name: &str) -> Self {
+        let named = Self::NAMES.iter().find(|(_, known)| *known == name);
+        match named {
+            Some((Self::Moment, _)) => Self::Today,
+            Some((clear, _)) => *clear,
+            None => Self::Never,
+        }
+    }
 }
 
 /// A channel of the team, which the user may not be in.
@@ -842,6 +907,10 @@ pub struct PersonRow {
     pub clock: Option<i32>,
     /// A program and not a person.
     pub bot: bool,
+    /// Someone from outside, who sees only a few channels.
+    pub guest: bool,
+    /// An admin of the whole server.
+    pub server_admin: bool,
 }
 
 /// Whether someone is here.

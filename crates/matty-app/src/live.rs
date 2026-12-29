@@ -140,6 +140,8 @@ pub struct Live {
     server_features: Option<Features>,
     /// The user's own roles make them a guest (`system_guest`).
     me_guest: bool,
+    /// Their custom status and their recent ones, newest first.
+    own_status: (Option<StatusLine>, Vec<StatusLine>),
     /// What reporting asks, by team; none where it is off.
     flagging: HashMap<String, Option<Arc<FlagConfig>>>,
     /// Teams already asked about.
@@ -617,7 +619,7 @@ pub struct Update {
     /// A status the user set themselves is still on at sign-in.
     pub reset_status: Option<ResetStatus>,
     /// The user's own custom status and their recent ones, newest first,
-    /// when the server sent the user (#221).
+    /// when the server sent the user or their preferences (#221).
     pub own_status: Option<(Option<StatusLine>, Vec<StatusLine>)>,
     /// The open thread, for the right pane.
     pub thread: Option<ThreadModel>,
@@ -1247,6 +1249,7 @@ impl Live {
                 synced_profile: Default::default(),
                 server_features: None,
                 me_guest: false,
+                own_status: Default::default(),
                 flagging: HashMap::new(),
                 asked_flagging: Default::default(),
                 threads_choice: None,
@@ -1764,23 +1767,8 @@ impl Live {
             self.me.1 = user.username.clone();
             self.me_guest = has_role(user, "system_guest");
             update.me = Some((transcript::display_name(user), user.username.clone()));
-            let now = Timestamp::now();
-            let recent = user
-                .recent_custom_statuses()
-                .iter()
-                // Recents offer the status again, so an old end does not
-                // hide them.
-                .filter_map(|status| {
-                    StatusLine::from_server(
-                        &matty_api::models::CustomStatus {
-                            expires_at: String::new(),
-                            ..status.clone()
-                        },
-                        now,
-                    )
-                })
-                .collect();
-            update.own_status = Some((StatusLine::of(user), recent));
+            self.own_status.0 = StatusLine::of(user);
+            update.own_status = Some(self.own_status.clone());
             if !user.notify_props.is_empty() {
                 self.prefs =
                     UserPrefs::from_props(&user.username, &user.first_name, &user.notify_props);
@@ -5549,6 +5537,17 @@ impl Live {
                     chosen("auto_reset_manual_status", &self.me.0).map(|value| value == "true"),
                 );
                 self.check_reset(&mut update);
+                let now = Timestamp::now();
+                self.own_status.1 = matty_api::models::CustomStatus::recent(preferences)
+                    .into_iter()
+                    // Recents offer the status again, so an old end does not
+                    // hide them.
+                    .filter_map(|mut status| {
+                        status.expires_at.clear();
+                        StatusLine::from_server(&status, now)
+                    })
+                    .collect();
+                update.own_status = Some(self.own_status.clone());
                 let sidebar = (self.dm_limit(), self.unread_section());
                 let joins = self.join_leave();
                 self.dm_limit_chosen = dm_limit(preferences);
@@ -7648,24 +7647,25 @@ pub(crate) mod tests {
             .unwrap()
         };
         let me = User {
-            props: [
-                (
-                    "customStatus".to_string(),
-                    status("calendar", "In a meeting", ""),
-                ),
-                (
-                    "recentCustomStatuses".to_string(),
-                    format!(
-                        "[{}]",
-                        status("palm_tree", "On a vacation", "2020-01-01T00:00:00Z")
-                    ),
-                ),
-            ]
+            props: [(
+                "customStatus".to_string(),
+                status("calendar", "In a meeting", ""),
+            )]
             .into_iter()
             .collect(),
             ..user(live.me.0.clone(), "me")
         };
-        let update = live.apply(&ChangeSet::Me(Arc::new(me)));
+        live.apply(&ChangeSet::Me(Arc::new(me)));
+        let recent = matty_api::models::Preference {
+            user_id: live.me.0.clone(),
+            category: "custom_status".into(),
+            name: "recent_custom_statuses".into(),
+            value: format!(
+                "[{}]",
+                status("palm_tree", "On a vacation", "2020-01-01T00:00:00Z")
+            ),
+        };
+        let update = live.apply(&ChangeSet::AccountPreferences([recent].into()));
         let (own, recent) = update.own_status.unwrap();
         assert_eq!(own.unwrap().text, "In a meeting");
         // A recent status is offered again even though its end has passed.

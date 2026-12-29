@@ -11,6 +11,7 @@ import 'activity.dart';
 import 'burn.dart';
 import 'channels.dart';
 import 'code.dart';
+import 'conversation.dart' show mentions;
 import 'core.dart';
 import 'dates.dart';
 import 'emoji.dart';
@@ -425,7 +426,9 @@ class const _Faces(final List<Replier> people, {required final int more}) extend
 
 /// Who wrote a message, once the phone knows them.
 void showAuthor(BuildContext context, PostRow post) {
-  if (rust.people(userIds: [post.userId]) case [final person]) showPerson(context, person);
+  if (rust.people(userIds: [post.userId]) case [final person]) {
+    showPerson(context, person, onMention: mentions(context, person.username));
+  }
 }
 
 /// Under a message that asks for it: a button to acknowledge it, and who did.

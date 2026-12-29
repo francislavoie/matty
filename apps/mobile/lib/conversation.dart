@@ -203,6 +203,14 @@ void _close(MattyCore core, ChannelRow channel, String rootId) {
   }
 }
 
+/// Writes someone's name in the conversation [context] is in, if the user can
+/// write there.
+VoidCallback? mentions(BuildContext context, String username) {
+  final open = context.findAncestorStateOfType<_ConversationState>();
+  if (open?._composer.currentState == null) return null;
+  return () => open!._composer.currentState?.addWord('@$username ');
+}
+
 /// A channel's messages, or one thread's when [rootId] names its first
 /// message, with the box to write another. [openConversation] opens it.
 class const Conversation({
@@ -1622,11 +1630,12 @@ class _ComposerState extends State<Composer> {
     );
   }
 
-  /// Starts a word with [sign], which brings up what it can be.
-  void _begin(String sign) {
+  /// Puts [word] where the cursor is, apart from what is before it. A single
+  /// sign brings up what it can be.
+  void addWord(String word) {
     final TextEditingValue(:text, :selection) = _text.value;
     final before = selection.isValid ? selection.textBefore(text) : text;
-    insert(before.isEmpty || RegExp(r'\s$').hasMatch(before) ? sign : ' $sign');
+    insert(before.isEmpty || RegExp(r'\s$').hasMatch(before) ? word : ' $word');
   }
 
   Future<void> _addEmoji() async {
@@ -1796,14 +1805,14 @@ class _ComposerState extends State<Composer> {
                     () => setState(() => _formatting = true),
                   ),
                   tool('Emoji', LucideIcons.smile, _addEmoji),
-                  tool('Mention someone', LucideIcons.atSign, () => _begin('@')),
+                  tool('Mention someone', LucideIcons.atSign, () => addWord('@')),
                   if (attach != null) ...[
                     ValueListenableBuilder(
                       valueListenable: _text,
                       builder: (context, value, _) => tool(
                         'Commands',
                         LucideIcons.squareSlash,
-                        value.text.isEmpty ? () => _begin('/') : null,
+                        value.text.isEmpty ? () => addWord('/') : null,
                       ),
                     ),
                     if (files) ...[

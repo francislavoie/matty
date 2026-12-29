@@ -18,7 +18,8 @@ import 'suggestions.dart';
 import 'teams.dart';
 part 'rows.freezed.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`
+// These functions are ignored because they are not marked as `pub`: `again`, `server_name`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`
 
 /// Lets a script act as the user.
 class AccessToken {
@@ -2433,6 +2434,12 @@ class Me {
   /// Their custom status, if they set one.
   final StatusLine? status;
 
+  /// Those they set before, newest first.
+  final List<StatusOffer> recentStatuses;
+
+  /// A new email address counts only once they open the link sent there.
+  final bool verifiesEmail;
+
   /// The server lets people set custom statuses.
   final bool hasStatuses;
 
@@ -2489,6 +2496,8 @@ class Me {
     required this.hasPicture,
     this.presence,
     this.status,
+    required this.recentStatuses,
+    required this.verifiesEmail,
     required this.hasStatuses,
     required this.canSchedule,
     required this.canPrioritize,
@@ -2525,6 +2534,8 @@ class Me {
       hasPicture.hashCode ^
       presence.hashCode ^
       status.hashCode ^
+      recentStatuses.hashCode ^
+      verifiesEmail.hashCode ^
       hasStatuses.hashCode ^
       canSchedule.hashCode ^
       canPrioritize.hashCode ^
@@ -2561,6 +2572,8 @@ class Me {
           hasPicture == other.hasPicture &&
           presence == other.presence &&
           status == other.status &&
+          recentStatuses == other.recentStatuses &&
+          verifiesEmail == other.verifiesEmail &&
           hasStatuses == other.hasStatuses &&
           canSchedule == other.canSchedule &&
           canPrioritize == other.canPrioritize &&
@@ -2964,6 +2977,12 @@ class PersonRow {
   /// A program and not a person.
   final bool bot;
 
+  /// Someone from outside, who sees only a few channels.
+  final bool guest;
+
+  /// An admin of the whole server.
+  final bool serverAdmin;
+
   const PersonRow({
     required this.id,
     required this.username,
@@ -2975,6 +2994,8 @@ class PersonRow {
     this.status,
     this.clock,
     required this.bot,
+    required this.guest,
+    required this.serverAdmin,
   });
 
   @override
@@ -2988,7 +3009,9 @@ class PersonRow {
       position.hashCode ^
       status.hashCode ^
       clock.hashCode ^
-      bot.hashCode;
+      bot.hashCode ^
+      guest.hashCode ^
+      serverAdmin.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -3004,7 +3027,9 @@ class PersonRow {
           position == other.position &&
           status == other.status &&
           clock == other.clock &&
-          bot == other.bot;
+          bot == other.bot &&
+          guest == other.guest &&
+          serverAdmin == other.serverAdmin;
 }
 
 /// What a server's admin asks of phones.
@@ -3472,11 +3497,19 @@ class Profile {
   /// Job title.
   final String position;
 
+  /// Without the `@`.
+  final String username;
+
+  /// Email address.
+  final String email;
+
   const Profile({
     required this.firstName,
     required this.lastName,
     required this.nickname,
     required this.position,
+    required this.username,
+    required this.email,
   });
 
   static Future<Profile> default_() =>
@@ -3487,7 +3520,9 @@ class Profile {
       firstName.hashCode ^
       lastName.hashCode ^
       nickname.hashCode ^
-      position.hashCode;
+      position.hashCode ^
+      username.hashCode ^
+      email.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -3497,7 +3532,9 @@ class Profile {
           firstName == other.firstName &&
           lastName == other.lastName &&
           nickname == other.nickname &&
-          position == other.position;
+          position == other.position &&
+          username == other.username &&
+          email == other.email;
 }
 
 /// Which parts of a profile only the user's sign-in service changes, such as
@@ -3512,6 +3549,12 @@ class ProfileLocks {
   /// Job title.
   final bool position;
 
+  /// Username.
+  final bool username;
+
+  /// Email address.
+  final bool email;
+
   /// Picture.
   final bool picture;
 
@@ -3519,6 +3562,8 @@ class ProfileLocks {
     required this.name,
     required this.nickname,
     required this.position,
+    required this.username,
+    required this.email,
     required this.picture,
   });
 
@@ -3527,7 +3572,12 @@ class ProfileLocks {
 
   @override
   int get hashCode =>
-      name.hashCode ^ nickname.hashCode ^ position.hashCode ^ picture.hashCode;
+      name.hashCode ^
+      nickname.hashCode ^
+      position.hashCode ^
+      username.hashCode ^
+      email.hashCode ^
+      picture.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -3537,7 +3587,31 @@ class ProfileLocks {
           name == other.name &&
           nickname == other.nickname &&
           position == other.position &&
+          username == other.username &&
+          email == other.email &&
           picture == other.picture;
+}
+
+/// What is wrong with a [`Profile`] that the user typed.
+class ProfileProblems {
+  /// Why the server does not take the username.
+  final String? username;
+
+  /// Why it is no email address.
+  final String? email;
+
+  const ProfileProblems({this.username, this.email});
+
+  @override
+  int get hashCode => username.hashCode ^ email.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ProfileProblems &&
+          runtimeType == other.runtimeType &&
+          username == other.username &&
+          email == other.email;
 }
 
 /// One emoji under a message and how many people used it.
@@ -3930,6 +4004,42 @@ class StatusLine {
           emoji == other.emoji &&
           text == other.text &&
           until == other.until;
+}
+
+/// A custom status to set again.
+class StatusOffer {
+  /// The emoji's Mattermost name.
+  final String name;
+
+  /// The character, or empty for a custom emoji.
+  final String emoji;
+
+  /// The text, which can be empty.
+  final String text;
+
+  /// When it cleared.
+  final ClearAfter clear;
+
+  const StatusOffer({
+    required this.name,
+    required this.emoji,
+    required this.text,
+    required this.clear,
+  });
+
+  @override
+  int get hashCode =>
+      name.hashCode ^ emoji.hashCode ^ text.hashCode ^ clear.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is StatusOffer &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          emoji == other.emoji &&
+          text == other.text &&
+          clear == other.clear;
 }
 
 /// What the user may do in a team. A guest usually may do none of it.

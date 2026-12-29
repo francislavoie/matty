@@ -46,8 +46,7 @@ pub struct User {
     /// the server sends them only for the signed-in user.
     pub notify_props: std::collections::HashMap<String, String>,
     /// Free-form properties. `customStatus` holds the custom status as
-    /// JSON, and for the signed-in user `recentCustomStatuses` the last
-    /// few they set. Some endpoints send `null`.
+    /// JSON. Some endpoints send `null`.
     #[serde(deserialize_with = "null_as_default")]
     pub props: std::collections::HashMap<String, String>,
     /// The server a shared channel brought this person from (Shared
@@ -69,14 +68,6 @@ impl User {
         let status: CustomStatus = serde_json::from_str(self.props.get("customStatus")?).ok()?;
         (!status.emoji.is_empty() || !status.text.is_empty()).then_some(status)
     }
-
-    /// The custom statuses the user set lately, newest first.
-    pub fn recent_custom_statuses(&self) -> Vec<CustomStatus> {
-        self.props
-            .get("recentCustomStatuses")
-            .and_then(|recent| serde_json::from_str(recent).ok())
-            .unwrap_or_default()
-    }
 }
 
 /// A custom status: an emoji and a line of text, and when it clears, as
@@ -96,6 +87,18 @@ pub struct CustomStatus {
     /// out, since the server refuses one that is not a time.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub expires_at: String,
+}
+
+impl CustomStatus {
+    /// The custom statuses the user set lately, newest first. The server
+    /// keeps them as a JSON list in a preference.
+    pub fn recent(preferences: &[Preference]) -> Vec<Self> {
+        preferences
+            .iter()
+            .find(|p| p.category == "custom_status" && p.name == "recent_custom_statuses")
+            .and_then(|recent| serde_json::from_str(&recent.value).ok())
+            .unwrap_or_default()
+    }
 }
 
 /// A user group (custom or LDAP) that `@name` mentions, from `groups`.

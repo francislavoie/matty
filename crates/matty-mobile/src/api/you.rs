@@ -3,6 +3,7 @@
 
 use super::rows::{
     ClearAfter, DisplayChange, MyNotifyChange, PasswordProblem, PasswordRules, Presence, Profile,
+    ProfileProblems,
 };
 use crate::session::{self, session};
 use flutter_rust_bridge::frb;
@@ -35,11 +36,18 @@ pub fn clear_status() {
     session().set_status(None);
 }
 
-/// Changes the user's name and title. False when the open account is not the
+/// What is wrong with a profile before it is sent.
+#[frb(sync)]
+pub fn profile_problems(typed: Profile) -> ProfileProblems {
+    session().profile_problems(&typed)
+}
+
+/// Changes the user's name and title. `password` is theirs, which a new email
+/// address takes. False when the open account is not the
 /// one with the key `account`.
 #[frb(sync)]
-pub fn set_profile(account: String, profile: Profile) -> bool {
-    session::act_on(&account, |session| session.set_profile(profile))
+pub fn set_profile(account: String, profile: Profile, password: String) -> bool {
+    session::act_on(&account, |session| session.set_profile(profile, password))
 }
 
 /// Sets the user's picture from an image file's `bytes` and `name`. False when

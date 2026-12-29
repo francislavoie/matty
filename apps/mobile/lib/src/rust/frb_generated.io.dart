@@ -633,6 +633,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<Span> dco_decode_list_span(dynamic raw);
 
   @protected
+  List<StatusOffer> dco_decode_list_status_offer(dynamic raw);
+
+  @protected
   List<Suggestion> dco_decode_list_suggestion(dynamic raw);
 
   @protected
@@ -852,6 +855,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ProfileLocks dco_decode_profile_locks(dynamic raw);
 
   @protected
+  ProfileProblems dco_decode_profile_problems(dynamic raw);
+
+  @protected
   Question dco_decode_question(dynamic raw);
 
   @protected
@@ -916,6 +922,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   StatusLine dco_decode_status_line(dynamic raw);
+
+  @protected
+  StatusOffer dco_decode_status_offer(dynamic raw);
 
   @protected
   Suggested dco_decode_suggested(dynamic raw);
@@ -1609,6 +1618,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<Span> sse_decode_list_span(SseDeserializer deserializer);
 
   @protected
+  List<StatusOffer> sse_decode_list_status_offer(SseDeserializer deserializer);
+
+  @protected
   List<Suggestion> sse_decode_list_suggestion(SseDeserializer deserializer);
 
   @protected
@@ -1864,6 +1876,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ProfileLocks sse_decode_profile_locks(SseDeserializer deserializer);
 
   @protected
+  ProfileProblems sse_decode_profile_problems(SseDeserializer deserializer);
+
+  @protected
   Question sse_decode_question(SseDeserializer deserializer);
 
   @protected
@@ -1934,6 +1949,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   StatusLine sse_decode_status_line(SseDeserializer deserializer);
+
+  @protected
+  StatusOffer sse_decode_status_offer(SseDeserializer deserializer);
 
   @protected
   Suggested sse_decode_suggested(SseDeserializer deserializer);
@@ -2815,6 +2833,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_span(List<Span> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_status_offer(
+    List<StatusOffer> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_suggestion(
     List<Suggestion> self,
     SseSerializer serializer,
@@ -3148,6 +3172,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_profile_locks(ProfileLocks self, SseSerializer serializer);
 
   @protected
+  void sse_encode_profile_problems(
+    ProfileProblems self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_question(Question self, SseSerializer serializer);
 
   @protected
@@ -3221,6 +3251,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_status_line(StatusLine self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_status_offer(StatusOffer self, SseSerializer serializer);
 
   @protected
   void sse_encode_suggested(Suggested self, SseSerializer serializer);

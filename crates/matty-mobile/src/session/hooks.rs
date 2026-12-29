@@ -13,7 +13,7 @@ use matty_model::integrations::{
 };
 use matty_model::rights::INTEGRATIONS;
 use matty_model::sidebar::SidebarChannel;
-use matty_model::usernames::username_problem;
+use matty_model::usernames;
 use matty_sync::{CommandError, IntegrationChange, Request};
 
 use super::{Session, State, lock};
@@ -196,6 +196,15 @@ fn urls_problem(urls: &[String]) -> Option<String> {
         return Some("Add at least one URL".into());
     }
     urls.iter().find_map(|url| url_problem(url))
+}
+
+/// Why the server does not take `username`, of a person or a bot.
+pub(super) fn username_problem(username: &str) -> Option<String> {
+    usernames::username_problem(username).map(|_| {
+        "Use 3 to 22 lowercase letters, numbers, dots, dashes or underscores, starting with a \
+         letter"
+            .into()
+    })
 }
 
 fn missing(value: &str, problem: &str) -> Option<String> {
@@ -492,14 +501,7 @@ impl Draft {
                 ),
                 ("url", url_problem(&command.url)),
             ],
-            Self::Bot(bot) => vec![(
-                "username",
-                username_problem(&bot.username).map(|_| {
-                    "Use 3 to 22 lowercase letters, numbers, dots, dashes or underscores, \
-                     starting with a letter"
-                        .into()
-                }),
-            )],
+            Self::Bot(bot) => vec![("username", username_problem(&bot.username))],
             Self::App(app) => vec![
                 ("name", missing(&app.name, "Give the app a name")),
                 ("homepage", url_problem(&app.homepage)),

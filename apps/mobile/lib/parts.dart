@@ -120,6 +120,28 @@ class const BotTag({super.key}) extends StatelessWidget {
   Widget build(BuildContext context) => const _Tag('BOT', spoken: 'Bot');
 }
 
+/// Says that someone is from outside, or an admin of the server.
+class const PersonTags(
+  final PersonRow person, {
+  super.key,
+
+  /// Only what others should mind when they write.
+  final bool brief = false,
+}) extends StatelessWidget {
+  static bool has(PersonRow person) => person.bot || person.guest || person.serverAdmin;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: .min,
+    spacing: 4,
+    children: [
+      if (person.bot) const BotTag(),
+      if (person.guest) const _Tag('GUEST', spoken: 'Guest'),
+      if (person.serverAdmin && !brief) const _Tag('SYSTEM ADMIN', spoken: 'System admin'),
+    ],
+  );
+}
+
 /// Says that the server sent a message for someone who is out of office.
 class const AutoReplyTag({super.key}) extends StatelessWidget {
   @override
