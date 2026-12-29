@@ -348,6 +348,17 @@ class const _Replies(final PostRow post, {required final VoidCallback onTap})
     final more = post.replied - repliers.length;
     const shape = RoundedSuperellipseBorder(borderRadius: .all(.circular(10)));
     final large = MediaQuery.textScalerOf(context).scale(16) >= 24;
+    // Large text leaves no room for it.
+    final ago = last.isEmpty || large
+        ? null
+        : Text(
+            newReplies > 0 ? last : 'Last reply $last',
+            maxLines: 1,
+            overflow: .ellipsis,
+            style: text.bodySmall!.copyWith(color: colors.onSurfaceVariant),
+          );
+    // More than a count can take a second line on a narrow phone.
+    final wraps = large || newReplies > 0 || post.replyMentions > 0;
     final counts = [
       Text(
         count,
@@ -356,6 +367,7 @@ class const _Replies(final PostRow post, {required final VoidCallback onTap})
       if (post.replyMentions > 0) MentionBadge(post.replyMentions),
       if (newReplies > 0)
         Text('$newReplies new', style: text.labelLarge!.copyWith(fontWeight: .w600)),
+      if (wraps) ?ago,
     ];
     return Semantics(
       container: true,
@@ -384,22 +396,14 @@ class const _Replies(final PostRow post, {required final VoidCallback onTap})
               spacing: 8,
               children: [
                 if (repliers.isNotEmpty) _Faces(repliers, more: more),
-                if (large)
+                if (wraps)
                   Flexible(
                     child: Wrap(spacing: 8, crossAxisAlignment: .center, children: counts),
                   )
-                else
+                else ...[
                   ...counts,
-                // Large text leaves no room for it.
-                if (last.isNotEmpty && !large)
-                  Flexible(
-                    child: Text(
-                      newReplies > 0 ? last : 'Last reply $last',
-                      maxLines: 1,
-                      overflow: .ellipsis,
-                      style: text.bodySmall!.copyWith(color: colors.onSurfaceVariant),
-                    ),
-                  ),
+                  if (ago != null) Flexible(child: ago),
+                ],
                 Icon(LucideIcons.chevronRight, size: 16, color: colors.onSurfaceVariant),
               ],
             ),

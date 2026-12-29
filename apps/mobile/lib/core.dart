@@ -698,6 +698,7 @@ class MattyCore extends ChangeNotifier {
   void _listen(Stream<CoreEvent> events) {
     _events?.cancel();
     _forget();
+    _attachedOn = account;
     final opened = Completer<void>();
     _opening = opened.future;
     void open() {
@@ -731,6 +732,7 @@ class MattyCore extends ChangeNotifier {
   Future<void> signOut() async {
     _leaving = true;
     _late.remove(account);
+    _notUp.remove(account);
     if (accounts.current case final account?) {
       await accounts.remove(account);
       // The server ended the session meanwhile, so another one is open.
@@ -752,6 +754,7 @@ class MattyCore extends ChangeNotifier {
   Future<void> leave(SavedAccount account) async {
     await accounts.remove(account);
     _late.remove(account.key);
+    _notUp.remove(account.key);
     // Its connection is closed below, before what it wrote is deleted.
     elsewhere.remove(account.key);
     unawaited(_watched.remove(account.key)?.cancel());
@@ -792,9 +795,33 @@ class MattyCore extends ChangeNotifier {
   void keepFor(String account, String channelId, String rootId, String text) =>
       (_late[account] ??= {})[(channelId, rootId)] = text;
 
+  /// The files that were not on the server when another account opened, until
+  /// their own opens again: by that account, and the channel and the thread.
+  final _notUp = <String, Map<(String, String), List<Attachment>>>{};
+
+  /// Keeps the files that are not on the server yet. Those that are stay with
+  /// the draft.
+  void _keepFiles() {
+    if (accounts.all.every((account) => account.key != _attachedOn)) return;
+    for (final MapEntry(key: place, value: files) in _attached.entries) {
+      final left = files.where((file) => file.path.isNotEmpty && file.state is! Transfer_Done);
+      if (left.isEmpty) continue;
+      ((_notUp[_attachedOn] ??= {})[place] ??= []).addAll(left);
+    }
+  }
+
   void _saveLate() {
     // Channels first, or the drafts there are would not be known.
     if (sections.isEmpty) return;
+    for (final MapEntry(key: (channelId, rootId), value: files)
+        in (_notUp.remove(account) ?? const {}).entries) {
+      final kept = attached(channelId, rootId);
+      for (final file in files) {
+        // One picked again meanwhile is there already.
+        if (kept.any((other) => other.path == file.path)) continue;
+        attach(channelId, rootId, path: file.path, name: file.name);
+      }
+    }
     final late = _late.remove(account);
     if (late == null) return;
     for (final MapEntry(key: (channelId, rootId), value: text) in late.entries) {
@@ -868,6 +895,7 @@ class MattyCore extends ChangeNotifier {
     olderReplies.clear();
     _imagesAsked.clear();
     noImage.clear();
+    _keepFiles();
     _attached.clear();
     downloads.clear();
     _held.clear();
@@ -1445,6 +1473,11 @@ class MattyCore extends ChangeNotifier {
   }
 
   final _attached = <(String, String), List<Attachment>>{};
+
+  /// The key of the account they are for. When another one opens, its key is the
+  /// open one's before these are dropped.
+  String _attachedOn = '';
+
   int _uploads = 0;
 
   /// The upload each channel had last.
@@ -1452,6 +1485,8 @@ class MattyCore extends ChangeNotifier {
 
   void attach(String channelId, String rootId, {required String path, required String name}) {
     final file = Attachment(id: 'upload-${_uploads++}', path: path, name: name);
+    // With the files the draft has already.
+    attached(channelId, rootId);
     (_attached[(channelId, rootId)] ??= []).add(file);
     notifyListeners();
     unawaited(upload(channelId, file));

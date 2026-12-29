@@ -719,6 +719,9 @@ class FakeServer._(final HttpServer _http, final bool _log) {
     hook('cyd', 'dm', 'Your report is ready.', name: 'Reports');
   }
 
+  /// Files wait for this before they are taken.
+  Completer<void>? holdFiles;
+
   /// Whether messages can carry files.
   bool takesFiles = true;
 
@@ -1181,6 +1184,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
     final response = request.response;
     if (request.method == 'POST') {
       final sent = await _sent(request);
+      await holdFiles?.future;
       final id = 'file${_files.length}';
       _files[id] = sent;
       response
@@ -2143,7 +2147,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
   }
 
   /// Tells Ada of the replies she has not read in a thread she follows.
-  void follow(String root, {required int unread}) {
+  void follow(String root, {required int unread, int mentions = 0}) {
     final post = _posts.firstWhere((post) => post['id'] == root);
     final at = _byTime(_posts.where((post) => post['root_id'] == root)).last['create_at'];
     _tell('thread_updated', {
@@ -2153,6 +2157,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
         'last_reply_at': at,
         'last_viewed_at': 1,
         'unread_replies': unread,
+        'unread_mentions': mentions,
         'participants': [_user('bea')],
         'post': post,
       }),

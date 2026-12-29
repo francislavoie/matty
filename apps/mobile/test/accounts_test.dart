@@ -214,6 +214,28 @@ void main() {
     await stop(tester);
   });
 
+  testWidgets('a file on its way is not lost when another server opens', (tester) async {
+    await onTwoServers(tester);
+    final [firstOne, secondOne] = core.accounts.all;
+    await waitFor(tester, () => core.sections.isNotEmpty);
+    final notes = File('${folder.path}/notes.txt');
+    final plan = File('${folder.path}/plan.txt');
+    await tester.runAsync(() => notes.writeAsString('Bring the plans.'));
+    await tester.runAsync(() => plan.writeAsString('The plan.'));
+    core.attach('town', '', path: plan.path, name: 'plan.txt');
+    await waitFor(tester, () => core.draft('town', '')?.files.length == 1);
+    server.holdFiles = Completer();
+    core.attach('town', '', path: notes.path, name: 'notes.txt');
+    await waitFor(tester, () => core.attached('town', '').length == 2);
+    await show(tester, firstOne);
+    expect(core.attached('town', ''), isEmpty, reason: 'they are for the other server');
+    server.holdFiles = null;
+    await show(tester, secondOne);
+    await waitFor(tester, () => core.draft('town', '')?.files.length == 2);
+    expect([for (final file in core.attached('town', '')) file.name], ['plan.txt', 'notes.txt']);
+    await stop(tester);
+  });
+
   testWidgets('of two servers asked for at once the last one stays', (tester) async {
     await onTwoServers(tester);
     final [firstOne, secondOne] = core.accounts.all;

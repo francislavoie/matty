@@ -27,6 +27,24 @@ Future<void> openDisplay(WidgetTester tester) async {
 void main() {
   setUpAll(loadRust);
 
+  testWidgets('what is new in a thread fits on a small phone', (tester) async {
+    await begin(tester);
+    await enter(tester);
+    // As narrow as a small phone, with text of the usual size.
+    tester.view.physicalSize = const Size(320, 860);
+    await tester.tap(find.text('Design'));
+    await waitFor(tester, () => shows('Message Design'));
+    server.say('cyd', 'design', 'What do we need?');
+    final root = server.last;
+    server.followed = root;
+    server.say('bea', 'design', '@ada, a list', root: root);
+    await waitFor(tester, () => shows('1 reply'));
+    server.follow(root, unread: 12, mentions: 2);
+    await waitFor(tester, () => shows('12 new'));
+    expect(tester.takeException(), isNull);
+    await stop(tester);
+  });
+
   testWidgets('what arrives in the conversation on screen is read', (tester) async {
     await begin(tester);
     server.say('cyd', 'design', 'What do we need?');
