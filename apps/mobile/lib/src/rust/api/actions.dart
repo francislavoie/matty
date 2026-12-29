@@ -17,12 +17,21 @@ import 'sections.dart';
 import 'suggestions.dart';
 import 'teams.dart';
 
-/// Opens the made-up demo workspace, which needs no server. The stream it
+/// Gets the made-up demo workspace from the internet, into the app's `cache`
+/// folder, before `open_demo`. With `latest` also when it is there already.
+/// Answers what went wrong, in a sentence, or null.
+Future<String?> fetchDemo({required String cache, required bool latest}) =>
+    RustLib.instance.api.crateApiActionsFetchDemo(cache: cache, latest: latest);
+
+/// Opens the demo workspace `fetch_demo` got, which needs no server. The stream it
 /// returns to Dart is where every change arrives. Opening again replaces the
 /// workspace that was open, so a hot restart starts over. `opening` is from
 /// `next_opening`.
-Stream<CoreEvent> openDemo({required int opening}) =>
-    RustLib.instance.api.crateApiActionsOpenDemo(opening: opening);
+Stream<CoreEvent> openDemo({required int opening, required String cache}) =>
+    RustLib.instance.api.crateApiActionsOpenDemo(
+      opening: opening,
+      cache: cache,
+    );
 
 /// Tells the others in a channel, or in the thread `root_id`, that the user is
 /// typing. It can be called with every letter: Rust sends what the server

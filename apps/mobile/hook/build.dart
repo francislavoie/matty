@@ -15,6 +15,8 @@ void main(List<String> args) async {
         // The oldest iOS the app runs on, as in the Xcode project. Without it
         // Rust links for iOS 10, which fails for a real iPhone.
         'IPHONEOS_DEPLOYMENT_TARGET': '15.0',
+        // Takes a tenth off the library, and a little longer to build.
+        'CARGO_PROFILE_RELEASE_LTO': 'fat',
       },
       buildMode: input.config.linkingEnabled
           ? FlutterRustBridgeBuildMode.release

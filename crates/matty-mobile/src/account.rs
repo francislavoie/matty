@@ -17,7 +17,7 @@ use crate::api::account::{
 /// The scheme the server's page hands a browser sign-in back with.
 const SCHEME: &str = "mattermost";
 
-const STOPPED: &str = "Matty could not start its network thread. Close it and open it again.";
+pub const STOPPED: &str = "Matty could not start its network thread. Close it and open it again.";
 
 /// An account to open again, with its session. Kept in the phone's keychain.
 #[derive(Clone, Serialize, Deserialize)]
@@ -167,7 +167,9 @@ fn client(account: &str) -> Option<Client> {
 }
 
 /// Runs a request on the network thread.
-async fn run<T: Send + 'static>(request: impl Future<Output = T> + Send + 'static) -> Option<T> {
+pub async fn run<T: Send + 'static>(
+    request: impl Future<Output = T> + Send + 'static,
+) -> Option<T> {
     matty_sync::io::run(request).recv().await.ok()
 }
 

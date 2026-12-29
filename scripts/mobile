@@ -9,6 +9,7 @@
 #   scripts/mobile check             the generated code, format and lints
 #   scripts/mobile build android     check that the Android app builds
 #   scripts/mobile build iphone      check that the iPhone app builds (on a Mac)
+#   scripts/mobile size              what the Android app's release is made of
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -84,6 +85,16 @@ build() {
 	flutter build "$@"
 }
 
+size() {
+	prepare
+	cd "$app"
+	# Flutter does not take --analyze-size with --split-debug-info, so the
+	# Dart part of the list is a little larger than in the file.
+	flutter build apk --release --target-platform android-arm64 --analyze-size
+	flutter build apk --release --target-platform android-arm64 \
+		--split-debug-info=build/symbols
+}
+
 command="${1:-}"
 [[ $# -gt 0 ]] && shift
 case "$command" in
@@ -96,6 +107,7 @@ run)
 bridge) bridge "$@" ;;
 check) check "$@" ;;
 build) build "$@" ;;
+size) size ;;
 *)
 	sed -n '2,/^set /{/^set /d;s/^# \{0,1\}//;p;}' "$0"
 	exit 1

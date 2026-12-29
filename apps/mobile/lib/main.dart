@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'about.dart';
@@ -22,6 +23,8 @@ import 'transitions.dart';
 import 'welcome.dart';
 
 Future<void> main() async {
+  // Leaves the icons nobody uses out of the app, in all seven of Lucide's fonts.
+  LucideIcons.forceCompileTimeTreeShaking();
   WidgetsFlutterBinding.ensureInitialized();
   LicenseRegistry.addLicense(rustLicenses);
   await RustLib.init();

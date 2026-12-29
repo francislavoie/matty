@@ -273,6 +273,31 @@ Rules:
 | GIFs, where the server has its picker on; previews of links and quoted messages; joining a meeting from its link; links to people, channels, hashtags and messages open in the app, also on another server the user has, and from other apps; pictures written into a message; taking a preview off the user's own message | |
 | Notifications on an iPhone while the app runs, and while it is closed once the server has [Matty's plugin](notifications.md) | Android; translations |
 
+## The demo
+
+"Try the demo" opens the workspace of the web demo. It is not in the app:
+`src/demo.rs` gets `demo.sqlite.gz` (1 MB) from demo.karyalabs.dev, where
+`scripts/web` publishes it, and keeps it in the app's cache. The next start
+opens that one. Without a connection the sign-in screen says so. A newer Matty
+opens an older demo; when the demo is too new for the app, it asks for an
+update.
+
+## Size
+
+`scripts/mobile size` makes the release build for 64-bit Android phones and
+says what is in it. Look before and after adding a package or a file.
+
+- Give people an app bundle (`flutter build appbundle`), which Google Play cuts
+  down to one kind of processor. `flutter build apk` puts three in one file; to
+  hand one out, add `--split-per-abi`.
+- A debug build is several times larger and says nothing about size.
+- Release builds link the Rust side as a whole (`hook/build.dart`), and Android's
+  packs the addresses in it (`crates/matty-mobile/build.rs`).
+- `--split-debug-info` keeps the names in Dart's stack traces out of the app.
+  Keep the folder it writes: `flutter symbolize` needs it to read a crash.
+- `LucideIcons.forceCompileTimeTreeShaking()` in `main.dart` leaves out the icons
+  the app does not use. Without it six more fonts go in whole.
+
 ## Checks
 
 `Check` runs the Rust side's lints with every other crate's. On a pull request

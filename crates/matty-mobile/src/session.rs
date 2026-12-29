@@ -92,14 +92,8 @@ mod suggest;
 use mentions::Mentioned;
 use search::Found;
 
-/// The demo workspace the web demo also opens.
-const DEMO: &[u8] = include_bytes!("../../matty-web/demo/demo.sqlite");
-
 /// What the demo workspace has for an account's key.
 pub const DEMO_KEY: &str = "demo";
-
-/// Who is online in the demo workspace, which has no server to say.
-const DEMO_ONLINE: [&str; 6] = ["aiko", "lena", "marcus", "maya", "nora", "sam"];
 
 /// "Everything is read": no message is newer.
 const ALL_READ: i64 = i64::MAX;
@@ -130,13 +124,15 @@ pub fn session() -> Arc<Session> {
     current().expect("open a workspace first")
 }
 
-/// Opens the demo workspace and calls `emit` with every change, until it
-/// returns `false`. `opening` is from [`next_opening`].
+/// Opens the demo workspace `demo::fetch` left in `cache` and calls `emit` with
+/// every change, until it returns `false`. `opening` is from [`next_opening`].
 pub fn open_demo(
     opening: u32,
+    cache: &str,
     emit: impl FnMut(CoreEvent) -> bool + Send + 'static,
 ) -> Result<(), String> {
-    let (sync, account) = matty_sync::spawn_demo(DEMO)
+    let snapshot = std::fs::read(crate::demo::file(cache)).map_err(|error| error.to_string())?;
+    let (sync, account) = matty_sync::spawn_demo(&snapshot)
         .map_err(|error| error.to_string())?
         .ok_or("the demo workspace is not a demo snapshot")?;
     let me = Me {
@@ -3508,7 +3504,7 @@ impl State {
         }
         CoreEvent::Home {
             me: Box::new(Me {
-                presence: self.presence(&self.me.id, &self.me.username),
+                presence: self.presence(&self.me.id),
                 ..self.me.clone()
             }),
             teams: self.teams.clone(),
@@ -3762,7 +3758,7 @@ impl State {
             id: user.id.clone(),
             username: user.username.clone(),
             name: self.names.of(user),
-            presence: self.presence(&user.id, &user.username),
+            presence: self.presence(&user.id),
             admin: false,
             full_name: Some(suggest::full_name(user))
                 .filter(|full| *full != self.names.of(user))
@@ -3797,9 +3793,11 @@ impl State {
         rows
     }
 
-    fn presence(&self, user_id: &str, username: &str) -> Option<Presence> {
+    fn presence(&self, user_id: &str) -> Option<Presence> {
         let made_up = || {
-            let online = user_id == self.me.id || DEMO_ONLINE.contains(&username);
+            // The demo has no server to say, so about half of them are.
+            let online =
+                user_id == self.me.id || user_id.bytes().map(u32::from).sum::<u32>() % 2 == 0;
             self.demo.then_some(if online {
                 Presence::Online
             } else {
@@ -4414,7 +4412,7 @@ impl State {
             presence: channel
                 .dm_user
                 .as_ref()
-                .and_then(|user| self.presence(&user.id, &user.username)),
+                .and_then(|user| self.presence(&user.id)),
             status: channel
                 .dm_user_id
                 .as_ref()

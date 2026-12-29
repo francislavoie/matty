@@ -21,7 +21,7 @@ dependencies:
   # Signing in on a server's own page, as with GitLab or SAML.
   flutter_web_auth_2: ^6.1.0
   freezed_annotation: ^3.1.0
-  lucide_icons_flutter: ^3.1.15
+  lucide_icons_flutter: ^4.0.5
   material_ui: ^1.1.0
   path_provider: ^2.1.7
   url_launcher: ^6.3.3

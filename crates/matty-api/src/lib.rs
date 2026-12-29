@@ -25,6 +25,8 @@ pub mod ws;
 pub use capabilities::{
     CustomBrand, Gates, HelpLinks, PasswordRules, ServerCapabilities, UnsupportedVersion, Version,
 };
+#[cfg(not(target_family = "wasm"))]
+pub use client::download;
 pub use client::{Client, Fetched, MAX_OUTSIDE_IMAGE, Sleeper, TokioSleeper, USER_AGENT};
 pub use endpoints::apps::USER_AGENT as APPS_USER_AGENT;
 pub use endpoints::browse::{ChannelPatch, NewChannel, ProfilePatch, SearchQuery, channel_handle};

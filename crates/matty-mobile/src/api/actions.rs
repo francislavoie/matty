@@ -14,6 +14,7 @@ use super::rows::{
     AdminNote, BannerSettings, BookmarkProblem, ChannelRow, CoreEvent, EmojiChoice, FlagForm,
     ForwardPlace, LinkStep, Moves, NotifyChange, PersonRow, SendPriority,
 };
+use crate::demo;
 use crate::frb_generated::StreamSink;
 use crate::session::{self, session};
 
@@ -23,12 +24,19 @@ pub fn init_app() {
     flutter_rust_bridge::setup_default_user_utils();
 }
 
-/// Opens the made-up demo workspace, which needs no server. The stream it
+/// Gets the made-up demo workspace from the internet, into the app's `cache`
+/// folder, before `open_demo`. With `latest` also when it is there already.
+/// Answers what went wrong, in a sentence, or null.
+pub async fn fetch_demo(cache: String, latest: bool) -> Option<String> {
+    demo::fetch(&cache, latest).await.err()
+}
+
+/// Opens the demo workspace `fetch_demo` got, which needs no server. The stream it
 /// returns to Dart is where every change arrives. Opening again replaces the
 /// workspace that was open, so a hot restart starts over. `opening` is from
 /// `next_opening`.
-pub fn open_demo(events: StreamSink<CoreEvent>, opening: u32) -> Result<(), String> {
-    session::open_demo(opening, move |event| events.add(event).is_ok())
+pub fn open_demo(events: StreamSink<CoreEvent>, opening: u32, cache: String) -> Result<(), String> {
+    session::open_demo(opening, &cache, move |event| events.add(event).is_ok())
 }
 
 /// Tells the others in a channel, or in the thread `root_id`, that the user is

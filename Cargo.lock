@@ -5211,6 +5211,7 @@ name = "matty-mobile"
 version = "1.5.0"
 dependencies = [
  "async-channel",
+ "flate2",
  "flutter_rust_bridge",
  "getrandom 0.3.4",
  "jiff 0.2.39",

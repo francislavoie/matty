@@ -425,7 +425,7 @@ impl State {
             detail: parts.join(" · "),
             mark: SuggestionMark::Person {
                 user_id: user.id.clone(),
-                presence: self.presence(&user.id, &user.username),
+                presence: self.presence(&user.id),
             },
         }
     }

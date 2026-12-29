@@ -421,7 +421,7 @@ class MattyCore extends ChangeNotifier {
     }
     await accounts.load();
     unawaited(endSessions());
-    if (accounts.open == Accounts.demo) return openDemo();
+    if (accounts.open == Accounts.demo && await openDemo(latest: false) == null) return;
     await _openNext();
   }
 
@@ -482,12 +482,18 @@ class MattyCore extends ChangeNotifier {
     look();
   }
 
-  /// Opens the made-up demo workspace.
-  void openDemo() {
+  /// Opens the made-up demo workspace, which is not in the app but on the
+  /// internet. Answers what went wrong, or null. Unless it has to be the
+  /// [latest], the one from last time will do.
+  Future<String?> openDemo({bool latest = true}) async {
+    final (_, cache) = await appFolders();
+    final problem = await rust.fetchDemo(cache: cache.path, latest: latest);
+    if (problem != null || _disposed) return problem;
     leaving.add(null);
     accounts.open = Accounts.demo;
     unawaited(accounts.save());
-    _listen(rust.openDemo(opening: rust.nextOpening()));
+    _listen(rust.openDemo(opening: rust.nextOpening(), cache: cache.path));
+    return null;
   }
 
   /// Opens an account someone just signed in to. Done once there is something

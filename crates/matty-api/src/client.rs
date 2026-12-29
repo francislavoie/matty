@@ -948,6 +948,23 @@ impl Client {
 /// The body of `response`, refused past `max` bytes: by its length first,
 /// then in chunks as it arrives, since a gzip answer has no length to check
 /// and a few kilobytes of it can inflate to gigabytes.
+/// What is at the https address `url`, of at most `max` bytes. For what Matty
+/// itself publishes: nothing about the user or their servers goes with it.
+#[cfg(not(target_family = "wasm"))]
+pub async fn download(url: &str, max: u64) -> Result<Bytes> {
+    let http = http_builder()?
+        .https_only(true)
+        .build()
+        .map_err(ApiError::from_transport)?;
+    let response = http
+        .get(url)
+        .send()
+        .await
+        .and_then(reqwest::Response::error_for_status)
+        .map_err(ApiError::from_transport)?;
+    read_capped(response, max, "download too large").await
+}
+
 async fn read_capped(response: reqwest::Response, max: u64, refusal: &str) -> Result<Bytes> {
     let too_large = || ApiError::Decode(refusal.to_owned());
     if response.content_length().is_some_and(|length| length > max) {

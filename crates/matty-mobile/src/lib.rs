@@ -19,6 +19,7 @@ mod account;
 mod android;
 pub mod api;
 mod code;
+mod demo;
 mod display;
 mod interactive;
 mod notices;

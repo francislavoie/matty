@@ -122,7 +122,10 @@ class _ServerScreenState extends State<ServerScreen> with _Asks {
         _Buttons([
           MainButton('Continue', busy: busy, onPressed: _continue),
           if (!widget.adding && core.accounts.all.isEmpty)
-            TextButton(onPressed: busy ? null : core.openDemo, child: const Text('Try the demo')),
+            TextButton(
+              onPressed: busy ? null : () => ask(() async => problem = await core.openDemo()),
+              child: const Text('Try the demo'),
+            ),
           if (!widget.adding)
             for (final account in core.accounts.all)
               if (!account.expired)
