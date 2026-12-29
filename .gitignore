@@ -23,7 +23,5 @@ packaging/macos/entitlements.plist
 /vendor/onig_sys/
 # Recreated from crates.io and patches/wgpu-hal.
 /vendor/wgpu-hal/
-# Recreated from crates.io and patches/zbus.
-/vendor/zbus/
 # Unpacked from its release, see scripts/prepare-gpui.py.
 /vendor/blood-pdf/

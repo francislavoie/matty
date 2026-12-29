@@ -128,8 +128,6 @@ syntect = { path = "vendor/syntect" }
 onig_sys = { path = "vendor/onig_sys" }
 # What GPUI draws with on Linux and the web, with patches/wgpu-hal (the same script).
 wgpu-hal = { path = "vendor/wgpu-hal" }
-# D-Bus on Linux, version 5 only, with patches/zbus (the same script).
-zbus = { path = "vendor/zbus" }
 
 [workspace.lints.rust]
 missing_docs = "warn"

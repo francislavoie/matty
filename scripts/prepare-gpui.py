@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Materialize Matty's pinned GPUI in one shallow fetch, and the crates.io
-crates Matty patches (gpui-base, cosmic-text, fontdb, syntect, onig_sys,
-wgpu-hal and zbus), and unpack Blood PDF, which shows PDFs. Warm runs work
+crates Matty patches (gpui-base, cosmic-text, fontdb, syntect, onig_sys and
+wgpu-hal), and unpack Blood PDF, which shows PDFs. Warm runs work
 offline."""
 import hashlib
 import io
@@ -42,9 +42,6 @@ CRATES = {
     },
     "wgpu-hal": {
         "31.0.1": "97ba5a341557bbb85a670e1f710ea500d069013d4add5b23eea7548a3755e2db",
-    },
-    "zbus": {
-        "5.19.0": "5db4be7c075cb421e4b7ee645541604239bd243ba7c357511f4ff3a74b555907",
     },
 }
 # Blood PDF's Rust crates, as source, with the crate they change
@@ -160,7 +157,7 @@ def prepare_crate(name, checksums):
     lets a warm run skip the download."""
     target = ROOT / "vendor" / name
     lock = (ROOT / "Cargo.lock").read_text()
-    # The oldest, where the lockfile has several: zbus 6 needs no patch.
+    # The oldest, where the lockfile has several.
     version = lock.split(f'name = "{name}"\nversion = "', 1)[1].split('"', 1)[0]
     patches = sorted((ROOT / "patches" / name).glob("*.patch"))
     stamp = hashlib.sha256(version.encode())

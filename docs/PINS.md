@@ -252,17 +252,13 @@ not be used. Without them GPUI draws as it does with WebGL. 31.0.1 is the newest
 release; offer both upstream before the next one, and drop each with the release
 that has it.
 
-The script prepares `zbus` 5, which talks to D-Bus on Linux, from
-`patches/zbus`. `01-ignore-unknown-header-fields.patch` fixes RUSTSEC-2026-0724:
-one message with a header field or flag that zbus didn't know ended the
-connection, and with it notifications, the tray icon, idle status and the
-keyring until Matty was started again. zbus 6.9.0 has the fix, but there is no
-zbus 5 release with it, and accesskit_unix and atspi (screen readers) still need
+Matty has two versions of `zbus`, which talks to D-Bus on Linux, and both come
+from crates.io unchanged. accesskit_unix and atspi (screen readers) still need
 zbus 5. Everything else is on zbus 6: `patches/gpui/36-zbus-6.patch` moves GPUI
 to ashpd 0.14, and on Linux Matty uses `zbus-secret-service-keyring-store` 2 by
 itself, since keyring 4 brings zbus 5. Go back to keyring with a release on
-zbus 6. Drop the zbus patch with a zbus 5 release that has the fix, or when
-nothing needs zbus 5 any more. A
+zbus 6. Until zbus 5.19.2 Matty carried a patch for RUSTSEC-2026-0724 in
+`patches/zbus`; that release has the fix, and the one for RUSTSEC-2026-0740. A
 patch that fixes a published flaw says so in a `Fixes: <advisory>` line, and
 `scripts/ci/security-notices.py` then leaves that flaw out of its list.
 
