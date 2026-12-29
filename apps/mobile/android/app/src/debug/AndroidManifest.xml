@@ -4,4 +4,11 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <application>
+        <!-- Stands in for Google in scripts/android-walk. Only adb may call it. -->
+        <receiver
+            android:name=".PushTry"
+            android:exported="true"
+            android:permission="android.permission.DUMP"/>
+    </application>
 </manifest>

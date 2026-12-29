@@ -93,6 +93,16 @@
             android:theme="@android:style/Theme.Black.NoTitleBar"/>
         <!-- The buttons of a notification. -->
         <receiver android:name=".NotificationAnswers" android:exported="false"/>
+        <!-- What servers send while Matty is closed. Google only hears of this
+             phone once an account's server can send here. -->
+        <service android:name=".PushService" android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT"/>
+            </intent-filter>
+        </service>
+        <meta-data
+            android:name="firebase_messaging_auto_init_enabled"
+            android:value="false"/>
         <!-- Lets another app read the one file the user opens in it. -->
         <provider
             android:name=".OpenedFiles"

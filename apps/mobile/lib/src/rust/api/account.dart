@@ -151,23 +151,26 @@ Stream<CoreEvent> openAccount({
 /// the account. `CoreEvent::SignedOut` follows.
 Future<void> signOut() => RustLib.instance.api.crateApiAccountSignOut();
 
-/// Whether an account's server passes notifications on to Matty, which takes a
-/// plugin there. Null when it did not answer.
-Future<bool?> canNotify({required String account}) =>
-    RustLib.instance.api.crateApiAccountCanNotify(account: account);
+/// Whether an account's server passes notifications on to this app, which
+/// takes a plugin there. `platform` is `apple` or `android`, and `app` what
+/// they know the app as. Null when the server did not answer.
+Future<bool?> canNotify({
+  required String account,
+  required String platform,
+  required String app,
+}) => RustLib.instance.api.crateApiAccountCanNotify(
+  account: account,
+  platform: platform,
+  app: app,
+);
 
 /// Has the server send an account's notifications to this phone, until its
-/// session ends. `token` is what Apple calls the phone, and `sandbox` whether
-/// its test service does. False when that did not work.
-Future<bool> notifyHere({
-  required String account,
-  required String token,
-  required bool sandbox,
-}) => RustLib.instance.api.crateApiAccountNotifyHere(
-  account: account,
-  token: token,
-  sandbox: sandbox,
-);
+/// session ends. False when that did not work.
+Future<bool> notifyHere({required String account, required PushPhone phone}) =>
+    RustLib.instance.api.crateApiAccountNotifyHere(
+      account: account,
+      phone: phone,
+    );
 
 /// Sends what the user wrote in a notification about a message to the thread
 /// of `reply_to`. False when that did not work.
@@ -370,6 +373,52 @@ class Elsewhere {
           unread == other.unread &&
           ended == other.ended &&
           notice == other.notice;
+}
+
+/// This phone, as a server has to know it to send notifications here.
+class PushPhone {
+  /// `apple` or `android`.
+  final String platform;
+
+  /// What they know the app as.
+  final String app;
+
+  /// What they call the app on this phone.
+  final String token;
+
+  /// Whether Apple's test service delivers to this build.
+  final bool sandbox;
+
+  /// The account's key on this phone, which the server seals with. Empty
+  /// when the phone has none.
+  final String key;
+
+  const PushPhone({
+    required this.platform,
+    required this.app,
+    required this.token,
+    required this.sandbox,
+    required this.key,
+  });
+
+  @override
+  int get hashCode =>
+      platform.hashCode ^
+      app.hashCode ^
+      token.hashCode ^
+      sandbox.hashCode ^
+      key.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PushPhone &&
+          runtimeType == other.runtimeType &&
+          platform == other.platform &&
+          app == other.app &&
+          token == other.token &&
+          sandbox == other.sandbox &&
+          key == other.key;
 }
 
 @freezed

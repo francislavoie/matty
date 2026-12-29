@@ -11,8 +11,11 @@ import 'src/rust/api/account.dart' as account_api;
 import 'src/rust/api/actions.dart' as rust;
 import 'src/rust/api/rows.dart';
 
-/// What this phone calls itself to Apple, once it has.
+/// What Apple or Google calls the app on this phone, once it has.
 typedef _Phone = ({String token, bool sandbox});
+
+/// Which app this is to them. Null in a build that neither delivers to.
+typedef _App = ({String platform, String app});
 
 const _channel = MethodChannel('matty/notifications');
 
@@ -24,8 +27,9 @@ void openNotificationSettings() => unawaited(_channel.invokeMethod('settings'));
 
 /// Notifications. While the app is closed each server sends them to this phone
 /// through Matty's plugin, and docs/notifications.md says how. For a server
-/// without it, and on Android always, the app notifies about what comes while it
-/// runs. The phone's side is in AppDelegate.swift and Notifications.kt.
+/// without it, and in a build that Apple and Google do not deliver to, the app
+/// notifies about what comes while it runs. The phone's side is in
+/// AppDelegate.swift and Notifications.kt.
 class Notifications(final MattyCore _core, final GlobalKey<NavigatorState> _navigator) {
   /// The accounts whose server was told about this phone, with the sessions
   /// they had then.
@@ -38,6 +42,10 @@ class Notifications(final MattyCore _core, final GlobalKey<NavigatorState> _navi
   final _sending = <String>{};
   StreamSubscription<void>? _notices;
   Future<_Phone?>? _phone;
+  late final Future<_App?> _app = _whichApp();
+
+  /// Whether servers can send here at all, once the phone has said.
+  bool _reachable = defaultTargetPlatform != .android;
   int _badge = -1;
 
   /// Who was on the phone when this last looked, once it has.
@@ -51,6 +59,11 @@ class Notifications(final MattyCore _core, final GlobalKey<NavigatorState> _navi
           unawaited(_open());
         case 'asked':
           unawaited(_answer());
+        case 'renewed':
+          // The servers know the phone by what it was called before.
+          _told.clear();
+          _phone = null;
+          _follow();
       }
     });
     _core
@@ -94,9 +107,9 @@ class Notifications(final MattyCore _core, final GlobalKey<NavigatorState> _navi
       );
     }
     // Someone who signed out does not want to read on in the notifications. A
-    // server that was not told keeps sending them, so then none are taken.
-    // Android has only what this app says.
-    final on = here.isNotEmpty && (defaultTargetPlatform == .android || !accounts.isEnding);
+    // server that was not told keeps sending them, so then none are taken. A
+    // phone that no server reaches has only what this app says.
+    final on = here.isNotEmpty && (!_reachable || !accounts.isEnding);
     if (on != _on) {
       _on = on;
       _told.clear();
@@ -144,7 +157,11 @@ class Notifications(final MattyCore _core, final GlobalKey<NavigatorState> _navi
     final session = account.account;
     // Someone can sign out while the server or the user is still to answer.
     bool left() => !_on || !_core.accounts.all.contains(account);
-    final can = await account_api.canNotify(account: session);
+    final app = await _app;
+    if (left()) return;
+    final can = app == null
+        ? false
+        : await account_api.canNotify(account: session, platform: app.platform, app: app.app);
     if (left()) return;
     if (can != null) _core.knowCanNotify(account, can);
     if (can == false) {
@@ -154,11 +171,21 @@ class Notifications(final MattyCore _core, final GlobalKey<NavigatorState> _navi
       _again.add(session);
       return;
     }
-    final phone = can == null ? null : await (_phone ??= _register());
+    final phone = can == null || app == null ? null : await (_phone ??= _register());
     if (left()) return;
-    if (phone != null) {
-      final (:token, :sandbox) = phone;
-      if (await account_api.notifyHere(account: session, token: token, sandbox: sandbox)) {
+    if (phone != null && app != null) {
+      // The server seals with it what goes through a relay. Each account has
+      // its own, so no server can read what another sends.
+      final key = await _channel.invokeMethod<String>('key', {'account': account.key});
+      if (left()) return;
+      final here = account_api.PushPhone(
+        platform: app.platform,
+        app: app.app,
+        token: phone.token,
+        sandbox: phone.sandbox,
+        key: key ?? '',
+      );
+      if (await account_api.notifyHere(account: session, phone: here)) {
         _sending.add(session);
         return;
       }
@@ -166,6 +193,22 @@ class Notifications(final MattyCore _core, final GlobalKey<NavigatorState> _navi
     // The next time the app is on screen, then.
     _phone = null;
     _again.add(session);
+  }
+
+  Future<_App?> _whichApp() async {
+    final app = switch (await _channel.invokeMapMethod<String, Object>('app')) {
+      {'platform': final String platform, 'app': final String app} => (
+        platform: platform,
+        app: app,
+      ),
+      _ => null,
+    };
+    if (app != null && !_reachable) {
+      _reachable = true;
+      _follow();
+    }
+    _core.isReachable = app != null;
+    return app;
   }
 
   Future<_Phone?> _register() async =>

@@ -38,9 +38,11 @@ Admin.
 
 1. Under [Identifiers](https://developer.apple.com/account/resources/identifiers/list),
    register an App Group, `group.dev.karyalabs.matty`.
-2. Register two App IDs there: `dev.karyalabs.matty` with App Groups and Push
-   Notifications, and `dev.karyalabs.matty.share` with App Groups. Press Configure next
-   to App Groups in both and choose the group.
+2. Register three App IDs there: `dev.karyalabs.matty` with App Groups and Push
+   Notifications, and `dev.karyalabs.matty.share` and `dev.karyalabs.matty.notify` with
+   App Groups. Press Configure next to App Groups in all three and choose the group.
+   `.share` puts Matty in the share sheet, and `.notify` opens the notifications that
+   come sealed while Matty is closed.
 3. In [App Store Connect](https://appstoreconnect.apple.com/access/integrations/api), make
    a team key with the **Admin** role. The one that notarizes the Mac app will not do
    unless it is an Admin's: only that role may use the certificate that Apple keeps for
@@ -75,6 +77,14 @@ Admin.
 
 3. Create the app in the Play Console and leave Play App Signing on. Google then holds the
    key that phones check, and a lost upload key can be replaced.
+
+## Once: notifications while the app is closed
+
+The stores' app gets them through a relay that Karya Labs runs, with a key from Apple and
+a Firebase project at Google. [push-relay/README.md](../push-relay/README.md) has the steps.
+Until then both apps notify only while they run, and nothing else about a release changes.
+The Android app has to be built after the Firebase values are in
+`apps/mobile/android/app/push.properties`.
 
 ## What the stores check in the app
 

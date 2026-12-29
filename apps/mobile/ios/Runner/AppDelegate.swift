@@ -58,7 +58,7 @@ import UIKit
     didReceiveRemoteNotification userInfo: [AnyHashable: Any],
     fetchCompletionHandler done: @escaping (UIBackgroundFetchResult) -> Void
   ) {
-    notifications.readElsewhere(userInfo) { done(.noData) }
+    notifications.arrived(userInfo) { done(.noData) }
   }
 }
 
@@ -142,17 +142,25 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
       center.getNotificationSettings { settings in
         DispatchQueue.main.async { answer(settings.authorizationStatus == .denied) }
       }
+    case "app":
+      answer(["platform": "apple", "app": Bundle.main.bundleIdentifier ?? ""])
     case "settings":
       var settings = UIApplication.openSettingsURLString
       if #available(iOS 16, *) { settings = UIApplication.openNotificationSettingsURLString }
       if let settings = URL(string: settings) { UIApplication.shared.open(settings) }
       answer(nil)
+    case "key":
+      // Null when there is no place for one, and then nothing can be sealed.
+      let key = try? PushKeys.key(for: arguments["account"] as? String ?? "")
+      answer(key)
     case "unregister":
       wanted = false
       UIApplication.shared.unregisterForRemoteNotifications()
       answer(nil)
     case "accounts":
-      accounts = Set(arguments["keys"] as? [String] ?? [])
+      let here = Set(arguments["keys"] as? [String] ?? [])
+      accounts = here
+      try? PushKeys.keep(here)
       remove({ !self.isHere($0) }) { answer(nil) }
     case "tapped":
       answer(tapped)
@@ -184,8 +192,13 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
   func registered(_ token: Data?) {
     let answers = asked
     asked = []
-    let named = token.map { token in
-      ["token": token.map { String(format: "%02x", $0) }.joined(), "sandbox": Self.sandbox]
+    let named = token.map { token -> [String: Any] in
+      [
+        "platform": "apple",
+        "app": Bundle.main.bundleIdentifier ?? "",
+        "token": token.map { String(format: "%02x", $0) }.joined(),
+        "sandbox": Self.sandbox,
+      ]
     }
     answers.forEach { $0(named) }
   }
@@ -205,8 +218,22 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
     #endif
   }()
 
+  /// What came without anything to show. The Notify extension opens the rest.
+  func arrived(_ userInfo: [AnyHashable: Any], done: @escaping () -> Void) {
+    guard let sealed = Sealed.open(userInfo) else { return readElsewhere(userInfo, done: done) }
+    let count = {
+      if let badge = sealed.badge { UIApplication.shared.applicationIconBadgeNumber = badge }
+      done()
+    }
+    switch sealed.type {
+    case "clear": remove({ Self.agree(sealed.about, $0) }, done: count)
+    case "badge": count()
+    default: done()
+    }
+  }
+
   /// The user read a channel on another device.
-  func readElsewhere(_ userInfo: [AnyHashable: Any], done: @escaping () -> Void) {
+  private func readElsewhere(_ userInfo: [AnyHashable: Any], done: @escaping () -> Void) {
     guard let read = userInfo["matty"] as? [String: Any], read["read"] as? Bool == true else {
       return done()
     }

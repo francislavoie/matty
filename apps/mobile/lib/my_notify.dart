@@ -69,8 +69,7 @@ class _ReachState extends State<_Reach> {
   @override
   Widget build(BuildContext context) {
     final core = Core.of(context);
-    final android = defaultTargetPlatform == .android;
-    final cannot = android || core.canNotify[core.accounts.open] == false;
+    final cannot = core.canNotify[core.accounts.open] == false;
     if (!_refused && !cannot) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: .start,
@@ -78,7 +77,7 @@ class _ReachState extends State<_Reach> {
         RowsNote(
           _refused
               ? 'Notifications are off for Matty on this phone.'
-              : android
+              : !core.isReachable
               ? 'Matty can only notify you while it runs. Android closes it some '
                     'time after you leave it.'
               : 'Your server can only notify you here while Matty is open. For '
@@ -90,7 +89,7 @@ class _ReachState extends State<_Reach> {
             'Turn them on in Settings',
             onTap: openNotificationSettings,
           )
-        else if (!android)
+        else if (core.isReachable)
           SettingRow(
             LucideIcons.externalLink,
             'How to add the plugin',

@@ -1,13 +1,14 @@
 name: Server plugin
 
-# The plugin that lets a Mattermost server notify iPhones with Matty
-# (docs/notifications.md): its tests, and the built plugin in real servers,
-# from the oldest version it is for to the newest.
+# The plugin that lets a Mattermost server notify phones with Matty, and the
+# relay it sends through (docs/notifications.md): their tests, and the built
+# plugin in real servers, from the oldest version it is for to the newest.
 
 on:
   pull_request:
     paths: &paths
       - 'server-plugin/**'
+      - 'push-relay/**'
       - 'scripts/server-plugin'
       - 'docker/compose.yml'
       - '.github/workflows/server-plugin.yml'

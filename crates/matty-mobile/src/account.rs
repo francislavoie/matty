@@ -156,24 +156,27 @@ pub async fn end_session(account: &str) -> bool {
     }
 }
 
-/// Whether the account's server passes notifications on to phones. `None` when
-/// it did not answer.
-pub async fn can_notify(account: &str) -> Option<bool> {
+/// Whether the account's server passes notifications on to this app. `None`
+/// when it did not answer.
+pub async fn can_notify(account: &str, platform: String, app: String) -> Option<bool> {
     let client = client(account)?;
-    match run(async move { client.push_ready().await }).await? {
+    match run(async move { client.push_ready(&platform, &app).await }).await? {
         Ok(ready) => Some(ready),
         Err(error) => error.is_not_found().then_some(false),
     }
 }
 
 /// Has the server send the account's notifications to this phone.
-pub async fn notify_here(account: &str, token: String, sandbox: bool) -> bool {
+pub async fn notify_here(account: &str, phone: crate::api::account::PushPhone) -> bool {
     let (Some(client), Some(info)) = (client(account), info(account)) else {
         return false;
     };
     let device = PushDevice {
-        token,
-        sandbox,
+        platform: phone.platform,
+        app: phone.app,
+        key: phone.key,
+        token: phone.token,
+        sandbox: phone.sandbox,
         account: info.key,
     };
     let sent = run(async move { client.set_push_device(&device).await }).await;

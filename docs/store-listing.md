@@ -68,8 +68,15 @@ GOOD TO KNOW
 Matty is made by Karya Labs. It is an independent app, not made or endorsed by Mattermost, Inc. Mattermost is a trademark of Mattermost, Inc.
 ```
 
-Change the line about notifications once Karya Labs sends them to the App Store's app
-([notifications.md](notifications.md)): until then no server's plugin can reach it.
+Change the line about notifications once Karya Labs' push relay runs
+([push-relay/README.md](../push-relay/README.md)): until then no server's plugin can reach
+the stores' apps. Then it reads:
+
+```text
+• Matty notifies you while it is closed too, once your server's administrator has added Matty's small plugin. Your server seals each notification so that only your phone can read it.
+```
+
+and under Permissions in the notes for the reviewers: "Notifications: messages and mentions."
 
 **Promotional text, Apple** (170):
 
@@ -132,6 +139,9 @@ Google asks for the same sign-in under App access. Add a second entry there for 
 **App privacy: Data Not Collected.** Apple means data that
 [the makers or their partners can get at](https://developer.apple.com/app-store/app-privacy-details/).
 Karya Labs gets none, and the servers are the user's. The app's privacy file says the same.
+The push relay does not change that: what passes through it is the name Apple gave the app on a
+phone and a notification it cannot read, it hands both on at once, and it keeps neither. Apple
+counts only what is kept longer than it takes to answer the request.
 
 **Age rating.** Yes to messaging and chat, and to user-generated content. No to unrestricted web
 access (links open in the phone's browser), advertising, gambling, contests and loot boxes. None for
@@ -140,7 +150,7 @@ every kind of violent, sexual, medical, drug or frightening content.
 **Content rights.** The app shows content from others, and has the right to: it is the user's own.
 
 **Encryption.** Yes, it uses standard algorithms that are not Apple's: the Rust side brings its own
-TLS. For that Apple asks for
+TLS. Opening sealed notifications uses Apple's own (CryptoKit), which changes nothing here. For that Apple asks for
 [no papers, except a French declaration](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption)
 when the app is sold in France. So leave France out of the countries at first, or file that
 declaration. Until the answer is settled, `ITSAppUsesNonExemptEncryption` stays out of `Info.plist`,
@@ -167,10 +177,16 @@ servers do count:
 | Photos, videos, files and docs | Collected, optional, for app functionality |
 | Search history in the app | Collected, optional, for app functionality |
 | Is any of it shared? | No. The user sends it, and expects it to go there |
-| Location, contacts, finances, health, browsing, crash logs, device IDs, advertising | Not collected |
+| Device or other IDs | Not collected, until a build has Firebase turned on (`android/app/push.properties`). From that build on: collected, required, for app functionality. It is the installation ID and token that Firebase gives the app on a phone ([what Firebase collects](https://firebase.google.com/docs/android/play-data-disclosure): Cloud Messaging and Installations) |
+| Location, contacts, finances, health, browsing, crash logs, advertising | Not collected |
 
 **Content rating.** Category: social and communication. People can talk to each other and exchange
 content: yes. Sharing one's location, buying things, violence, sexual content, gambling: no.
+
+Google keeps that ID, and the user's server and the push relay use it to address the phone. The
+relay keeps nothing, and the notifications that pass through it and Google are sealed for the
+phone, so "Other in-app messages" stays as it is: collected by the user's server, shared with
+nobody.
 
 **Everything else.** Ads: no. News, health, finance or government app: no. Audience: 18 and over, since
 it is for work; that also keeps it out of Google's rules for families. Advertising ID: not used.

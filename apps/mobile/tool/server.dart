@@ -316,6 +316,9 @@ class FakeServer._(final HttpServer _http, final bool _log) {
   bool canNotify = true;
   int askedToNotify = 0;
 
+  /// Which app last asked whether it would get notifications.
+  Map<String, String> askedAbout = const {};
+
   /// The phone it was told about last.
   Map<String, Object?>? phone;
 
@@ -1269,6 +1272,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
     if (path.startsWith('/plugins/dev.karyalabs.matty/api/v1/') && notifies) {
       if (request.method == 'GET') {
         askedToNotify++;
+        askedAbout = request.uri.queryParameters;
         return (200, {'ready': canNotify});
       }
       phone = body! as Map<String, Object?>;

@@ -1,0 +1,15 @@
+// Matty's push relay, https://push.karyalabs.dev (push-relay/README.md).
+{
+  "name": "matty-push-relay",
+  "main": "worker.js",
+  "compatibility_date": "2026-11-01",
+  "routes": [{ "pattern": "push.karyalabs.dev", "custom_domain": true }],
+  "workers_dev": false,
+  // Nothing about a request is kept, not even in logs.
+  "observability": { "enabled": false },
+  "vars": { "APNS_TOPIC": "dev.karyalabs.matty" },
+  // One Mattermost server may send this much a minute.
+  "ratelimits": [{ "name": "LIMIT", "namespace_id": "2701", "simple": { "limit": 1200, "period": 60 } }]
+  // Secrets, set with `wrangler secret put`: APNS_KEY, APNS_KEY_ID,
+  // APNS_TEAM_ID and FCM_SERVICE_ACCOUNT.
+}

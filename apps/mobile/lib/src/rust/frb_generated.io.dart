@@ -238,6 +238,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Profile dco_decode_box_autoadd_profile(dynamic raw);
 
   @protected
+  PushPhone dco_decode_box_autoadd_push_phone(dynamic raw);
+
+  @protected
   ReplyTo dco_decode_box_autoadd_reply_to(dynamic raw);
 
   @protected
@@ -885,6 +888,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ProfileProblems dco_decode_profile_problems(dynamic raw);
 
   @protected
+  PushPhone dco_decode_push_phone(dynamic raw);
+
+  @protected
   Question dco_decode_question(dynamic raw);
 
   @protected
@@ -1230,6 +1236,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Profile sse_decode_box_autoadd_profile(SseDeserializer deserializer);
+
+  @protected
+  PushPhone sse_decode_box_autoadd_push_phone(SseDeserializer deserializer);
 
   @protected
   ReplyTo sse_decode_box_autoadd_reply_to(SseDeserializer deserializer);
@@ -1943,6 +1952,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ProfileProblems sse_decode_profile_problems(SseDeserializer deserializer);
 
   @protected
+  PushPhone sse_decode_push_phone(SseDeserializer deserializer);
+
+  @protected
   Question sse_decode_question(SseDeserializer deserializer);
 
   @protected
@@ -2376,6 +2388,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_profile(Profile self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_push_phone(
+    PushPhone self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_box_autoadd_reply_to(ReplyTo self, SseSerializer serializer);
@@ -3291,6 +3309,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     ProfileProblems self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_push_phone(PushPhone self, SseSerializer serializer);
 
   @protected
   void sse_encode_question(Question self, SseSerializer serializer);

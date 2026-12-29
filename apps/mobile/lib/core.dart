@@ -609,6 +609,9 @@ class MattyCore extends ChangeNotifier {
   /// closed, once it has said.
   final canNotify = <String, bool>{};
 
+  /// Whether Apple or Google deliver to this build of the app at all.
+  bool isReachable = true;
+
   void knowCanNotify(SavedAccount account, bool can) {
     if (canNotify[account.key] == can) return;
     canNotify[account.key] = can;

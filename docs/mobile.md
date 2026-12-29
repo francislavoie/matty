@@ -252,7 +252,8 @@ was shared over the channel `matty/share`, once someone is signed in.
 
 The app group is `group.` and the app's identifier, and the extension's
 identifier is the app's with `.share`. A simulator needs no signing for them.
-To run on an iPhone, choose your team for both targets in Xcode.
+To run on an iPhone, choose your team for all three targets in Xcode (Runner, Share and
+Notify, which opens sealed notifications: [notifications.md](notifications.md)).
 
 ## Add something to the bridge
 
@@ -302,7 +303,7 @@ Rules:
 | Private notes about people, channels and saved messages; saved messages marked as done or given a day to be done by; saved replies, made, changed, pinned to a channel and added to a message; own names and color tags for channels; hiding a channel from Home | Hiding notes while the screen is shared |
 | Profile pictures, custom emoji; attaching photos and files within the server's limits, also from other apps' share sheets and to any of the user's servers, opening, sharing and saving them; cards from integrations with their buttons, menus and forms, and what they answer only the user; managing a team's webhooks, slash commands, bot accounts, OAuth apps and outgoing OAuth connections | |
 | GIFs, where the server has its picker on; previews of links and quoted messages; joining a meeting from its link; links to people, channels, hashtags, messages, teams, their threads and invites open in the app, also on another server the user has, and from other apps, which offer to add a server that is not there yet; pictures written into a message; taking a preview off the user's own message | |
-| Notifications while the app runs, with a reply and marking as read from them, and on an iPhone while it is closed once the server has [Matty's plugin](notifications.md) | Android while the app is closed; translations |
+| Notifications while the app runs, with a reply and marking as read from them, and while it is closed once the server has [Matty's plugin](notifications.md): for an iPhone app someone built themselves now, and for the stores' apps on both once Karya Labs' push relay runs | Translations |
 
 ## The demo
 
@@ -390,7 +391,9 @@ fail it.
 
 - **Notifications.** Mattermost's hosted push service only serves the official
   apps, so for those while Matty is closed a server needs [Matty's
-  plugin](notifications.md). On Android it
-  would take Google's service, in the plugin and in the app.
+  plugin](notifications.md). For the apps from the stores the plugin sends
+  through Karya Labs' [push relay](../push-relay/README.md), which is written
+  and tried but not running: that takes a key from Apple and a project at
+  Google.
 - **The GPUI phone layout** (`scripts/ios-sim`, `packaging/ios`) goes away once
   this app replaces it.

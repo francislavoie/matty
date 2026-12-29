@@ -23,24 +23,31 @@ import androidx.core.app.RemoteInput
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.util.Collections
 import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * What lib/notifications.dart asks of the phone, and what it hears back. Only
- * the app itself notifies, so nothing comes once Android has closed it.
+ * What lib/notifications.dart asks of the phone, and what it hears back. The
+ * app itself notifies while it runs. Push.kt has what servers send.
  */
 class Notifications(private val activity: Activity, messenger: BinaryMessenger) {
     private val channel = MethodChannel(messenger, "matty/notifications")
     private val shown = Shown(activity.applicationContext)
+    private val push = Push(activity.applicationContext)
+
+    /** What the app was last told that Google calls it. */
+    private var token: String? = null
 
     /** The one the user tapped, until the app takes it. */
     private var tapped: Map<String, String>? = null
 
     /** The account and the channel on screen, which stay quiet. */
+    @Volatile
     private var showing: Map<String, String> = emptyMap()
 
     /** Whether the app is on screen. */
+    @Volatile
     var isVisible = false
 
     /** Told once the app has done what a notification's button asked. */
@@ -61,13 +68,23 @@ class Notifications(private val activity: Activity, messenger: BinaryMessenger) 
         @Suppress("UNCHECKED_CAST")
         val given = call.arguments as? Map<String, Any?> ?: emptyMap()
         when (call.method) {
-            "register", "ask" -> {
+            "register" -> {
+                ask()
+                register(answer)
+            }
+            // Null in a build without Google's service, which no server reaches.
+            "app" -> answer.success(
+                if (push.isSetUp) mapOf("platform" to "android", "app" to activity.packageName)
+                else null
+            )
+            "key" -> answer.success((given["account"] as? String)?.let(push::key))
+            "ask" -> {
                 ask()
                 answer.success(null)
             }
             "notify" -> {
                 val about = Shown.KEYS.associateWith { given[it] as? String ?: "" }
-                if (!isVisible || !Shown.agree(showing, about)) shown.show(given, about)
+                if (!isShowing(about)) shown.show(given, about)
                 answer.success(null)
             }
             "refused" -> answer.success(isRefused())
@@ -77,6 +94,7 @@ class Notifications(private val activity: Activity, messenger: BinaryMessenger) 
             }
             "accounts" -> {
                 val keys = (given["keys"] as? List<*>).orEmpty()
+                push.keep(keys)
                 shown.remove { it["account"] !in keys }
                 answer.success(null)
             }
@@ -99,10 +117,36 @@ class Notifications(private val activity: Activity, messenger: BinaryMessenger) 
                 finish()
                 answer.success(null)
             }
+            "unregister" -> {
+                push.forget()
+                answer.success(null)
+            }
             // What counts on the app's icon is up to the launcher.
-            "unregister", "badge" -> answer.success(null)
+            "badge" -> answer.success(null)
             else -> answer.notImplemented()
         }
+    }
+
+    /** Null when Google does not answer, or not soon. */
+    private fun register(answer: MethodChannel.Result) {
+        var isOver = false
+        fun tell(token: String?) {
+            if (isOver) return
+            isOver = true
+            this.token = token
+            answer.success(
+                token?.let {
+                    mapOf(
+                        "token" to it,
+                        "sandbox" to false,
+                        "platform" to "android",
+                        "app" to activity.packageName,
+                    )
+                }
+            )
+        }
+        push.token(::tell)
+        if (!isOver) Handler(Looper.getMainLooper()).postDelayed({ tell(null) }, 10_000)
     }
 
     /** The app was opened by [intent], which may be a notification's. */
@@ -155,10 +199,23 @@ class Notifications(private val activity: Activity, messenger: BinaryMessenger) 
     companion object {
         private const val REQUEST = 0x6e6f
         private const val PERMISSION = "permission"
+
+        @Volatile
         private var live: Notifications? = null
 
         /** False when the app is not running. */
         fun hear(done: () -> Unit): Boolean = live?.heard(done) != null
+
+        /** Whether the user is looking at the conversation. */
+        fun isShowing(about: Map<String, String>): Boolean =
+            live?.let { it.isVisible && Shown.agree(it.showing, about) } == true
+
+        /** Google calls the app something else now, which servers have to hear. */
+        fun renewed(token: String) {
+            Handler(Looper.getMainLooper()).post {
+                live?.run { if (token != this.token) channel.invokeMethod("renewed", null) }
+            }
+        }
     }
 }
 
@@ -230,7 +287,7 @@ class Shown(private val context: Context) {
         manager.createNotificationChannel(
             NotificationChannelCompat.Builder(MESSAGES, NotificationManagerCompat.IMPORTANCE_HIGH)
                 .setName("Messages")
-                .setDescription("New messages while Matty runs")
+                .setDescription("New messages")
                 .build()
         )
         val isMessage = !about["reply"].isNullOrEmpty()
@@ -246,6 +303,7 @@ class Shown(private val context: Context) {
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setSilent(said["sound"] == false)
             .setAutoCancel(true)
             .setContentIntent(open(about, tag))
             .addExtras(extras)
@@ -373,7 +431,7 @@ class Shown(private val context: Context) {
         private const val MESSAGES = "messages"
 
         /** Those that [answered] takes away. */
-        private val leaving = mutableSetOf<String>()
+        private val leaving = Collections.synchronizedSet(mutableSetOf<String>())
 
         private fun bundle(about: Map<String, String>) =
             Bundle().apply { about.forEach { (key, word) -> putString(key, word) } }

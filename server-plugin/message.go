@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 
@@ -24,60 +25,103 @@ type notification struct {
 	body   map[string]any
 }
 
-// write makes the notification for a device from the server's, or says that
-// there is nothing for it. docs/notifications.md describes it.
-func write(push *model.PushNotification, to device) (notification, bool) {
-	aps := map[string]any{}
-	about := map[string]any{"account": to.Account}
-	n := notification{
-		token:   to.Token,
-		sandbox: to.Sandbox,
-		body:    map[string]any{"aps": aps, "matty": about},
-	}
+// note is what the server wants a user's phones to know.
+type note struct {
+	// A message, that a conversation was read elsewhere, or only how many
+	// wait.
+	kind    string
+	channel string
+	// Empty unless the message shows in a thread of its own.
+	root, post string
+	// The message an answer goes under.
+	reply       string
+	title, body string
+	sound       bool
+	// Below zero when the server does not say.
+	badge int
+}
+
+const (
+	noteMessage = "message"
+	noteClear   = "clear"
+	noteBadge   = "badge"
+)
+
+// read takes what counts from the server's notification, or says that there
+// is nothing for a phone. docs/notifications.md describes what goes out.
+func read(push *model.PushNotification) (note, bool) {
+	n := note{channel: push.ChannelId, badge: push.Badge}
 	if push.Transport != model.PushTransportStandard {
 		return n, false
 	}
-	if push.Badge >= 0 {
-		aps["badge"] = push.Badge
-	}
 	// Without collapsed threads a reply shows in its channel.
-	root := ""
 	if push.IsCRTEnabled {
-		root = push.RootId
+		n.root = push.RootId
 	}
 	switch push.Type {
 	case model.PushTypeMessage:
-		alert := map[string]any{"body": cut(emoji.Sprint(push.Message), 500)}
-		if push.ChannelName != "" {
-			alert["title"] = cut(push.ChannelName, 100)
-		}
-		aps["alert"] = alert
-		if push.Sound != model.PushSoundNone {
-			aps["sound"] = "default"
-		}
-		aps["thread-id"] = push.ChannelId
-		if root != "" {
-			aps["thread-id"] = root
-		}
-		about["channel"] = push.ChannelId
-		about["root"] = root
-		about["post"] = push.PostId
-		n.urgent = true
-		if push.PostId != "" {
-			// Two people can share a phone, and each gets their own.
-			sum := sha256.Sum256([]byte(to.Session + push.PostId))
-			n.id = hex.EncodeToString(sum[:16])
-		}
+		n.kind = noteMessage
+		n.post = push.PostId
+		n.reply = cmp.Or(push.RootId, push.PostId)
+		n.title = cut(push.ChannelName, 100)
+		n.body = cut(emoji.Sprint(push.Message), 500)
+		n.sound = push.Sound != model.PushSoundNone
 	case model.PushTypeClear:
-		aps["content-available"] = 1
-		about["read"] = true
-		about["channel"] = push.ChannelId
-		about["root"] = root
+		n.kind = noteClear
 	case model.PushTypeUpdateBadge:
+		n.kind = noteBadge
+		n.channel, n.root = "", ""
 	default:
 		return n, false
 	}
 	return n, true
+}
+
+// id is the same for a message however often it is sent to a phone. Two
+// people can share a phone, and each gets their own.
+func (n note) id(to device) string {
+	if n.kind != noteMessage || n.post == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(to.Session + n.post))
+	return hex.EncodeToString(sum[:16])
+}
+
+// plain is the note as Apple shows it, for an app that the admin's own key
+// sends to.
+func (n note) plain(to device) notification {
+	aps := map[string]any{}
+	about := map[string]any{"account": to.Account}
+	if n.badge >= 0 {
+		aps["badge"] = n.badge
+	}
+	switch n.kind {
+	case noteMessage:
+		alert := map[string]any{"body": n.body}
+		if n.title != "" {
+			alert["title"] = n.title
+		}
+		aps["alert"] = alert
+		if n.sound {
+			aps["sound"] = "default"
+		}
+		aps["thread-id"] = cmp.Or(n.root, n.channel)
+		about["channel"] = n.channel
+		about["root"] = n.root
+		about["post"] = n.post
+	case noteClear:
+		aps["content-available"] = 1
+		about["read"] = true
+		about["channel"] = n.channel
+		about["root"] = n.root
+	}
+	return notification{
+		token:   to.Token,
+		sandbox: to.Sandbox,
+		id:      n.id(to),
+		urgent:  n.kind == noteMessage,
+		body:    map[string]any{"aps": aps, "matty": about},
+	}
 }
 
 // cut keeps a text within what an iPhone shows, and Apple's 4 KB.

@@ -24,6 +24,10 @@
 		5AE1000000000000000000A1 /* Sound.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AE1000000000000000000A2 /* Sound.swift */; };
 		5AE00000000000000000000B /* Share.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5AE000000000000000000006 /* Share.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		5AE0000000000000000000B2 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 5AE0000000000000000000B1 /* PrivacyInfo.xcprivacy */; };
+		5AE200000000000000000006 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AE200000000000000000001 /* NotificationService.swift */; };
+		5AE200000000000000000007 /* Sealed.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AE200000000000000000002 /* Sealed.swift */; };
+		5AE200000000000000000008 /* Sealed.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AE200000000000000000002 /* Sealed.swift */; };
+		5AE200000000000000000009 /* Notify.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5AE200000000000000000005 /* Notify.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -40,6 +44,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = 5AE00000000000000000000D;
 			remoteInfo = Share;
+		};
+		5AE20000000000000000000F /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 97C146E61CF9000F007C117D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 5AE20000000000000000000B;
+			remoteInfo = Notify;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -61,6 +72,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				5AE00000000000000000000B /* Share.appex in Embed Foundation Extensions */,
+				5AE200000000000000000009 /* Notify.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -94,6 +106,11 @@
 		5AE1000000000000000000A2 /* Sound.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sound.swift; sourceTree = "<group>"; };
 		5AE000000000000000000006 /* Share.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = Share.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		5AE0000000000000000000B1 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		5AE200000000000000000001 /* NotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
+		5AE200000000000000000002 /* Sealed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sealed.swift; sourceTree = "<group>"; };
+		5AE200000000000000000003 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		5AE200000000000000000004 /* Notify.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Notify.entitlements; sourceTree = "<group>"; };
+		5AE200000000000000000005 /* Notify.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = Notify.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -106,6 +123,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		5AE00000000000000000000F /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5AE20000000000000000000D /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -141,6 +165,7 @@
 				9740EEB11CF90186004384FC /* Flutter */,
 				97C146F01CF9000F007C117D /* Runner */,
 				5AE00000000000000000000C /* Share */,
+				5AE20000000000000000000A /* Notify */,
 				97C146EF1CF9000F007C117D /* Products */,
 				331C8082294A63A400263BE5 /* RunnerTests */,
 			);
@@ -152,6 +177,7 @@
 				97C146EE1CF9000F007C117D /* Runner.app */,
 				331C8081294A63A400263BE5 /* RunnerTests.xctest */,
 				5AE000000000000000000006 /* Share.appex */,
+				5AE200000000000000000005 /* Notify.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -185,6 +211,17 @@
 				5AE000000000000000000004 /* Share.entitlements */,
 			);
 			path = Share;
+			sourceTree = "<group>";
+		};
+		5AE20000000000000000000A /* Notify */ = {
+			isa = PBXGroup;
+			children = (
+				5AE200000000000000000001 /* NotificationService.swift */,
+				5AE200000000000000000002 /* Sealed.swift */,
+				5AE200000000000000000003 /* Info.plist */,
+				5AE200000000000000000004 /* Notify.entitlements */,
+			);
+			path = Notify;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -223,6 +260,7 @@
 			);
 			dependencies = (
 				5AE000000000000000000013 /* PBXTargetDependency */,
+				5AE200000000000000000010 /* PBXTargetDependency */,
 			);
 			name = Runner;
 			packageProductDependencies = (
@@ -249,6 +287,23 @@
 			productReference = 5AE000000000000000000006 /* Share.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		5AE20000000000000000000B /* Notify */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5AE200000000000000000011 /* Build configuration list for PBXNativeTarget "Notify" */;
+			buildPhases = (
+				5AE20000000000000000000C /* Sources */,
+				5AE20000000000000000000D /* Frameworks */,
+				5AE20000000000000000000E /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Notify;
+			productName = Notify;
+			productReference = 5AE200000000000000000005 /* Notify.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -260,6 +315,9 @@
 				ORGANIZATIONNAME = "";
 				TargetAttributes = {
 					5AE00000000000000000000D = {
+						CreatedOnToolsVersion = 16.0;
+					};
+					5AE20000000000000000000B = {
 						CreatedOnToolsVersion = 16.0;
 					};
 					331C8080294A63A400263BE5 = {
@@ -291,6 +349,7 @@
 				97C146ED1CF9000F007C117D /* Runner */,
 				331C8080294A63A400263BE5 /* RunnerTests */,
 				5AE00000000000000000000D /* Share */,
+				5AE20000000000000000000B /* Notify */,
 			);
 		};
 /* End PBXProject section */
@@ -316,6 +375,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		5AE000000000000000000010 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5AE20000000000000000000E /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -378,6 +444,7 @@
 				5AE0000000000000000000A1 /* Guard.swift in Sources */,
 				5AE1000000000000000000A1 /* Sound.swift in Sources */,
 				5AE000000000000000000009 /* Handover.swift in Sources */,
+				5AE200000000000000000008 /* Sealed.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -387,6 +454,15 @@
 			files = (
 				5AE000000000000000000007 /* ShareViewController.swift in Sources */,
 				5AE000000000000000000008 /* Handover.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5AE20000000000000000000C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5AE200000000000000000006 /* NotificationService.swift in Sources */,
+				5AE200000000000000000007 /* Sealed.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -402,6 +478,11 @@
 			isa = PBXTargetDependency;
 			target = 5AE00000000000000000000D /* Share */;
 			targetProxy = 5AE000000000000000000012 /* PBXContainerItemProxy */;
+		};
+		5AE200000000000000000010 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 5AE20000000000000000000B /* Notify */;
+			targetProxy = 5AE20000000000000000000F /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -766,6 +847,67 @@
 			};
 			name = Profile;
 		};
+		5AE200000000000000000012 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 9740EEB21CF90195004384FC /* Debug.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Notify/Notify.entitlements;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				INFOPLIST_FILE = Notify/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.karyalabs.matty.notify;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		5AE200000000000000000013 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7AFA3C8E1D35360C0083082E /* Release.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Notify/Notify.entitlements;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				INFOPLIST_FILE = Notify/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.karyalabs.matty.notify;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		5AE200000000000000000014 /* Profile */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7AFA3C8E1D35360C0083082E /* Release.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Notify/Notify.entitlements;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				INFOPLIST_FILE = Notify/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.karyalabs.matty.notify;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Profile;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -805,6 +947,16 @@
 				5AE000000000000000000015 /* Debug */,
 				5AE000000000000000000016 /* Release */,
 				5AE000000000000000000017 /* Profile */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5AE200000000000000000011 /* Build configuration list for PBXNativeTarget "Notify" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5AE200000000000000000012 /* Debug */,
+				5AE200000000000000000013 /* Release */,
+				5AE200000000000000000014 /* Profile */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -77,13 +78,22 @@ func TestLive(t *testing.T) {
 	fake.Listener = listener
 	fake.Start()
 	defer fake.Close()
+	// The relay itself, with the same key, sending to the same stand-in.
+	relay := exec.CommandContext(t.Context(), "node", "../push-relay/serve.mjs", "8098")
+	relay.Env = append(os.Environ(), "APNS_KEY="+text, "APNS_KEY_ID=KEY", "APNS_TEAM_ID=TEAM",
+		"APNS_TOPIC=dev.karyalabs.matty", "APNS_URL=http://localhost:8099")
+	relay.Stderr = os.Stderr
+	if err := relay.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = relay.Process.Kill() }()
 
 	// The first one is the admin.
 	for _, name := range []string{"ada", "cyd"} {
 		person{}.json(t, "POST", "/api/v4/users",
 			map[string]string{"username": name, "email": name + "@example.com", "password": "Password1!"}, nil)
 	}
-	ada, tablet, cyd := signIn(t, "ada"), signIn(t, "ada"), signIn(t, "cyd")
+	ada, tablet, store, cyd := signIn(t, "ada"), signIn(t, "ada"), signIn(t, "ada"), signIn(t, "cyd")
 	type object = map[string]any
 	var team, channel, other struct{ ID string }
 	ada.json(t, "POST", "/api/v4/teams", object{"name": "team", "display_name": "Team", "type": "O"}, &team)
@@ -120,12 +130,14 @@ func TestLive(t *testing.T) {
 		}
 		t.Fatalf("%+v, not %+v", got, want)
 	}
-	until(ada, status{Problem: "missing in the plugin's settings"})
+	// Nobody runs a relay where this server looks for one.
+	until(ada, status{})
 	ada.json(t, "PUT", "/api/v4/config/patch", object{
 		// Any but Mattermost's own, which needs a license.
 		"EmailSettings": object{"SendPushNotifications": true, "PushNotificationServer": "http://localhost:9", "PushNotificationContents": "full"},
 		"PluginSettings": object{"Plugins": object{"dev.karyalabs.matty": object{
-			"applekey": text, "applekeyid": "KEY", "appleteamid": "TEAM", "appid": "dev.karyalabs.matty",
+			"applekey": text, "applekeyid": "KEY", "appleteamid": "TEAM", "appid": "com.example.matty",
+			"relayurl": "http://host.docker.internal:8098",
 		}}},
 	}, nil)
 	until(ada, status{Ready: true})
@@ -143,17 +155,41 @@ func TestLive(t *testing.T) {
 	}}, nil)
 	ada.json(t, "PUT", plugin+"device", object{"token": one, "sandbox": true, "account": "phone"}, nil)
 	tablet.json(t, "PUT", plugin+"device", object{"token": two, "sandbox": false, "account": "tablet"}, nil)
+	// The app from the store, which the server's own key cannot reach.
+	three := strings.Repeat("3", 64)
+	store.json(t, "PUT", plugin+"device", object{
+		"platform": "apple", "app": "dev.karyalabs.matty", "key": phoneKey,
+		"token": three, "sandbox": false, "account": "store",
+	}, nil)
+	var ready status
+	store.json(t, "GET", plugin+"status?platform=android&app=dev.karyalabs.matty", nil, &ready)
+	if ready.Ready {
+		t.Fatal("the relay has no key for Google")
+	}
+	// What the phone reads in what came through the relay.
+	sealedIn := func(a arrival) object {
+		t.Helper()
+		if a.header.Get("apns-topic") != "dev.karyalabs.matty" {
+			t.Fatal(a.header)
+		}
+		var words object
+		if err := json.Unmarshal([]byte(open(t, a.body["m"].(string), phoneKey)), &words); err != nil {
+			t.Fatal(err)
+		}
+		delete(a.body, "m")
+		return words
+	}
 
 	say := func(channel, text string) (post struct{ ID string }) {
 		t.Helper()
 		cyd.json(t, "POST", "/api/v4/posts", object{"channel_id": channel, "message": text}, &post)
 		return post
 	}
-	// Both phones, in any order.
+	// All three phones, in any order.
 	both := func() map[string]arrival {
 		t.Helper()
 		got := map[string]arrival{}
-		for range 2 {
+		for range 3 {
 			a := next(t, fake)
 			got[a.token] = a
 		}
@@ -172,8 +208,22 @@ func TestLive(t *testing.T) {
 		}`)
 	}
 
+	// Apple hears nothing of the message for the store's app.
+	same(t, sealedIn(arrived[three]), `{
+		"v": 1, "type": "message", "account": "store", "channel": "`+channel.ID+`", "root": "",
+		"post": "`+post.ID+`", "reply": "`+post.ID+`", "title": "Town Square",
+		"body": "@cyd: @ada Shall we call them? 🎉", "sound": true, "badge": 1
+	}`)
+	same(t, arrived[three].body, `{"aps": {"alert": {"body": "New message"}, "sound": "default", "mutable-content": 1}}`)
+
 	ada.json(t, "POST", "/api/v4/channels/members/me/view", object{"channel_id": channel.ID}, nil)
-	for _, got := range both() {
+	read := both()
+	if words := sealedIn(read[three]); words["type"] != "clear" || words["channel"] != channel.ID {
+		t.Fatal(words)
+	}
+	same(t, read[three].body, `{"aps": {"content-available": 1}}`)
+	delete(read, three)
+	for _, got := range read {
 		if about := got.body["matty"].(object); about["read"] != true || about["channel"] != channel.ID {
 			t.Fatal(got)
 		}
@@ -183,8 +233,12 @@ func TestLive(t *testing.T) {
 	// channel that was just read, so this is in another.
 	ada.json(t, "POST", "/api/v4/users/logout", nil, nil)
 	say(other.ID, "@ada Are you there?")
-	if got := next(t, fake); got.token != two {
-		t.Fatal(got)
+	left := map[string]bool{}
+	for range 2 {
+		left[next(t, fake).token] = true
+	}
+	if !left[two] || !left[three] {
+		t.Fatal(left)
 	}
 	select {
 	case got := <-fake.arrived:

@@ -280,12 +280,20 @@ class Phone {
   /// When the user allows notifications, if not at once.
   Completer<void>? allowed;
 
+  /// What Apple or Google know this build as, if they deliver to it.
+  Map<String, String>? app = {'platform': 'apple', 'app': 'dev.karyalabs.matty'};
+
+  /// What they call the app on this phone.
+  String token = 'c0ffee';
+
   Phone(WidgetTester tester) : _messenger = tester.binding.defaultBinaryMessenger {
     _messenger.setMockMethodCallHandler(_channel, (call) async {
       calls.add(call);
       if (call.method == 'register') await allowed?.future;
       return switch (call.method) {
-        'register' => {'token': 'c0ffee', 'sandbox': true},
+        'app' => app,
+        'register' => {'token': token, 'sandbox': true},
+        'key' => 'a2V5',
         'tapped' => _tapped,
         _ => null,
       };
@@ -294,6 +302,13 @@ class Phone {
 
   /// What it was last asked to do with [method].
   Object? asked(String method) => calls.lastWhere((call) => call.method == method).arguments;
+
+  /// Google calls the app on this phone something else from now on.
+  Future<void> rename(String token) async {
+    this.token = token;
+    final call = _channel.codec.encodeMethodCall(const MethodCall('renewed'));
+    await _messenger.handlePlatformMessage(_channel.name, call, (_) {});
+  }
 
   Future<void> tap(Map<String, String> notification) async {
     _tapped = notification;

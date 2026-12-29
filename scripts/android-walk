@@ -680,6 +680,33 @@ def walk_notifications():
         raise Missing("the reply from before did not arrive")
 
 
+def walk_closed():
+    """A server's message arrives while Matty is closed.
+
+    A debug build has a receiver that stands in for Google (PushTry.kt). The
+    Mobile workflow walks through the release, which has none.
+    """
+    if "PushTry" not in sh(f"cmd package query-receivers -n {APP}/.PushTry"):
+        return print("Only a debug build can be sent a message without Google.")
+    trying = f"am broadcast -n {APP}/.PushTry"
+    sh(f"{trying} --es account https://chat.example.com/ada "
+       "--es key AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=")
+    key("HOME")
+    sh(f"su 0 kill -9 $(pidof {APP})")
+    time.sleep(1)
+    print("running:", sh(f"pidof {APP}"))
+    # Encrypted with that key, as the plugin and the relay send it.
+    sh(f"{trying} --es m "
+       "ZGVmZ2hpamtsbW5vMzmoREPYerxKGy+N+F9IkCexdWvsCdFehbDPK5TWyzy202KoOGbrd8fcV1yVI77hfiP5ilAmJAaZnsH5"
+       "juXEqCSuuGa3JVVg503XYXK7E8pGCnBb0+e35P3dFLQUYDpztFPiT0lhmgzWirK8gDeamBMJrD21EM1Y11upk47bf6kSzOnd"
+       "CEAnCeVrNGrt+X64tIeaNDEo46gRwhYsjH2FjfURVDT5rMGJH2eBB3P6Kuy6077GQt027UJ1Yz2nrD2sq0thj4ovR3xiX0tD"
+       "ZRrSKGBotiKneCyd0jgi9MzFMctuB4LbgqULHjqMfPGIdaDxcPYni9Pkzevn0DpLAh7au/3NAQKNKBM8pi+WP6OQ7Z4=")
+    text = shade("shade-while-closed")
+    expect("Town Square", text)
+    expect("@grace: Shall we ship it? \N{PARTY POPPER}", text)
+    sh("cmd statusbar collapse")
+
+
 def walk_links():
     api, _ = as_user("tester")
     post = api.get(f"/channels/{channel(api, 'busy')['id']}/posts?per_page=60")["order"][-1]

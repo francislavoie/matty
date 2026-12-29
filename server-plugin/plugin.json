@@ -1,10 +1,10 @@
 {
   "id": "dev.karyalabs.matty",
   "name": "Matty notifications",
-  "description": "Sends notifications to the Matty app on iPhones. The official Mattermost apps keep getting theirs.",
+  "description": "Sends notifications to the Matty app on iPhones and Android phones. The official Mattermost apps keep getting theirs.",
   "homepage_url": "https://github.com/karyalabs/matty",
   "support_url": "https://github.com/karyalabs/matty/issues",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "min_server_version": "9.0.0",
   "server": {
     "executables": {
@@ -13,7 +13,7 @@
     }
   },
   "settings_schema": {
-    "header": "The key and its ID come from [Apple's developer site](https://developer.apple.com/account/resources/authkeys/list), under Keys. The server has to be able to reach api.push.apple.com on port 443, and push notifications have to be on under Environment > Push Notification Server.",
+    "header": "Matty from the App Store or Google Play gets its notifications through Karya Labs' push service, sealed so that only the phone can read them. That needs none of the settings below, only a way out to push.karyalabs.dev on port 443, and push notifications turned on under Environment > Push Notification Server. The four settings for Apple are only for an app you built and signed yourself: its key and ID come from [Apple's developer site](https://developer.apple.com/account/resources/authkeys/list), under Keys, and the server has to reach api.push.apple.com on port 443.",
     "settings": [
       {
         "key": "AppleKey",
@@ -38,8 +38,20 @@
         "key": "AppID",
         "display_name": "App ID",
         "type": "text",
-        "help_text": "Which app gets the notifications. Change it only for your own build of Matty.",
-        "default": "dev.karyalabs.matty"
+        "help_text": "The app of your own that the Apple key is for, such as com.example.matty."
+      },
+      {
+        "key": "RelayOff",
+        "display_name": "Turn off Karya Labs' push service",
+        "type": "bool",
+        "help_text": "Then only an app that the Apple key above is for gets notifications while it is closed. The service sees which phone a notification is for and when, and never what it says.",
+        "default": false
+      },
+      {
+        "key": "RelayURL",
+        "display_name": "Push service",
+        "type": "text",
+        "help_text": "Leave empty for Karya Labs' own, https://push.karyalabs.dev. Enter the address of your own relay if you run one for your own build."
       }
     ]
   }

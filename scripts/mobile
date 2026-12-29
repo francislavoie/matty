@@ -141,7 +141,7 @@ release() {
 # from its signature, so it gets one that names no one first.
 export_iphone() {
 	local archive=build/ios/archive/Runner.xcarchive id=dev.karyalabs.matty
-	local bundle="$archive/Products/Applications/Runner.app" work library
+	local bundle="$archive/Products/Applications/Runner.app" work library extension
 	work="$(mktemp -d)"
 	# Apple wants the file next to each library it is about, and Flutter makes
 	# this one's bundle.
@@ -149,9 +149,11 @@ export_iphone() {
 	cp ios/Runner/PrivacyInfo.xcprivacy "$library/"
 	sed -e "s/\$(PRODUCT_BUNDLE_IDENTIFIER)/$id/" -e 's/>development</>production</' \
 		ios/Runner/Runner.entitlements >"$work/app.plist"
-	sed "s/\$(PRODUCT_BUNDLE_IDENTIFIER:base)/$id/" ios/Share/Share.entitlements >"$work/share.plist"
 	codesign --force --sign - "$bundle"/Frameworks/*
-	codesign --force --sign - --entitlements "$work/share.plist" "$bundle/PlugIns/Share.appex"
+	for extension in Share Notify; do
+		sed "s/\$(PRODUCT_BUNDLE_IDENTIFIER:base)/$id/" "ios/$extension/$extension.entitlements" >"$work/$extension.plist"
+		codesign --force --sign - --entitlements "$work/$extension.plist" "$bundle/PlugIns/$extension.appex"
+	done
 	codesign --force --sign - --entitlements "$work/app.plist" "$bundle"
 	codesign --verify --deep --strict "$bundle"
 	if [[ -z "${APPLE_TEAM_ID:-}" || -z "${APPLE_KEY_PATH:-}" ]]; then

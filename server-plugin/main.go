@@ -1,6 +1,8 @@
 // Matty's plugin for the Mattermost server. It sends the notifications the
-// server decides on to the iPhones that have Matty, as docs/notifications.md
-// describes.
+// server decides on to the phones that have Matty, as docs/notifications.md
+// describes: to iPhones with the admin's own key from Apple, and to the apps
+// from the stores through Karya Labs' relay, sealed so that only the phone can
+// read them.
 package main
 
 import (
@@ -9,6 +11,7 @@ import (
 	"hash/fnv"
 	"net/http"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -33,6 +36,9 @@ type settings struct {
 	AppleKeyID  string
 	AppleTeamID string
 	AppID       string
+	// Off is the default, as a server only tells a plugin what an admin saved.
+	RelayOff bool
+	RelayURL string
 }
 
 // Plugin is what the Mattermost server talks to.
@@ -46,10 +52,15 @@ type Plugin struct {
 	mu         sync.Mutex
 	configured bool
 	settings   settings
-	apple      *apple
-	// Why no notification can be sent, or empty.
-	problem    string
-	stopAsking context.CancelFunc
+	// Nil without a key of the admin's own.
+	apple *apple
+	// Why that key sends nothing, or empty.
+	problem string
+	// Nil when it is turned off.
+	relay *relay
+	// Why the relay sends nothing, or empty.
+	relayProblem string
+	stopAsking   context.CancelFunc
 }
 
 func main() {
@@ -109,18 +120,33 @@ func (p *Plugin) OnConfigurationChange() error {
 		p.stopAsking()
 	}
 	p.settings = next
-	apple, err := newApple(next)
-	p.apple = apple
-	if err != nil {
-		p.problem = err.Error()
-		p.API.LogWarn("Matty cannot send notifications", "reason", p.problem)
-		return nil
-	}
-	p.problem = "Apple has not answered yet"
 	ctx, stop := context.WithCancel(context.Background())
 	p.stopAsking = stop
+	p.relay, p.relayProblem = nil, ""
+	if !next.RelayOff {
+		p.relay = newRelay(next.RelayURL)
+		p.relayProblem = "the relay has not answered yet"
+		go p.askRelay(ctx, p.relay)
+	}
+	p.apple, p.problem = nil, ""
+	if !next.hasOwnKey() {
+		return nil
+	}
+	apple, err := newApple(next)
+	if err != nil {
+		p.problem = err.Error()
+		p.API.LogWarn("Matty cannot send notifications with the server's own key", "reason", p.problem)
+		return nil
+	}
+	p.apple = apple
+	p.problem = "Apple has not answered yet"
 	go p.ask(ctx, apple)
 	return nil
+}
+
+// hasOwnKey is whether an admin entered anything of a key from Apple.
+func (s settings) hasOwnKey() bool {
+	return strings.TrimSpace(s.AppleKey+s.AppleKeyID+s.AppleTeamID) != ""
 }
 
 // ask tries the settings with Apple until they work.
@@ -150,10 +176,86 @@ func (p *Plugin) ask(ctx context.Context, apple *apple) {
 	}
 }
 
-func (p *Plugin) current() (*apple, string) {
+// askRelay asks the relay which phones it reaches, again and again, as that
+// can change.
+func (p *Plugin) askRelay(ctx context.Context, relay *relay) {
+	for wait := 10 * time.Second; ; wait = min(2*wait, 10*time.Minute) {
+		err := relay.try(ctx)
+		p.mu.Lock()
+		if ctx.Err() != nil {
+			p.mu.Unlock()
+			return
+		}
+		was := p.relayProblem
+		p.relayProblem = ""
+		if err != nil {
+			p.relayProblem = err.Error()
+		}
+		p.mu.Unlock()
+		switch {
+		case err != nil:
+			p.API.LogWarn("Matty cannot send notifications through the relay", "reason", err.Error())
+		case was != "":
+			p.API.LogInfo("Matty can send notifications through the relay")
+		}
+		if err == nil {
+			wait = time.Hour
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+	}
+}
+
+// way is how a device gets its notifications.
+type way int
+
+const (
+	noWay way = iota
+	// With the admin's own key, straight to Apple.
+	direct
+	// Sealed, through the relay.
+	relayed
+)
+
+// ways is what can send now.
+type ways struct {
+	apple *apple
+	relay *relay
+	// Whether each of them works, as far as is known.
+	appleWorks, relayWorks bool
+}
+
+func (p *Plugin) current() ways {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.apple, p.problem
+	return ways{p.apple, p.relay, p.apple != nil && p.problem == "", p.relay != nil && p.relayProblem == ""}
+}
+
+// of picks the way for a device. An app the admin signed gets it straight
+// from Apple, and any other app can only be reached through the relay.
+func (w ways) of(d device) way {
+	isOwn := w.apple != nil && d.Platform != platformAndroid && (d.App == "" || d.App == w.apple.app)
+	switch {
+	case isOwn:
+		return direct
+	case w.relay != nil && d.Key != "":
+		return relayed
+	}
+	return noWay
+}
+
+// ready is whether a device would get notifications now.
+func (w ways) ready(d device) bool {
+	switch w.of(d) {
+	case direct:
+		return w.appleWorks
+	case relayed:
+		return w.relayWorks && w.relay.reaches(d.Platform)
+	}
+	return false
 }
 
 // NotificationWillBePushed hears of each notification before the server sends
@@ -165,20 +267,24 @@ func (p *Plugin) NotificationWillBePushed(push *model.PushNotification, user str
 	case p.lines[hash.Sum32()%lines] <- job{user, push}:
 	default:
 		// The official apps' notifications wait for this one to return.
-		p.API.LogWarn("Matty dropped a notification, too many are waiting for Apple")
+		p.API.LogWarn("Matty dropped a notification, too many are waiting to be sent")
 	}
 	return nil, ""
 }
 
-// deliver sends a notification to each iPhone of the user.
+// deliver sends a notification to each phone of the user.
 func (p *Plugin) deliver(ctx context.Context, job job) {
-	apple, _ := p.current()
-	if apple == nil {
+	ways := p.current()
+	if ways.apple == nil && ways.relay == nil {
+		return
+	}
+	note, ok := read(job.push)
+	if !ok {
 		return
 	}
 	devices, _, err := p.devices(job.user)
 	if err != nil {
-		p.API.LogError("Matty could not read a user's iPhones", "error", err.Error())
+		p.API.LogError("Matty could not read a user's phones", "error", err.Error())
 		return
 	}
 	var over []device
@@ -192,11 +298,18 @@ func (p *Plugin) deliver(ctx context.Context, job job) {
 			}
 			continue
 		}
-		notification, ok := write(job.push, device)
-		if !ok {
-			return
+		switch ways.of(device) {
+		case direct:
+			err = ways.apple.send(ctx, note.plain(device))
+		case relayed:
+			var sealed sealed
+			if sealed, err = note.seal(device); err == nil {
+				err = ways.relay.send(ctx, sealed)
+			}
+		default:
+			continue
 		}
-		switch err := apple.send(ctx, notification); err {
+		switch err {
 		case nil:
 		case errGone:
 			over = append(over, device)
@@ -206,7 +319,7 @@ func (p *Plugin) deliver(ctx context.Context, job job) {
 	}
 	if len(over) > 0 {
 		if err := p.forget(job.user, over); err != nil {
-			p.API.LogError("Matty could not remove a user's iPhone", "error", err.Error())
+			p.API.LogError("Matty could not remove a user's phone", "error", err.Error())
 		}
 	}
 }
@@ -217,7 +330,12 @@ func (p *Plugin) isSignedIn(user string, device device) bool {
 	return err == nil && session != nil && session.UserId == user && !session.IsExpired()
 }
 
-var appleToken = regexp.MustCompile(`^[0-9a-fA-F]{64,200}$`)
+// What Apple and Google call an app on a phone.
+var tokens = map[string]*regexp.Regexp{
+	"":              regexp.MustCompile(`^[0-9a-fA-F]{64,200}$`),
+	platformApple:   regexp.MustCompile(`^[0-9a-fA-F]{64,200}$`),
+	platformAndroid: regexp.MustCompile(`^[A-Za-z0-9_:-]{32,512}$`),
+}
 
 // ServeHTTP answers the app, under /plugins/dev.karyalabs.matty/. The server
 // sets the user's id, after checking the session.
@@ -229,24 +347,39 @@ func (p *Plugin) ServeHTTP(c *plugin.Context, w http.ResponseWriter, r *http.Req
 	}
 	switch r.Method + " " + r.URL.Path {
 	case "GET /api/v1/status":
-		_, problem := p.current()
-		status := map[string]any{"ready": problem == ""}
-		if problem != "" && p.API.HasPermissionTo(user, model.PermissionManageSystem) {
-			status["problem"] = problem
+		// An app says what it is, and hears whether it would get any. An
+		// admin's browser says nothing, and hears whether anyone would.
+		ways, query := p.current(), r.URL.Query()
+		asking := device{Platform: query.Get("platform"), App: query.Get("app")}
+		ready := ways.appleWorks || ways.relayWorks
+		if asking.App != "" {
+			// It will have a key by the time it is kept.
+			asking.Key = "yes"
+			ready = ways.ready(asking)
+		}
+		status := map[string]any{"ready": ready}
+		if p.API.HasPermissionTo(user, model.PermissionManageSystem) {
+			p.mu.Lock()
+			problem, relayProblem := p.problem, p.relayProblem
+			p.mu.Unlock()
+			if problem != "" {
+				status["problem"] = problem
+			}
+			if relayProblem != "" {
+				status["relay_problem"] = relayProblem
+			}
 		}
 		answer(w, http.StatusOK, status)
 	case "PUT /api/v1/device":
 		var device device
 		body := http.MaxBytesReader(w, r.Body, 4096)
-		if json.NewDecoder(body).Decode(&device) != nil ||
-			!appleToken.MatchString(device.Token) ||
-			device.Account == "" || len(device.Account) > 200 {
+		if json.NewDecoder(body).Decode(&device) != nil || !device.isGood() {
 			answer(w, http.StatusBadRequest, map[string]any{"message": "Not a device."})
 			return
 		}
 		device.Session, device.Added = c.SessionId, model.GetMillis()
 		if err := p.keep(user, device); err != nil {
-			p.API.LogError("Matty could not keep a user's iPhone", "error", err.Error())
+			p.API.LogError("Matty could not keep a user's phone", "error", err.Error())
 			answer(w, http.StatusInternalServerError, map[string]any{"message": "Could not keep the device."})
 			return
 		}

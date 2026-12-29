@@ -510,8 +510,8 @@ func TestSettings(t *testing.T) {
 	fake.Start()
 	t.Cleanup(fake.Close)
 	t.Setenv("MATTY_APNS_URL", fake.URL)
-	good := settings{AppleKey: text, AppleKeyID: "KEY", AppleTeamID: "TEAM", AppID: "app"}
-	api := &server{settings: settings{AppID: "app"}, admin: ada}
+	good := settings{AppleKey: text, AppleKeyID: "KEY", AppleTeamID: "TEAM", AppID: "app", RelayOff: true}
+	api := &server{settings: settings{AppleKeyID: "KEY", AppID: "app", RelayOff: true}, admin: ada}
 	p := &Plugin{}
 	p.SetAPI(api)
 	t.Cleanup(func() { _ = p.OnDeactivate() })
@@ -522,7 +522,10 @@ func TestSettings(t *testing.T) {
 		}
 		var problem string
 		for range 500 {
-			if _, problem = p.current(); problem == want || want != "" && strings.Contains(problem, want) {
+			p.mu.Lock()
+			problem = p.problem
+			p.mu.Unlock()
+			if problem == want || want != "" && strings.Contains(problem, want) {
 				return
 			}
 			time.Sleep(10 * time.Millisecond)
@@ -547,5 +550,11 @@ func TestSettings(t *testing.T) {
 	became("")
 	if slices.ContainsFunc(api.warnings, func(w string) bool { return strings.Contains(w, "PRIVATE") }) {
 		t.Fatal(api.warnings)
+	}
+	// Without a key of its own a server is not wrong, it only has the relay.
+	api.settings = settings{AppID: "app", RelayOff: true}
+	became("")
+	if ways := p.current(); ways.apple != nil || ways.relay != nil {
+		t.Fatal(ways)
 	}
 }

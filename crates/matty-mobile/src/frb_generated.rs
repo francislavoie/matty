@@ -847,12 +847,16 @@ fn wire__crate__api__account__can_notify_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_account = <String>::sse_decode(&mut deserializer);
+            let api_platform = <String>::sse_decode(&mut deserializer);
+            let api_app = <String>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, ()>(
                     (move || async move {
-                        let output_ok =
-                            Ok::<_, ()>(crate::api::account::can_notify(api_account).await)?;
+                        let output_ok = Ok::<_, ()>(
+                            crate::api::account::can_notify(api_account, api_platform, api_app)
+                                .await,
+                        )?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -6339,15 +6343,13 @@ fn wire__crate__api__account__notify_here_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_account = <String>::sse_decode(&mut deserializer);
-            let api_token = <String>::sse_decode(&mut deserializer);
-            let api_sandbox = <bool>::sse_decode(&mut deserializer);
+            let api_phone = <crate::api::account::PushPhone>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, ()>(
                     (move || async move {
                         let output_ok = Ok::<_, ()>(
-                            crate::api::account::notify_here(api_account, api_token, api_sandbox)
-                                .await,
+                            crate::api::account::notify_here(api_account, api_phone).await,
                         )?;
                         std::result::Result::Ok(output_ok)
                     })()
@@ -14176,6 +14178,24 @@ impl SseDecode for crate::api::rows::ProfileProblems {
     }
 }
 
+impl SseDecode for crate::api::account::PushPhone {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_platform = <String>::sse_decode(deserializer);
+        let mut var_app = <String>::sse_decode(deserializer);
+        let mut var_token = <String>::sse_decode(deserializer);
+        let mut var_sandbox = <bool>::sse_decode(deserializer);
+        let mut var_key = <String>::sse_decode(deserializer);
+        return crate::api::account::PushPhone {
+            platform: var_platform,
+            app: var_app,
+            token: var_token,
+            sandbox: var_sandbox,
+            key: var_key,
+        };
+    }
+}
+
 impl SseDecode for crate::api::suggestions::Question {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -18324,6 +18344,30 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::rows::ProfileProblems>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::account::PushPhone {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.platform.into_into_dart().into_dart(),
+            self.app.into_into_dart().into_dart(),
+            self.token.into_into_dart().into_dart(),
+            self.sandbox.into_into_dart().into_dart(),
+            self.key.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::account::PushPhone
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::account::PushPhone>
+    for crate::api::account::PushPhone
+{
+    fn into_into_dart(self) -> crate::api::account::PushPhone {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::suggestions::Question {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -22421,6 +22465,17 @@ impl SseEncode for crate::api::rows::ProfileProblems {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <Option<String>>::sse_encode(self.username, serializer);
         <Option<String>>::sse_encode(self.email, serializer);
+    }
+}
+
+impl SseEncode for crate::api::account::PushPhone {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.platform, serializer);
+        <String>::sse_encode(self.app, serializer);
+        <String>::sse_encode(self.token, serializer);
+        <bool>::sse_encode(self.sandbox, serializer);
+        <String>::sse_encode(self.key, serializer);
     }
 }
 

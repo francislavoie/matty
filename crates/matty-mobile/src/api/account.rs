@@ -264,17 +264,32 @@ pub fn sign_out() {
     }
 }
 
-/// Whether an account's server passes notifications on to Matty, which takes a
-/// plugin there. Null when it did not answer.
-pub async fn can_notify(account: String) -> Option<bool> {
-    account::can_notify(&account).await
+/// Whether an account's server passes notifications on to this app, which
+/// takes a plugin there. `platform` is `apple` or `android`, and `app` what
+/// they know the app as. Null when the server did not answer.
+pub async fn can_notify(account: String, platform: String, app: String) -> Option<bool> {
+    account::can_notify(&account, platform, app).await
+}
+
+/// This phone, as a server has to know it to send notifications here.
+pub struct PushPhone {
+    /// `apple` or `android`.
+    pub platform: String,
+    /// What they know the app as.
+    pub app: String,
+    /// What they call the app on this phone.
+    pub token: String,
+    /// Whether Apple's test service delivers to this build.
+    pub sandbox: bool,
+    /// The account's key on this phone, which the server seals with. Empty
+    /// when the phone has none.
+    pub key: String,
 }
 
 /// Has the server send an account's notifications to this phone, until its
-/// session ends. `token` is what Apple calls the phone, and `sandbox` whether
-/// its test service does. False when that did not work.
-pub async fn notify_here(account: String, token: String, sandbox: bool) -> bool {
-    account::notify_here(&account, token, sandbox).await
+/// session ends. False when that did not work.
+pub async fn notify_here(account: String, phone: PushPhone) -> bool {
+    account::notify_here(&account, phone).await
 }
 
 /// Sends what the user wrote in a notification about a message to the thread

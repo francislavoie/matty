@@ -23,7 +23,18 @@ void main() {
     await signIn(tester, 'ada', 'right');
     await waitFor(tester, () => server.phone != null && core.loaded);
     final key = core.accounts.open!;
-    expect(server.phone, {'token': 'c0ffee', 'sandbox': true, 'account': key});
+    // With what it is and the account's key, so that a server whose own key
+    // is for another app seals what it sends through the relay.
+    expect(server.phone, {
+      'platform': 'apple',
+      'app': 'dev.karyalabs.matty',
+      'key': 'a2V5',
+      'token': 'c0ffee',
+      'sandbox': true,
+      'account': key,
+    });
+    expect(server.askedAbout, {'platform': 'apple', 'app': 'dev.karyalabs.matty'});
+    expect(phone.asked('key'), {'account': key});
     expect(phone.asked('badge'), {'count': core.waiting});
 
     // The icon counts a mention, and not @all in a muted channel.
@@ -114,6 +125,35 @@ void main() {
       await tester.pump();
     }
     expect(asked(), isTrue);
+    await stop(tester);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets('a server hears what Google calls the phone from now on', (tester) async {
+    debugDefaultTargetPlatformOverride = .android;
+    final phone = Phone(tester)..app = {'platform': 'android', 'app': 'dev.karyalabs.matty'};
+    await begin(tester);
+    server.notifies = true;
+    await enter(tester);
+    await waitFor(tester, () => server.phone?['token'] == 'c0ffee');
+    expect(server.phone?['platform'], 'android');
+    await phone.rename('decaf');
+    await waitFor(tester, () => server.phone?['token'] == 'decaf');
+    await stop(tester);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets('a build that Google does not deliver to asks no server', (tester) async {
+    debugDefaultTargetPlatformOverride = .android;
+    final phone = Phone(tester)..app = null;
+    await begin(tester);
+    server.notifies = true;
+    await enter(tester);
+    await waitFor(tester, () => phone.calls.any((call) => call.method == 'ask'));
+    expect(server.askedToNotify, 0);
+    expect(server.phone, isNull);
+    expect(phone.calls.map((call) => call.method), isNot(contains('register')));
+    expect(core.isReachable, isFalse);
     await stop(tester);
     debugDefaultTargetPlatformOverride = null;
   });
