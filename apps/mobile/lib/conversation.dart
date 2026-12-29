@@ -432,8 +432,7 @@ class _ConversationState extends State<Conversation> with ForAccount {
     }
     _commands = Commands(_core, widget.channel, widget.rootId, onTaken: _taken)
       ..addListener(() => setState(() {}));
-    _suggestions = Suggestions(_core, widget.channel, widget.rootId)
-      ..addListener(() => setState(() {}));
+    _suggestions = Suggestions(_core, widget.channel, widget.rootId);
     // Something asked of the server failed. The new text stays, to try again.
     _failures = _core.failures.stream.listen((_) {
       if (_saving) setState(() => _saving = false);
@@ -1126,12 +1125,15 @@ class _ConversationState extends State<Conversation> with ForAccount {
                 if (writes)
                   Align(
                     alignment: .bottomCenter,
-                    child: _suggestions.rows.isNotEmpty
-                        ? SuggestionList(_suggestions.rows, onPick: _suggestions.pick)
-                        : CommandList(
-                            _commands.rows,
-                            onPick: (line) => _composer.currentState?.write('$line '),
-                          ),
+                    child: ListenableBuilder(
+                      listenable: _suggestions,
+                      builder: (_, _) => _suggestions.rows.isNotEmpty
+                          ? SuggestionList(_suggestions.rows, onPick: _suggestions.pick)
+                          : CommandList(
+                              _commands.rows,
+                              onPick: (line) => _composer.currentState?.write('$line '),
+                            ),
+                    ),
                   ),
               ],
             ),

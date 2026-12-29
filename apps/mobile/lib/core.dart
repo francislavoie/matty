@@ -403,18 +403,17 @@ class MattyCore extends ChangeNotifier {
   final elsewhere = <String, rust.Elsewhere>{};
   final _watched = <String, StreamSubscription<rust.Elsewhere>>{};
 
-  /// Opens what was open last.
-  Future<void> start() async {
+  /// What the user chose on this phone, for every account.
+  Future<void> _loadChoices() async {
     try {
-      final chosen = await keychain.read(key: _appearanceKey);
+      final [chosen, used, tone, pins] = await Future.wait([
+        for (final key in [_appearanceKey, _emojiUseKey, _skinToneKey, _replyPinsKey])
+          keychain.read(key: key),
+      ]);
       appearance.value = .values.asNameMap()[chosen] ?? .system;
-      if (await keychain.read(key: _emojiUseKey) case final used?) {
-        _emojiUse = (jsonDecode(used) as Map<String, dynamic>).cast();
-      }
-      if (await keychain.read(key: _skinToneKey) case final tone?) {
-        _skinTone = int.tryParse(tone) ?? 0;
-      }
-      if (await keychain.read(key: _replyPinsKey) case final pins?) {
+      if (used != null) _emojiUse = (jsonDecode(used) as Map<String, dynamic>).cast();
+      _skinTone = int.tryParse(tone ?? '') ?? 0;
+      if (pins != null) {
         _replyPins = {
           for (final MapEntry(:key, :value) in (jsonDecode(pins) as Map<String, dynamic>).entries)
             key: (value as List).cast(),
@@ -423,7 +422,12 @@ class MattyCore extends ChangeNotifier {
     } on PlatformException {
       // As the phone is, then.
     }
-    await accounts.load();
+  }
+
+  /// Opens what was open last.
+  Future<void> start() async {
+    // At the same time: each answer comes over the thread that draws.
+    await (accounts.load(), _loadChoices()).wait;
     unawaited(endSessions());
     if (accounts.open == Accounts.demo && await openDemo(latest: false) == null) return;
     await _openNext();
