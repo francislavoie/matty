@@ -1,0 +1,152 @@
+diff --git a/crates/gpui_platform_web/src/events.rs b/crates/gpui_platform_web/src/events.rs
+index 8f73518..9eb3c6a 100644
+--- a/crates/gpui_platform_web/src/events.rs
++++ b/crates/gpui_platform_web/src/events.rs
+@@ -766,6 +766,16 @@ impl WebWindowInner {
+                 key_char: key_char.clone(),
+             };
+ 
++            // A paste shortcut waits for the browser's `paste` event, which
++            // follows this key unless it is cancelled and carries the
++            // clipboard with no permission prompt. The key is dispatched from
++            // there, with the clipboard readable while it is.
++            if is_paste_keystroke(&keystroke, this.is_mac) {
++                PASTE_KEYSTROKE.with(|pending| pending.replace(Some(keystroke)));
++                return;
++            }
++            PASTE_KEYSTROKE.with(|pending| pending.take());
++
+             let result = this.dispatch_input(PlatformInput::KeyDown(KeyDownEvent {
+                 keystroke,
+                 is_held,
+@@ -1106,17 +1116,18 @@ impl WebWindowInner {
+                 }
+             }
+ 
+-            if text.is_none() && image_files.is_empty() {
++            let keystroke = PASTE_KEYSTROKE.with(|pending| pending.take());
++            if text.is_none() && image_files.is_empty() && keystroke.is_none() {
+                 return;
+             }
+             event.prevent_default();
+ 
+             if image_files.is_empty() {
+-                if let Some(text) = text {
+-                    this.with_input_handler(|handler| {
+-                        handler.paste(ClipboardItem::new_string(text));
+-                    });
+-                }
++                let entries = text
++                    .map(|text| ClipboardEntry::String(ClipboardString::new(text)))
++                    .into_iter()
++                    .collect();
++                this.deliver_paste(ClipboardItem { entries }, keystroke);
+                 return;
+             }
+ 
+@@ -1139,16 +1150,37 @@ impl WebWindowInner {
+                         }
+                     }
+                 }
+-                if entries.is_empty() {
+-                    return;
+-                }
+-                this.with_input_handler(|handler| {
+-                    handler.paste(ClipboardItem { entries });
+-                });
++                this.deliver_paste(ClipboardItem { entries }, keystroke);
+             });
+         })
+     }
+ 
++    /// Hands a `paste` event's clipboard to the app. When a shortcut caused
++    /// the event, the shortcut is dispatched now, so whatever the app bound
++    /// to it runs and finds the clipboard in `Platform::read_from_clipboard`.
++    /// Otherwise (the browser's own menu), or when nothing took the key, the
++    /// focused input gets the clipboard.
++    fn deliver_paste(self: &Rc<Self>, item: ClipboardItem, keystroke: Option<Keystroke>) {
++        if let Some(keystroke) = keystroke {
++            crate::platform::set_pasted(Some(item.clone()));
++            let result = self.dispatch_input(PlatformInput::KeyDown(KeyDownEvent {
++                keystroke,
++                is_held: false,
++                prefer_character_input: false,
++            }));
++            crate::platform::set_pasted(None);
++            self.schedule_ime_mirror_sync();
++            if result.is_some_and(|result| !result.propagate) {
++                return;
++            }
++        }
++        if !item.entries.is_empty() {
++            self.with_input_handler(|handler| {
++                handler.paste(item);
++            });
++        }
++    }
++
+     fn register_composition_start(self: &Rc<Self>) -> EventListenerHandle {
+         let this = Rc::clone(self);
+         self.listen_input("compositionstart", move |_event: JsValue| {
+@@ -1377,6 +1409,27 @@ fn keystroke_modifiers(key: &str, mut modifiers: Modifiers) -> Modifiers {
+     modifiers
+ }
+ 
++thread_local! {
++    /// The paste shortcut whose `paste` event has not arrived yet.
++    static PASTE_KEYSTROKE: std::cell::RefCell<Option<Keystroke>> =
++        const { std::cell::RefCell::new(None) };
++}
++
++/// Whether browsers answer this key with a `paste` event: Ctrl+V (Cmd+V on
++/// a Mac), also with Shift (paste as plain text), and Shift+Insert.
++fn is_paste_keystroke(keystroke: &Keystroke, is_mac: bool) -> bool {
++    let modifiers = &keystroke.modifiers;
++    if modifiers.alt {
++        return false;
++    }
++    match keystroke.key.as_str() {
++        "v" if is_mac => modifiers.platform && !modifiers.control,
++        "v" => modifiers.control && !modifiers.platform,
++        "insert" => !is_mac && modifiers.shift && !modifiers.control && !modifiers.platform,
++        _ => false,
++    }
++}
++
+ fn is_modifier_only_key(key: &str) -> bool {
+     matches!(
+         key,
+diff --git a/crates/gpui_platform_web/src/platform.rs b/crates/gpui_platform_web/src/platform.rs
+index 625c897..595e855 100644
+--- a/crates/gpui_platform_web/src/platform.rs
++++ b/crates/gpui_platform_web/src/platform.rs
+@@ -615,7 +615,7 @@ impl Platform for WebPlatform {
+     }
+ 
+     fn read_from_clipboard(&self) -> Option<ClipboardItem> {
+-        None
++        PASTED.with(|pasted| pasted.borrow().clone())
+     }
+ 
+     fn read_from_clipboard_async(&self) -> Task<Result<Option<ClipboardItem>, ClipboardReadError>> {
+@@ -718,6 +718,20 @@ impl Platform for WebPlatform {
+     }
+ }
+ 
++thread_local! {
++    /// The clipboard of the `paste` event being delivered. A page can read
++    /// the clipboard at once only there; at any other time the read is
++    /// asynchronous and the browser may ask the user first.
++    static PASTED: std::cell::RefCell<Option<ClipboardItem>> =
++        const { std::cell::RefCell::new(None) };
++}
++
++/// Sets what `Platform::read_from_clipboard` answers, for as long as a
++/// `paste` event's shortcut is dispatched.
++pub(crate) fn set_pasted(item: Option<ClipboardItem>) {
++    PASTED.with(|pasted| pasted.replace(item));
++}
++
+ /// Maps a `navigator.clipboard.read()` rejection to a [`ClipboardReadError`].
+ ///
+ /// Only `NotAllowedError` and `SecurityError` mean the user or browser

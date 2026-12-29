@@ -1,7 +1,7 @@
 {
   "upstream": "https://github.com/zed-industries/gpui.git",
   "commit": "531fd5df2f7fb9c6f8406f885c5254dfa5755ba9",
-  "tree": "676f8c66cee5e37f596633545d9335d01d451549",
+  "tree": "d89cbcbd7de8a5a68d4e562f6522413634fef4c2",
   "patches": [
     "01-apple-video.patch",
     "02-scoped-redraw.patch",
@@ -38,6 +38,7 @@
     "33-x11-rests-when-idle.patch",
     "34-windows-rests-when-hidden.patch",
     "35-windows-paints-what-changed.patch",
-    "36-zbus-6.patch"
+    "36-zbus-6.patch",
+    "37-web-paste-shortcut.patch"
   ]
 }

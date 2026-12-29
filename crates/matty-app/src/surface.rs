@@ -734,6 +734,10 @@ impl Surface {
                     .entries()
                     .iter()
                     .flat_map(|entry| match entry {
+                        // In a browser the page's own listener takes pasted
+                        // files, pictures too, with their names
+                        // (`web_files`).
+                        ClipboardEntry::Image(_) if cfg!(target_family = "wasm") => vec![],
                         ClipboardEntry::Image(image) => {
                             vec![UploadSource::Image(Arc::new(image.clone()))]
                         }
