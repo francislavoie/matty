@@ -62,6 +62,13 @@ Future<void> openConversation(
 }) async {
   final core = Core.read(context);
   if (core.opening) return;
+  // From the lists on a tablet it opens beside them.
+  final beside = core.pane?.navigator == Navigator.of(context) ? null : core.pane;
+  final place = (channel: channel.id, root: rootId);
+  if (beside != null && showing.isEmpty && beside.has(place)) {
+    _closeOver(context, replace);
+    return beside.back();
+  }
   core.opening = true;
   // Reading a channel can move the row that was tapped to another section, so
   // what goes on is up to the screen, not the row.
@@ -175,11 +182,28 @@ Future<void> openConversation(
   if (!goesOn() || !(await ready?.call() ?? true) || !goesOn() || !context.mounted) {
     return _close(core, channel, rootId);
   }
-  final route = BuiltFirstRoute(
-    builder: (_) =>
-        Conversation(channel: channel, rootId: rootId, showing: showing, replying: replying),
+  Conversation builder(BuildContext _) => Conversation(
+    channel: channel,
+    rootId: rootId,
+    showing: showing,
+    replying: replying,
+    beside: beside != null,
   );
+  if (beside?.navigator != null) {
+    _closeOver(context, replace);
+    return beside!.show(place, builder);
+  }
+  final route = BuiltFirstRoute(builder: builder);
   unawaited(replace ? Navigator.pushReplacement(context, route) : Navigator.push(context, route));
+}
+
+/// Closes what covers the side where a conversation is about to show, and with
+/// [replace] the screen it was picked on.
+void _closeOver(BuildContext context, bool replace) {
+  final own = Navigator.of(context);
+  final root = Navigator.of(context, rootNavigator: true);
+  if (replace && own != root) own.pop();
+  root.popUntil((route) => route.isFirst);
 }
 
 /// Only a thread's first message is on the phone, and there is more to come.
@@ -226,6 +250,9 @@ class const Conversation({
 
   /// It opens ready to write in.
   final bool replying = false,
+
+  /// It is next to the list it was opened from, with no way back to show.
+  final bool beside = false,
 }) extends StatefulWidget {
   @override
   State<Conversation> createState() => _ConversationState();
@@ -915,7 +942,7 @@ class _ConversationState extends State<Conversation> with ForAccount {
     final center = _center == null ? -1 : posts.indexWhere((post) => post.id == _center);
     return Screen(
       appBar: AppBar(
-        titleSpacing: 0,
+        titleSpacing: widget.beside ? null : 0,
         // The name opens the details too, as in other chat apps.
         title: GestureDetector(
           behavior: .opaque,

@@ -10,7 +10,7 @@ import 'sign_in.dart';
 /// Shows an account in place of the open one, or asks to sign in to it again
 /// when its session ended.
 Future<void> openServer(BuildContext context, SavedAccount account) async {
-  final navigator = Navigator.of(context);
+  final navigator = Navigator.of(context, rootNavigator: true);
   if (account.expired) {
     await navigator.push(
       MaterialPageRoute<void>(builder: (_) => ServerScreen(again: account, adding: true)),
@@ -106,10 +106,7 @@ class const ServersScreen({super.key}) extends StatelessWidget {
             minTileHeight: 52,
             leading: const Icon(LucideIcons.plus, size: 20),
             title: const Text('Add a server'),
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute<void>(builder: (_) => const ServerScreen(adding: true)),
-            ),
+            onTap: () => openSignIn(context),
           ),
         ],
       ),

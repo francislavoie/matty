@@ -17,6 +17,12 @@ import 'welcome.dart';
 void _push(BuildContext context, Widget screen) =>
     Navigator.push(context, MaterialPageRoute<void>(builder: (_) => screen));
 
+/// Asks for one more server, over the whole screen.
+Future<void> openSignIn(BuildContext context) => Navigator.of(
+  context,
+  rootNavigator: true,
+).push(MaterialPageRoute<void>(builder: (_) => const ServerScreen(adding: true)));
+
 /// Asks for the server's address, which a link may have given as [address].
 /// [again] is the account whose session ended.
 /// When [adding], another account stays open. When [arriving], it takes the

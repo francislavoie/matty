@@ -33,6 +33,10 @@ look like the chat apps people already know, and need no learning.
   `LineIcon`, a heading over rows a `ListHeading` and a switch a `SwitchRow` or
   a `Setting`, so that each is spaced once, in `lib/parts.dart`.
 - Icons come from Lucide (`LucideIcons`), not Material's `Icons`.
+- On a tablet the lists stay on the left, as wide as a phone, and conversations
+  open on the right (`lib/split.dart`). Each side has its own `Navigator`, so a
+  screen opens on the side it was opened from and needs nothing special. Only
+  what should cover both, such as a picture or signing in, uses the root one.
 
 ## Run it
 

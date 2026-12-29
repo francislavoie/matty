@@ -926,8 +926,7 @@ Future<void> openImages(
   List<ImageTile> images, {
   int first = 0,
   List<String> by = const [],
-}) => Navigator.push(
-  context,
+}) => Navigator.of(context, rootNavigator: true).push(
   PageRouteBuilder<void>(
     // What is under it shows while the picture is pulled away.
     opaque: false,

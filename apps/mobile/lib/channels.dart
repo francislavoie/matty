@@ -331,6 +331,12 @@ class _CreateChannelScreenState extends State<CreateChannelScreen> with ForAccou
   );
 }
 
+/// Closes every screen about [channel], once the user is no longer in it.
+void _close(BuildContext context, ChannelRow channel) {
+  Core.read(context).pane?.leave(channel);
+  Navigator.popUntil(context, (route) => route.isFirst);
+}
+
 /// Leaves a channel, once the user is sure.
 Future<void> leaveChannel(BuildContext context, ChannelRow channel) async {
   final sure = await confirm(
@@ -343,7 +349,7 @@ Future<void> leaveChannel(BuildContext context, ChannelRow channel) async {
   );
   if (!sure || !context.mounted) return;
   unawaited(rust.leaveChannel(channelId: channel.id));
-  Navigator.popUntil(context, (route) => route.isFirst);
+  _close(context, channel);
 }
 
 /// Copies the address of a channel.
@@ -379,7 +385,7 @@ class const ChannelDetails(final ChannelRow channel, {super.key}) extends Statel
     );
     if (!sure || !context.mounted) return;
     unawaited(rust.archiveChannel(channelId: channel.id));
-    Navigator.popUntil(context, (route) => route.isFirst);
+    _close(context, channel);
   }
 
   Future<void> _convert(BuildContext context, ChannelRow channel) async {
@@ -587,7 +593,7 @@ class const ChannelDetails(final ChannelRow channel, {super.key}) extends Statel
               'Close conversation',
               onTap: () {
                 rust.closeConversation(channelId: row.id);
-                Navigator.popUntil(context, (route) => route.isFirst);
+                _close(context, row);
               },
             ),
           if (row.canLeave && !archived)

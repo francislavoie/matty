@@ -281,11 +281,7 @@ Future<void> showTeamMenu(BuildContext context) => showSheet(context, (sheet, cl
             onTap: () => close(() => server == here ? null : openServer(context, server)),
           ),
         ),
-      SheetAction(
-        LucideIcons.plus,
-        'Add a server',
-        onTap: () => close(() => _push(context, const ServerScreen(adding: true))),
-      ),
+      SheetAction(LucideIcons.plus, 'Add a server', onTap: () => close(() => openSignIn(context))),
       const Divider(),
       const SizedBox(height: 8),
     ],

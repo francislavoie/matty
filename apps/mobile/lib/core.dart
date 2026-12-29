@@ -17,6 +17,7 @@ import 'src/rust/api/integrations.dart' as rust;
 import 'src/rust/api/you.dart' as rust;
 import 'src/rust/api/rows.dart';
 import 'src/rust/api/teams.dart' show JoinableTeam, TeamAbout;
+import 'split.dart';
 
 /// What the app is showing.
 enum Stage {
@@ -337,6 +338,9 @@ class MattyCore extends ChangeNotifier {
 
   /// The sign-in screens still cover the account they opened.
   bool entering = false;
+
+  /// Where conversations open on a tablet, beside the lists.
+  Pane? pane;
 
   /// How many screens show each channel or thread, by its id.
   final screens = <String, int>{};

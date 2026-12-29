@@ -19,6 +19,7 @@ import 'sections.dart';
 import 'src/rust/api/actions.dart' show catchUp, closeAnnouncement, loadPreview;
 import 'src/rust/api/rows.dart';
 import 'src/rust/api/sections.dart' as rust;
+import 'split.dart';
 import 'teams.dart';
 import 'you.dart';
 
@@ -30,7 +31,7 @@ class const Shell({super.key}) extends StatelessWidget {
   Widget build(BuildContext context) => Core(
     core: Core.read(context),
     shown: TickerMode.valuesOf(context).enabled,
-    child: const _Tabs(),
+    child: const SideBySide(child: _Tabs()),
   );
 }
 
@@ -537,37 +538,40 @@ class const ChannelTile(final ChannelRow row, {super.key}) extends StatelessWidg
     final drafted = Core.of(context).draft(row.id, '') != null;
     return Opacity(
       opacity: row.muted ? .6 : 1,
-      child: HomeRow(
-        icon: switch (row.kind) {
-          // As on the desktop and in Mattermost.
-          _ when drafted => LucideIcons.pencil,
-          .public => LucideIcons.hash,
-          .private => LucideIcons.lock,
-          .group => LucideIcons.users,
-          .direct => LucideIcons.userRound,
-        },
-        picture: switch (row.userId) {
-          final userId? when !drafted => PresenceAvatar(
-            userId: userId,
-            name: row.name,
-            presence: row.presence,
-            size: 24,
-          ),
-          _ => null,
-        },
-        label: row.isMe ? '${row.name} (you)' : row.name,
-        status: row.status,
-        about: [
-          ?presenceWord(row.presence),
-          if (row.kind == .private) 'Private',
-          if (row.muted) 'Muted',
-          if (drafted) 'Draft',
-        ],
-        strong: row.unread || row.mentions > 0,
-        badge: row.mentions > 0 ? MentionBadge(row.mentions) : null,
-        tag: row.tag,
-        onTap: () => openConversation(context, row),
-        onLongPress: () => showChannelMenu(context, row),
+      child: OpenBeside(
+        row,
+        child: HomeRow(
+          icon: switch (row.kind) {
+            // As on the desktop and in Mattermost.
+            _ when drafted => LucideIcons.pencil,
+            .public => LucideIcons.hash,
+            .private => LucideIcons.lock,
+            .group => LucideIcons.users,
+            .direct => LucideIcons.userRound,
+          },
+          picture: switch (row.userId) {
+            final userId? when !drafted => PresenceAvatar(
+              userId: userId,
+              name: row.name,
+              presence: row.presence,
+              size: 24,
+            ),
+            _ => null,
+          },
+          label: row.isMe ? '${row.name} (you)' : row.name,
+          status: row.status,
+          about: [
+            ?presenceWord(row.presence),
+            if (row.kind == .private) 'Private',
+            if (row.muted) 'Muted',
+            if (drafted) 'Draft',
+          ],
+          strong: row.unread || row.mentions > 0,
+          badge: row.mentions > 0 ? MentionBadge(row.mentions) : null,
+          tag: row.tag,
+          onTap: () => openConversation(context, row),
+          onLongPress: () => showChannelMenu(context, row),
+        ),
       ),
     );
   }
@@ -681,84 +685,92 @@ class _MessageTileState extends State<MessageTile> {
       button: true,
       value: presenceWord(row.presence),
       label: strong ? 'Unread' : null,
-      child: InkWell(
-        onTap: () => openConversation(context, row),
-        onLongPress: () => showChannelMenu(context, row),
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 72),
-          padding: const .symmetric(horizontal: 16, vertical: 8),
-          child: Row(
-            spacing: 12,
-            children: [
-              if (row.userId case final userId?)
-                PresenceAvatar(userId: userId, name: row.name, presence: row.presence)
-              else
-                CircleAvatar(
-                  radius: 20,
-                  backgroundColor: colors.surfaceContainer,
-                  child: Icon(LucideIcons.users, size: 20, color: colors.onSurfaceVariant),
-                ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: .start,
-                  children: [
-                    Row(
-                      crossAxisAlignment: .baseline,
-                      textBaseline: .alphabetic,
-                      spacing: 8,
-                      children: [
-                        Expanded(
-                          child: Tagged(
-                            row.tag,
-                            WithStatus(
-                              row.status,
-                              Text(
-                                row.isMe ? '${row.name} (you)' : row.name,
-                                overflow: .ellipsis,
-                                style: text.bodyLarge!.copyWith(fontWeight: strong ? .w600 : .w400),
-                              ),
-                            ),
-                          ),
-                        ),
-                        if (row.lastPostAt > 0)
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 120),
-                            child: Text(
-                              Moment(row.lastPostAt).short(context),
-                              textAlign: .end,
-                              style: text.bodySmall!.copyWith(color: colors.onSurfaceVariant),
-                            ),
-                          ),
-                      ],
-                    ),
-                    // Also while it is on its way, or the name would move.
-                    if (row.preview.isNotEmpty || row.lastPostAt > 0 || strong)
+      child: OpenBeside(
+        row,
+        child: InkWell(
+          onTap: () => openConversation(context, row),
+          onLongPress: () => showChannelMenu(context, row),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 72),
+            padding: const .symmetric(horizontal: 16, vertical: 8),
+            child: Row(
+              spacing: 12,
+              children: [
+                if (row.userId case final userId?)
+                  PresenceAvatar(userId: userId, name: row.name, presence: row.presence)
+                else
+                  CircleAvatar(
+                    radius: 20,
+                    backgroundColor: colors.surfaceContainer,
+                    child: Icon(LucideIcons.users, size: 20, color: colors.onSurfaceVariant),
+                  ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: .start,
+                    children: [
                       Row(
+                        crossAxisAlignment: .baseline,
+                        textBaseline: .alphabetic,
                         spacing: 8,
                         children: [
                           Expanded(
-                            child: Text.rich(
-                              TextSpan(
-                                children: [
-                                  if (row.previewBot) BotTag.span,
-                                  ...emojiSized(row.preview, text.bodyMedium!),
-                                ],
-                              ),
-                              maxLines: 1,
-                              overflow: .ellipsis,
-                              strutStyle: .fromTextStyle(text.bodyMedium!, forceStrutHeight: true),
-                              style: text.bodyMedium!.copyWith(
-                                color: strong ? null : colors.onSurfaceVariant,
+                            child: Tagged(
+                              row.tag,
+                              WithStatus(
+                                row.status,
+                                Text(
+                                  row.isMe ? '${row.name} (you)' : row.name,
+                                  overflow: .ellipsis,
+                                  style: text.bodyLarge!.copyWith(
+                                    fontWeight: strong ? .w600 : .w400,
+                                  ),
+                                ),
                               ),
                             ),
                           ),
-                          UnreadMark(mentions: row.mentions, unread: row.unread),
+                          if (row.lastPostAt > 0)
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 120),
+                              child: Text(
+                                Moment(row.lastPostAt).short(context),
+                                textAlign: .end,
+                                style: text.bodySmall!.copyWith(color: colors.onSurfaceVariant),
+                              ),
+                            ),
                         ],
                       ),
-                  ],
+                      // Also while it is on its way, or the name would move.
+                      if (row.preview.isNotEmpty || row.lastPostAt > 0 || strong)
+                        Row(
+                          spacing: 8,
+                          children: [
+                            Expanded(
+                              child: Text.rich(
+                                TextSpan(
+                                  children: [
+                                    if (row.previewBot) BotTag.span,
+                                    ...emojiSized(row.preview, text.bodyMedium!),
+                                  ],
+                                ),
+                                maxLines: 1,
+                                overflow: .ellipsis,
+                                strutStyle: .fromTextStyle(
+                                  text.bodyMedium!,
+                                  forceStrutHeight: true,
+                                ),
+                                style: text.bodyMedium!.copyWith(
+                                  color: strong ? null : colors.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                            UnreadMark(mentions: row.mentions, unread: row.unread),
+                          ],
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

@@ -90,7 +90,14 @@ Future<void> showChannelMenu(BuildContext context, ChannelRow row) {
       else if (row.kind case .public || .private)
         (LucideIcons.eyeOff, 'Hide from Home', () => _hide(context, row)),
       if (row.kind case .direct || .group)
-        (LucideIcons.x, 'Close conversation', () => rust.closeConversation(channelId: row.id)),
+        (
+          LucideIcons.x,
+          'Close conversation',
+          () {
+            rust.closeConversation(channelId: row.id);
+            Core.read(context).pane?.leave(row);
+          },
+        ),
     ],
     last: row.canLeave ? ('Leave channel', () => leaveChannel(context, row)) : null,
     lastIcon: LucideIcons.logOut,
