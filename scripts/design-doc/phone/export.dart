@@ -414,6 +414,9 @@ Map<String, Object?> _own(RenderObject o, Widget w) {
           m['value'] = '${pd.position.value}';
         } catch (_) {}
         try {
+          m['text'] = pd.text as String;
+        } catch (_) {}
+        try {
           m['color'] = _hex(pd.color as Color);
         } catch (_) {}
         try {

@@ -504,6 +504,8 @@ def simplify(n, st):
                     )
                 ]
             )
+        if p == "_WatermarkPainter":
+            return out([Node("watermark", r, text=n["text"])])
         notes.add("painter " + p)
         return out([Node("paint", r, painter=p, n=n)])
     if t == "other":
@@ -1018,6 +1020,18 @@ def emit(k, par):
                 **({"opacity": k.css["opacity"]} if "opacity" in k.css else {}),
             },
         )
+    if k.kind == "watermark":
+        # As _WatermarkPainter in lib/guard.dart lays it out.
+        step, half = len(k.text) * 5.6 + 50, 481
+        lines = "".join(
+            f'<text x="{px(x * step - half - (row % 2) * step / 2)[:-2]}" y="{row * 130 - half + 11}">{html.escape(k.text)}</text>'
+            for row in range(8)
+            for x in range(6)
+        )
+        return (
+            f'<svg width="402" height="874" viewBox="0 0 402 874" style="display: block" fill="#808080" fill-opacity=".33" font-size="11" font-weight="500" letter-spacing=".5" xml:space="preserve"><g transform="translate(201 437) rotate(-45)">{lines}</g></svg>',
+            {"width": "402px", "height": "874px", "flex": "none", "pointer-events": "none"},
+        )
     if k.kind in ("check", "spin", "paint"):
         return "", {"width": px(k.w), "height": px(k.h), "flex": "none", **k.css}
     c = dict(k.css)
@@ -1047,7 +1061,7 @@ def bw(css, side):
     return float(v.split("px")[0]) if v else 0
 
 
-FIX = {"table", "wheel", "mark", "icon", "img", "switch", "check", "spin", "paint"}
+FIX = {"table", "wheel", "mark", "watermark", "icon", "img", "switch", "check", "spin", "paint"}
 
 
 def spread(k):
@@ -1457,7 +1471,12 @@ def convert(title, dark, light, theme):
     st = {"edits": []}
     root = Node("box", [0, 0, 402, 874])
     root.kids = []
-    for t in d["tree"]:
+    layers = d["tree"]
+    # A lock covers everything under it.
+    for at, t in enumerate(layers):
+        if at and t["t"] == "box" and "".join(t.get("bg") or ()).startswith("#ff") and same(t["r"], root.r):
+            layers = layers[at:]
+    for t in layers:
         root.kids += simplify(t, st)
     root.css = {"background": "var(--phone-surface)"}
     # The screen itself is the first layer; the rest lie over it.

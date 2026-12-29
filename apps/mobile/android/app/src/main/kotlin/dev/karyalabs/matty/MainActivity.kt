@@ -33,6 +33,16 @@ class MainActivity : FlutterActivity() {
         guard = Guard(this, engine.dartExecutor.binaryMessenger)
     }
 
+    override fun onPause() {
+        guard?.left(true)
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        guard?.left(false)
+    }
+
     @Deprecated("Android 10 and older ask for the screen lock this way.")
     override fun onActivityResult(request: Int, result: Int, data: Intent?) {
         if (guard?.returned(request, result) == true) return

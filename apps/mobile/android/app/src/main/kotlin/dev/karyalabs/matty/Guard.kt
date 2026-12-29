@@ -23,6 +23,9 @@ import java.util.concurrent.Executors
 class Guard(private val activity: Activity, messenger: BinaryMessenger) {
     /** Waits for the phone's own screen, on Android 10 and older. */
     private var asked: MethodChannel.Result? = null
+
+    /** Whether only the app switcher must not show the app, on Android 12 and older. */
+    private var coversAway = false
     private val drawing = Executors.newSingleThreadExecutor()
 
     init {
@@ -38,6 +41,8 @@ class Guard(private val activity: Activity, messenger: BinaryMessenger) {
                 activity.window.setFlags(if (hide) FLAG_SECURE else 0, FLAG_SECURE)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     activity.setRecentsScreenshotEnabled(!hide && !cover)
+                } else {
+                    coversAway = cover && !hide
                 }
                 answer.success(null)
             }
@@ -50,6 +55,11 @@ class Guard(private val activity: Activity, messenger: BinaryMessenger) {
             }
             else -> answer.notImplemented()
         }
+    }
+
+    /** Older Androids can only hide an app altogether, so that lasts while it is away. */
+    fun left(isAway: Boolean) {
+        if (coversAway) activity.window.setFlags(if (isAway) FLAG_SECURE else 0, FLAG_SECURE)
     }
 
     /** `open`, `canceled`, or `unsecured` when the phone has no screen lock. */
