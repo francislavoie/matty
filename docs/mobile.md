@@ -293,6 +293,10 @@ says what is in it. Look before and after adding a package or a file.
 - A debug build is several times larger and says nothing about size.
 - Release builds link the Rust side as a whole (`hook/build.dart`), and Android's
   packs the addresses in it (`crates/matty-mobile/build.rs`).
+- They also favour size over speed, except for the crates in `_fast` there. Before
+  changing that list, compare the benches of `matty-markdown`, `matty-store` and
+  `matty-sync` with and without the same `--config` options.
+- An empty Flutter app is 14.6 MB, of which Flutter's engine is 11.3.
 - `--split-debug-info` keeps the names in Dart's stack traces out of the app.
   Keep the folder it writes: `flutter symbolize` needs it to read a crash.
 - `LucideIcons.forceCompileTimeTreeShaking()` in `main.dart` leaves out the icons
