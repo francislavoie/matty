@@ -448,6 +448,11 @@ prefs-hidden-messages-detail = { $count ->
 }
 prefs-hidden-messages-show = Show all
 prefs-link-rules = Issue links
+prefs-copied-links = Copy links as
+prefs-copied-links-web = Web link
+prefs-copied-links-app = App link
+prefs-copied-links-web-hint = Links you copy to messages and channels start with https:// and open in the browser.
+prefs-copied-links-app-hint = Links you copy to messages and channels start with mattermost:// and open in Matty or the Mattermost desktop app. They do nothing for someone who has neither.
 prefs-meeting-link = My meeting link
 prefs-meeting-link-detail = Your own Zoom, Meet or Teams room. "Insert my meeting link" in the saved replies menu puts it in a message.
 prefs-meeting-link-invalid = Not saved: type a link that starts with https://.

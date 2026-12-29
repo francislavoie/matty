@@ -1340,7 +1340,8 @@ impl MainWindow {
                         let link = this
                             .live
                             .as_ref()
-                            .and_then(|live| live.permalink(channel, root));
+                            .and_then(|live| live.permalink(channel, root))
+                            .map(|link| settings::get(cx).copied_links.form(link));
                         return this.copy_found_link(link, cx);
                     }
                     _ => {}
@@ -3450,11 +3451,12 @@ impl MainWindow {
     /// A category's public channels as a Markdown list of links (#1743),
     /// to post for a new colleague. Offline, the names alone.
     fn copy_channel_list(&mut self, rows: &[(SharedString, SharedString)], cx: &mut Context<Self>) {
+        let form = settings::get(cx).copied_links;
         let lines: Vec<String> = rows
             .iter()
             .map(
                 |(id, name)| match self.live.as_ref().and_then(|live| live.channel_link(id)) {
-                    Some(link) => format!("- {}", channel::titled_link(name, &link)),
+                    Some(link) => format!("- {}", channel::titled_link(name, &form.form(link))),
                     None => format!("- {name}"),
                 },
             )

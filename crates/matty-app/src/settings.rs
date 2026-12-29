@@ -605,6 +605,27 @@ impl Default for HoverButtons {
     }
 }
 
+/// The form of the links Matty copies to messages and channels (#2446).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CopiedLinks {
+    /// `https://`, which opens in a browser anywhere.
+    #[default]
+    Web,
+    /// `mattermost://`, which opens in Matty or the Mattermost desktop app.
+    App,
+}
+
+impl CopiedLinks {
+    /// `web`, the address of a page of the server, in this form.
+    pub fn form(self, web: String) -> String {
+        match self {
+            Self::Web => web,
+            Self::App => matty_model::deeplink::app_link(&web),
+        }
+    }
+}
+
 /// Where links that leave Matty go (#2458).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LinksSettings {
@@ -820,6 +841,8 @@ settings! {
     quiet_thread_check: bool;
     /// Pasted links lose their tracking parameters (#1505).
     clean_links: bool = true;
+    /// The form of copied links to messages and channels (#2446).
+    copied_links: CopiedLinks;
     /// Pasted code goes in as a fenced code block (#1544).
     paste_code_blocks: bool = true;
     /// Issue keys such as `PROJ-123` that show as links (#1507).

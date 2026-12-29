@@ -106,6 +106,9 @@ fn url_at(text: &str, start: usize) -> Option<Found> {
         (7, false)
     } else if lower("ftp://") {
         (6, false)
+    } else if lower("mattermost://") {
+        // A page of a server, as the web app links it too (#2446).
+        (13, false)
     } else {
         (www_len?, true)
     };
@@ -266,6 +269,11 @@ mod tests {
             )
         );
         assert_eq!(links("ftp://files.example.com/x, ok").len(), 1);
+        let app = "mattermost://chat.example.com/core/pl/abc";
+        assert_eq!(
+            links(&format!("See {app}.")),
+            [(app.to_owned(), app.to_owned())]
+        );
         assert!(links("nothttps://example.com").is_empty());
         assert!(links("http:// nothing").is_empty());
         assert!(links("www.nodot").is_empty());

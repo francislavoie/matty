@@ -9,6 +9,10 @@ Fixed, Removed.
 
 ## [Unreleased]
 
+### Added
+
+- **Settings › Messages › Copy links as** can make the links you copy `mattermost://` links, which open in Matty or the Mattermost desktop app instead of the browser. It covers links to messages, threads and channels, and the copies that hold one, such as **Copy as quote**. Web link stays the default. A `mattermost://` address typed in a message is now a link too, as in the Mattermost web app.
+
 ### Fixed
 
 - A link to a reply opens its thread, at the reply, as the Mattermost web app does. It used to open only the channel, which doesn't show replies. **Jump** on a quoted reply does the same.

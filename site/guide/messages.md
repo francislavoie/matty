@@ -48,7 +48,7 @@ Hover a message, or select it, for its actions. The **More** menu has the rest.
 - **Forward** sends it to another channel or person as a quoted card, with your comment above it.
 - **Remind me** brings it back as a reminder in 30 minutes, an hour, two hours, tomorrow, or at a time you pick.
 - **Mark as unread** marks the channel unread from that message.
-- **Copy link**, **Copy text** and **Copy as Markdown**. A file's menu also has **Copy public link** where your server allows public links, and a message with several files has **Download all**.
+- **Copy link**, **Copy text** and **Copy as Markdown**. Links open in the browser; set **Settings › Messages › Copy links as** to App link for `mattermost://` links, which open in Matty or the Mattermost desktop app. A file's menu also has **Copy public link** where your server allows public links, and a message with several files has **Download all**.
 - **Move thread** moves a message and its replies to another channel, where the server allows it.
 - **Quarantine for Review** sends a message to your server's content reviewers, where your admin has turned that on.
 

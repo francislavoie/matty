@@ -1198,6 +1198,52 @@ fn a_private_link_copied_in_a_pop_out_is_known(cx: &mut TestAppContext) {
     assert_eq!(known, ["p1", "p2"]);
 }
 
+/// #2446: with App link picked, every copy that holds a link to a message
+/// or channel holds the `mattermost://` one, in every window.
+#[gpui_kit::test]
+fn copied_links_take_the_form_the_user_picked(cx: &mut TestAppContext) {
+    let (main, cx) = in_town(cx);
+    let (_window, popped) = pop_out(HERE, "ada", cx);
+    let copied = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()))
+            .unwrap()
+    };
+    let channel = main.read_with(cx, |this, _| this.channel.clone());
+    let copies = |cx: &mut VisualTestContext| {
+        let mut all = Vec::new();
+        for view in [&channel, &popped] {
+            emit(
+                view,
+                ChannelEvent::Post(PostEvent::CopyLink("p1".into())),
+                cx,
+            );
+            all.push(copied(cx));
+            let titled = PostEvent::CopyTitledLink {
+                post: "p1".into(),
+                text: "Plan".into(),
+            };
+            emit(view, ChannelEvent::Post(titled), cx);
+            all.push(copied(cx));
+        }
+        main.update_in(cx, |this, _, cx| this.copy_channel_link("town", cx));
+        all.push(copied(cx));
+        all
+    };
+    let web = copies(cx);
+    assert!(web.iter().all(|text| text.contains("http://")), "{web:?}");
+    cx.update(|_, cx| {
+        crate::settings::change(cx, |s| {
+            s.copied_links = crate::settings::CopiedLinks::App;
+        })
+    });
+    let app: Vec<String> = web
+        .iter()
+        .map(|text| text.replace("http://", "mattermost://"))
+        .collect();
+    assert_eq!(copies(cx), app);
+}
+
 /// Others see the user typing in a thread, as in the channel.
 #[gpui_kit::test]
 fn typing_a_reply_tells_the_thread(cx: &mut TestAppContext) {

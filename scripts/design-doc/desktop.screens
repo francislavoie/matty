@@ -170,7 +170,7 @@ set-appearance-edit | Appearance: theme editor | 1 | | k:ctrl+comma; c:160,187; 
 set-appearance-text | Appearance: text and sidebar | 1 | | k:ctrl+comma; c:160,187; h:700,500; w:40
 set-messages | Messages: reading | 1 | | k:ctrl+comma; c:160,219
 set-messages-write | Messages: writing | 1 | | k:ctrl+comma; c:160,219; h:700,500; w:12
-set-messages-end | Messages: checks and pictures | 1 | | k:ctrl+comma; c:160,219; h:700,500; w:60
+set-messages-end | Messages: links and privacy | 1 | | k:ctrl+comma; c:160,219; h:700,500; w:60; w:-2
 set-notifications | Notifications: what notifies you | 1 | | k:ctrl+comma; c:160,251
 set-notifications-quiet | Notifications: sound and quiet time | 1 | | k:ctrl+comma; c:160,251; h:700,500; w:12
 set-servers | Servers | servers | | k:ctrl+comma; c:160,283

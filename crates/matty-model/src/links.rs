@@ -3,6 +3,7 @@
 //! permalinks and channel URLs, and everything else in the browser. The
 //! desktop and the phone app both ask [`route`].
 
+use crate::deeplink::{DeepLink, page_url};
 use matty_api::models::Channel;
 
 /// Where a clicked link goes.
@@ -122,9 +123,13 @@ pub fn opens_on(url: &str, server: &str) -> bool {
 /// home and threads pages, a group message by its people, and the server's
 /// own page. With `teams`, they open only through one of them; with `None`,
 /// through any, save a team's home and threads pages, which look like any
-/// other page.
+/// other page. The `mattermost://` form of one opens as the page does.
 fn server_target(url: &str, server: &str, teams: Option<&[&str]>) -> Option<LinkTarget> {
-    let url = url::Url::parse(url).ok()?;
+    let web = match DeepLink::parse(url) {
+        Some(DeepLink::Page { host, path }) => page_url(&host, &path, server)?,
+        _ => url.to_owned(),
+    };
+    let url = url::Url::parse(&web).ok()?;
     let server = url::Url::parse(server).ok()?;
     if url.origin() != server.origin() {
         return None;
@@ -456,6 +461,12 @@ mod tests {
                 channel(Some("design-guild"), "reviews"),
             ),
             (format!("{SERVER}/matty/messages/@ana").as_str(), ana()),
+            // A copied app link (#2446), here and to another server.
+            ("mattermost://chat.example.com/matty/messages/@ana", ana()),
+            (
+                "mattermost://chat.example.org/matty/messages/@ana",
+                LinkTarget::External("mattermost://chat.example.org/matty/messages/@ana".into()),
+            ),
             (other.as_str(), LinkTarget::External(other.clone())),
         ] {
             assert_eq!(go(url), target, "{url}");

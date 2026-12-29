@@ -299,9 +299,12 @@ pub(crate) trait WindowHost: Sized + 'static {
     }
 
     /// A post's permalink on its way to the clipboard. A private message's
-    /// is remembered, to ask before it goes elsewhere (#2035).
+    /// is remembered, to ask before it goes elsewhere (#2035). The link has
+    /// the form the user picked (#2446).
     fn link_to_copy(&self, post_id: &str, cx: &mut Context<Self>) -> Option<String> {
-        let link = self.permalink(post_id)?;
+        let link = settings::get(cx)
+            .copied_links
+            .form(self.permalink(post_id)?);
         let private = self.live().and_then(|live| {
             let channel = live
                 .post_channel(post_id)
@@ -368,7 +371,8 @@ pub(crate) trait WindowHost: Sized + 'static {
             .or_else(|| {
                 let server = PREVIEW_SERVER;
                 preview::enabled().then(|| format!("{server}/matty/channels/{channel_id}"))
-            });
+            })
+            .map(|link| settings::get(cx).copied_links.form(link));
         self.copy_found_link(link, cx);
     }
 

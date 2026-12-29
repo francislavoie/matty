@@ -178,6 +178,19 @@ fn page_parts(url: &url::Url) -> Option<(String, String)> {
     Some((host, url.path().to_owned()))
 }
 
+/// The `mattermost://` form of `web`, a page's web address on its server:
+/// what [`DeepLink::parse`] reads back. It opens the page in Matty or the
+/// Mattermost desktop app rather than in the browser (#2446).
+pub fn app_link(web: &str) -> String {
+    match web
+        .strip_prefix("https://")
+        .or_else(|| web.strip_prefix("http://"))
+    {
+        Some(page) => format!("mattermost://{page}"),
+        None => web.to_owned(),
+    }
+}
+
 /// The address of `path` on `server`, for [`crate::links::route`], when
 /// `host` is that server's host; `None` for a link to another server. A
 /// path without the server's subpath gets it: links from the desktop app
@@ -288,6 +301,24 @@ mod tests {
             client_token: client.into(),
             server_token: server.into(),
         })
+    }
+
+    /// #2446: a copied app link leads back to the page it was made from.
+    #[test]
+    fn an_app_link_opens_its_page() {
+        for (server, page) in [
+            ("https://chat.example.com", "/core/pl/abc"),
+            ("http://localhost:8065/", "/core/messages/@ada.lovelace"),
+            ("https://example.com/chat", "/core/channels/town-square"),
+        ] {
+            let web = format!("{}{page}", server.trim_end_matches('/'));
+            let link = app_link(&web);
+            assert!(link.starts_with("mattermost://"), "{link}");
+            let Some(DeepLink::Page { host, path }) = DeepLink::parse(&link) else {
+                panic!("{link} is not a page");
+            };
+            assert_eq!(page_url(&host, &path, server), Some(web));
+        }
     }
 
     #[test]

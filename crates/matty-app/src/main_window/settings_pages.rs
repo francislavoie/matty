@@ -35,8 +35,8 @@ use crate::people_lists::preference;
 use crate::priority::Features;
 use crate::quiet_hours::HOURS;
 use crate::settings::{
-    CategoryRule, ClockFormat, LinkRule, MentionList, MessageDisplay, NameFormat, RemoteImages,
-    SendKey, Settings, ThemeChoice, ThemeSource, UpdateChannel, WeekStart,
+    CategoryRule, ClockFormat, CopiedLinks, LinkRule, MentionList, MessageDisplay, NameFormat,
+    RemoteImages, SendKey, Settings, ThemeChoice, ThemeSource, UpdateChannel, WeekStart,
 };
 use crate::sidebar::{ChannelRow, ColorTag, Presence, TagLook as _};
 use crate::style::{
@@ -3079,17 +3079,34 @@ impl MainWindow {
             .account()
     }
 
-    /// What the user typed in for messages to use: their meeting link,
-    /// their lists of people, and links for issue keys.
+    /// The form of copied links, and what the user typed in for messages to
+    /// use: their meeting link, their lists of people, and links for issue
+    /// keys.
     fn links_group(&self, cx: &mut Context<Self>) -> Group {
         let settings = settings::get(cx);
-        let (issue_link, rules) = (
+        let (copied, issue_link, rules) = (
+            settings.copied_links,
             !settings.issue_link.is_empty(),
             !settings.link_rules.is_empty(),
         );
         let mut rows = self.link_rule_rows(cx).into_iter();
         Group::new("preferences.links", t!("prefs-links"))
             .note(t!("prefs-this-computer"))
+            .row(
+                Row::new("preferences.copied-links", t!("prefs-copied-links"))
+                    .description(match copied {
+                        CopiedLinks::Web => t!("prefs-copied-links-web-hint"),
+                        CopiedLinks::App => t!("prefs-copied-links-app-hint"),
+                    })
+                    .select(
+                        &[
+                            (CopiedLinks::Web, "web", t!("prefs-copied-links-web")),
+                            (CopiedLinks::App, "app", t!("prefs-copied-links-app")),
+                        ],
+                        copied,
+                        |form, _, cx| settings::change(cx, |s| s.copied_links = form),
+                    ),
+            )
             .row(self.meeting_link_row(cx))
             .rows(self.mention_list_rows(cx))
             .rows(rows.next().map(|row| row.rare(rules)))
