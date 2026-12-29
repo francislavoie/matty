@@ -9708,7 +9708,7 @@ return rule(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( List<Span> spans)?  paragraph,TResult Function( int level,  List<Span> spans)?  heading,TResult Function( String language,  String code)?  code,TResult Function( List<RichBlock> blocks)?  quote,TResult Function( int depth,  String marker,  List<Span> spans)?  listItem,TResult Function( List<List<String>> rows)?  table,TResult Function( List<WrittenPicture> pictures)?  pictures,TResult Function()?  rule,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( List<Span> spans)?  paragraph,TResult Function( int level,  List<Span> spans)?  heading,TResult Function( String language,  String code)?  code,TResult Function( List<RichBlock> blocks)?  quote,TResult Function( int depth,  String marker,  List<Span> spans)?  listItem,TResult Function( List<List<List<Span>>> rows,  List<ColumnSide> sides)?  table,TResult Function( List<WrittenPicture> pictures)?  pictures,TResult Function()?  rule,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case RichBlock_Paragraph() when paragraph != null:
 return paragraph(_that.spans);case RichBlock_Heading() when heading != null:
@@ -9716,7 +9716,7 @@ return heading(_that.level,_that.spans);case RichBlock_Code() when code != null:
 return code(_that.language,_that.code);case RichBlock_Quote() when quote != null:
 return quote(_that.blocks);case RichBlock_ListItem() when listItem != null:
 return listItem(_that.depth,_that.marker,_that.spans);case RichBlock_Table() when table != null:
-return table(_that.rows);case RichBlock_Pictures() when pictures != null:
+return table(_that.rows,_that.sides);case RichBlock_Pictures() when pictures != null:
 return pictures(_that.pictures);case RichBlock_Rule() when rule != null:
 return rule();case _:
   return orElse();
@@ -9736,7 +9736,7 @@ return rule();case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( List<Span> spans)  paragraph,required TResult Function( int level,  List<Span> spans)  heading,required TResult Function( String language,  String code)  code,required TResult Function( List<RichBlock> blocks)  quote,required TResult Function( int depth,  String marker,  List<Span> spans)  listItem,required TResult Function( List<List<String>> rows)  table,required TResult Function( List<WrittenPicture> pictures)  pictures,required TResult Function()  rule,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( List<Span> spans)  paragraph,required TResult Function( int level,  List<Span> spans)  heading,required TResult Function( String language,  String code)  code,required TResult Function( List<RichBlock> blocks)  quote,required TResult Function( int depth,  String marker,  List<Span> spans)  listItem,required TResult Function( List<List<List<Span>>> rows,  List<ColumnSide> sides)  table,required TResult Function( List<WrittenPicture> pictures)  pictures,required TResult Function()  rule,}) {final _that = this;
 switch (_that) {
 case RichBlock_Paragraph():
 return paragraph(_that.spans);case RichBlock_Heading():
@@ -9744,7 +9744,7 @@ return heading(_that.level,_that.spans);case RichBlock_Code():
 return code(_that.language,_that.code);case RichBlock_Quote():
 return quote(_that.blocks);case RichBlock_ListItem():
 return listItem(_that.depth,_that.marker,_that.spans);case RichBlock_Table():
-return table(_that.rows);case RichBlock_Pictures():
+return table(_that.rows,_that.sides);case RichBlock_Pictures():
 return pictures(_that.pictures);case RichBlock_Rule():
 return rule();}
 }
@@ -9760,7 +9760,7 @@ return rule();}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( List<Span> spans)?  paragraph,TResult? Function( int level,  List<Span> spans)?  heading,TResult? Function( String language,  String code)?  code,TResult? Function( List<RichBlock> blocks)?  quote,TResult? Function( int depth,  String marker,  List<Span> spans)?  listItem,TResult? Function( List<List<String>> rows)?  table,TResult? Function( List<WrittenPicture> pictures)?  pictures,TResult? Function()?  rule,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( List<Span> spans)?  paragraph,TResult? Function( int level,  List<Span> spans)?  heading,TResult? Function( String language,  String code)?  code,TResult? Function( List<RichBlock> blocks)?  quote,TResult? Function( int depth,  String marker,  List<Span> spans)?  listItem,TResult? Function( List<List<List<Span>>> rows,  List<ColumnSide> sides)?  table,TResult? Function( List<WrittenPicture> pictures)?  pictures,TResult? Function()?  rule,}) {final _that = this;
 switch (_that) {
 case RichBlock_Paragraph() when paragraph != null:
 return paragraph(_that.spans);case RichBlock_Heading() when heading != null:
@@ -9768,7 +9768,7 @@ return heading(_that.level,_that.spans);case RichBlock_Code() when code != null:
 return code(_that.language,_that.code);case RichBlock_Quote() when quote != null:
 return quote(_that.blocks);case RichBlock_ListItem() when listItem != null:
 return listItem(_that.depth,_that.marker,_that.spans);case RichBlock_Table() when table != null:
-return table(_that.rows);case RichBlock_Pictures() when pictures != null:
+return table(_that.rows,_that.sides);case RichBlock_Pictures() when pictures != null:
 return pictures(_that.pictures);case RichBlock_Rule() when rule != null:
 return rule();case _:
   return null;
@@ -10167,16 +10167,25 @@ as List<Span>,
 
 
 class RichBlock_Table extends RichBlock {
-  const RichBlock_Table({required  List<List<String>> rows}): _rows = rows,super._();
+  const RichBlock_Table({required  List<List<List<Span>>> rows, required  List<ColumnSide> sides}): _rows = rows,_sides = sides,super._();
   
 
 /// Rows of cells; the first row is the header.
- final  List<List<String>> _rows;
+ final  List<List<List<Span>>> _rows;
 /// Rows of cells; the first row is the header.
- List<List<String>> get rows {
+ List<List<List<Span>>> get rows {
   if (_rows is EqualUnmodifiableListView) return _rows;
   // ignore: implicit_dynamic_type
   return EqualUnmodifiableListView(_rows);
+}
+
+/// Which side each column keeps to.
+ final  List<ColumnSide> _sides;
+/// Which side each column keeps to.
+ List<ColumnSide> get sides {
+  if (_sides is EqualUnmodifiableListView) return _sides;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableListView(_sides);
 }
 
 
@@ -10190,18 +10199,18 @@ $RichBlock_TableCopyWith<RichBlock_Table> get copyWith => _$RichBlock_TableCopyW
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is RichBlock_Table&&const DeepCollectionEquality().equals(other.rows, _rows));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is RichBlock_Table&&const DeepCollectionEquality().equals(other.rows, _rows)&&const DeepCollectionEquality().equals(other.sides, _sides));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,const DeepCollectionEquality().hash(_rows));
+    return Object.hash(runtimeType,const DeepCollectionEquality().hash(_rows),const DeepCollectionEquality().hash(_sides));
 }
 
 @override
 String toString() {
-    return 'RichBlock.table(rows: $rows)';
+    return 'RichBlock.table(rows: $rows, sides: $sides)';
 }
 
 
@@ -10212,7 +10221,7 @@ abstract mixin class $RichBlock_TableCopyWith<$Res> implements $RichBlockCopyWit
   factory $RichBlock_TableCopyWith(RichBlock_Table value, $Res Function(RichBlock_Table) _then) = _$RichBlock_TableCopyWithImpl;
 @useResult
 $Res call({
- List<List<String>> rows
+ List<List<List<Span>>> rows, List<ColumnSide> sides
 });
 
 
@@ -10229,10 +10238,11 @@ class _$RichBlock_TableCopyWithImpl<$Res>
 
 /// Create a copy of RichBlock
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? rows = null,}) {
+@pragma('vm:prefer-inline') $Res call({Object? rows = null,Object? sides = null,}) {
   return _then(RichBlock_Table(
 rows: null == rows ? _self._rows : rows // ignore: cast_nullable_to_non_nullable
-as List<List<String>>,
+as List<List<List<Span>>>,sides: null == sides ? _self._sides : sides // ignore: cast_nullable_to_non_nullable
+as List<ColumnSide>,
   ));
 }
 

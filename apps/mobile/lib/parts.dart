@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cupertino_ui/cupertino_ui.dart'
     show CupertinoDatePicker, CupertinoSlidingSegmentedControl;
+import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -765,6 +766,31 @@ Future<void> showSheet(
     }),
   ),
 );
+
+/// Copies [text], for a sheet of things to do. [what] names it.
+(IconData, String, VoidCallback) copyAction(BuildContext screen, String what, String text) => (
+  LucideIcons.copy,
+  'Copy ${what.toLowerCase()}',
+  () {
+    Clipboard.setData(ClipboardData(text: text));
+    ScaffoldMessenger.of(screen).showSnackBar(SnackBar(content: Text('$what copied')));
+  },
+);
+
+/// Holding it down offers to copy [text], as [what].
+class const Copied(final String what, final String text, {super.key, required final Widget child})
+    extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    behavior: .opaque,
+    onLongPress: () {
+      HapticFeedback.mediumImpact();
+      final screen = lasting(context);
+      showActions(screen, what, [copyAction(screen, what, text)]);
+    },
+    child: child,
+  );
+}
 
 /// Things to do with [title], on a sheet. [about] says more about it, and [last]
 /// takes something away.

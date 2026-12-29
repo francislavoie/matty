@@ -15,9 +15,18 @@ const textFormats = [
 ];
 
 /// The phone's own menu over a text box, with formats for what is selected.
-Widget formatMenu(BuildContext context, EditableTextState box) {
+/// [onPicture] pastes the picture that was copied, when there is one.
+Widget formatMenu(BuildContext context, EditableTextState box, {VoidCallback? onPicture}) {
   final TextEditingValue(:selection) = box.textEditingValue;
   final formats = [
+    if (onPicture != null)
+      (
+        'Paste picture',
+        () {
+          box.hideToolbar();
+          onPicture();
+        },
+      ),
     if (selection.isValid && !selection.isCollapsed)
       for (final (format, label, _) in textFormats)
         (

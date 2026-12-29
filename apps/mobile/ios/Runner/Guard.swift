@@ -78,6 +78,10 @@ final class Guard: NSObject, UIDocumentInteractionControllerDelegate {
         let page = Self.page(path, index, width).map { FlutterStandardTypedData(bytes: $0) }
         DispatchQueue.main.async { answer(page) }
       }
+    case "hasPicture":
+      answer(UIPasteboard.general.hasImages)
+    case "picture":
+      answer(Self.copiedPicture())
     default:
       answer(FlutterMethodNotImplemented)
     }
@@ -87,6 +91,23 @@ final class Guard: NSObject, UIDocumentInteractionControllerDelegate {
     let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
     return scenes.compactMap { $0.windows.first { $0.rootViewController is FlutterViewController } }
       .first
+  }
+
+  // MARK: Pasting
+
+  /// Keeps the copied picture as a file, as it was where that is a kind that
+  /// servers show.
+  private static func copiedPicture() -> String? {
+    let board = UIPasteboard.general
+    let kinds = [("com.compuserve.gif", "gif"), ("public.png", "png"), ("public.jpeg", "jpg")]
+    let asItWas = kinds.lazy.compactMap { type, kind in
+      board.data(forPasteboardType: type).map { ($0, kind) }
+    }.first
+    guard let (data, kind) = asItWas ?? board.image?.pngData().map({ ($0, "png") })
+    else { return nil }
+    let name = "\(UUID().uuidString.lowercased()).\(kind)"
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+    return (try? data.write(to: file)).map { file.path }
   }
 
   // MARK: Unlocking

@@ -1,13 +1,13 @@
 //! Message Markdown into the blocks and spans the app draws.
 
-use matty_markdown::{Block, ImageDimensions, Inline};
+use matty_markdown::{Alignment, Block, ImageDimensions, Inline};
 pub use matty_model::emoji::glyph as emoji;
 use matty_model::emoji::{entries, glyph};
 use matty_model::links::{self, Mismatch};
 use matty_notify::MentionKeys;
 
 use crate::api::rows::{
-    Disguise, EmojiChoice, EmojiTone, ImageTile, RichBlock, Span, WrittenPicture,
+    ColumnSide, Disguise, EmojiChoice, EmojiTone, ImageTile, RichBlock, Span, WrittenPicture,
 };
 
 /// Every standard emoji, in the order Mattermost shows them.
@@ -108,10 +108,19 @@ pub fn linked_line(blocks: Vec<RichBlock>) -> Vec<Span> {
                 code: true,
                 ..Span::default()
             }],
-            RichBlock::Table { rows } => vec![Span {
-                text: rows.concat().join(" "),
-                ..Span::default()
-            }],
+            RichBlock::Table { rows, .. } => {
+                let mut spans = Vec::new();
+                for cell in rows.into_iter().flatten() {
+                    if !spans.is_empty() {
+                        spans.push(Span {
+                            text: " ".into(),
+                            ..Span::default()
+                        });
+                    }
+                    spans.extend(cell);
+                }
+                spans
+            }
             RichBlock::Pictures { pictures } => pictures
                 .into_iter()
                 .map(|picture| Span {
@@ -188,22 +197,24 @@ impl Reader<'_> {
                         self.push_blocks(rest, depth + 1, out);
                     }
                 }
-                Block::Table { header, rows, .. } => {
-                    let text = |cells: &Vec<Vec<Inline>>| {
-                        cells
-                            .iter()
-                            .map(|c| {
-                                self.spans(c)
-                                    .into_iter()
-                                    .map(|s| s.text)
-                                    .collect::<String>()
-                            })
-                            .collect::<Vec<_>>()
-                    };
-                    let mut all = vec![text(header)];
-                    all.extend(rows.iter().map(text));
-                    out.push(RichBlock::Table { rows: all });
-                }
+                Block::Table {
+                    alignments,
+                    header,
+                    rows,
+                } => out.push(RichBlock::Table {
+                    rows: std::iter::once(header)
+                        .chain(rows)
+                        .map(|cells| cells.iter().map(|cell| self.spans(cell)).collect())
+                        .collect(),
+                    sides: alignments
+                        .iter()
+                        .map(|side| match side {
+                            Alignment::None | Alignment::Left => ColumnSide::Start,
+                            Alignment::Center => ColumnSide::Center,
+                            Alignment::Right => ColumnSide::End,
+                        })
+                        .collect(),
+                }),
                 Block::ThematicBreak => out.push(RichBlock::Rule),
             }
         }

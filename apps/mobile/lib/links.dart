@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -41,14 +40,7 @@ Future<void> showLinkMenu(BuildContext context, String url, {required Disguise? 
       'Open',
       () => unawaited(followLink(screen, url, disguise: disguise)),
     ),
-    (
-      LucideIcons.copy,
-      'Copy ${what.toLowerCase()}',
-      () {
-        Clipboard.setData(ClipboardData(text: shown));
-        ScaffoldMessenger.of(screen).showSnackBar(SnackBar(content: Text('$what copied')));
-      },
-    ),
+    copyAction(screen, what, shown),
   ]);
 }
 

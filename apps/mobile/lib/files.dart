@@ -110,6 +110,14 @@ String? addFiles(MattyCore core, String channelId, String rootId, List<NewAttach
   return note;
 }
 
+/// Adds a picture that was pasted.
+void addPasted(MattyCore core, String channelId, String rootId, String path) {
+  final note = addFiles(core, channelId, rootId, [
+    (path: path, name: path.split('/').last, size: _bytes(path), named: false),
+  ]);
+  if (note != null) core.failures.add(note);
+}
+
 /// Whether a photo's name is one it was given, not one a phone made up.
 bool isNamed(String name) => !_nameless.hasMatch(name);
 
@@ -1041,17 +1049,26 @@ class _ImageScreenState extends State<ImageScreen> {
                 onPressed: () => launchUrl(.parse(image.fileId), mode: .externalApplication),
                 icon: const Icon(LucideIcons.externalLink),
               )
-            else if (core.sharesFiles)
-              Builder(
-                builder: (context) => IconButton(
-                  tooltip: 'Share or save',
+            else ...[
+              if (core.linksFiles)
+                IconButton(
+                  tooltip: 'Copy public link',
                   color: Colors.white,
-                  onPressed: () => _share(context, image.fileId, image.name),
-                  icon: core.downloads[image.fileId] is Transfer_Moving
-                      ? const _Progress(0, label: 'Downloading')
-                      : const Icon(LucideIcons.share),
+                  onPressed: () => _copyPublicLink(context, image.fileId),
+                  icon: const Icon(LucideIcons.link),
                 ),
-              ),
+              if (core.sharesFiles)
+                Builder(
+                  builder: (context) => IconButton(
+                    tooltip: 'Share or save',
+                    color: Colors.white,
+                    onPressed: () => _share(context, image.fileId, image.name),
+                    icon: core.downloads[image.fileId] is Transfer_Moving
+                        ? const _Progress(0, label: 'Downloading')
+                        : const Icon(LucideIcons.share),
+                  ),
+                ),
+            ],
           ],
         ),
         body: GestureDetector(

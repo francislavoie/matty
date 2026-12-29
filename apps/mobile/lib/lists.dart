@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show setEquals;
-import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -893,15 +892,7 @@ Future<void> _showDraftActions(BuildContext context, DraftRow row) {
     'Draft',
     [
       (LucideIcons.pencil, 'Edit', () => openConversation(screen, row.channel, rootId: row.rootId)),
-      if (row.text.trim().isNotEmpty)
-        (
-          LucideIcons.copy,
-          'Copy text',
-          () {
-            Clipboard.setData(ClipboardData(text: row.text));
-            ScaffoldMessenger.of(screen).showSnackBar(const SnackBar(content: Text('Text copied')));
-          },
-        ),
+      if (row.text.trim().isNotEmpty) copyAction(screen, 'Text', row.text),
     ],
     last: (
       'Delete',

@@ -612,21 +612,25 @@ class const Blocks(final List<RichBlock> blocks, {super.key}) extends StatelessW
           child: SpanText(spans),
         ),
       ),
-      RichBlock_Code(:final code, :final language) => GestureDetector(
-        onTap: () => Navigator.push(
-          context,
-          MaterialPageRoute<void>(builder: (_) => WholeCode(code, language: language)),
-        ),
-        child: Container(
-          width: .infinity,
-          decoration: ShapeDecoration(
-            color: colors.surfaceContainer,
-            shape: const RoundedSuperellipseBorder(borderRadius: .all(.circular(10))),
+      RichBlock_Code(:final code, :final language) => Copied(
+        'Code',
+        code,
+        child: GestureDetector(
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute<void>(builder: (_) => WholeCode(code, language: language)),
           ),
-          child: SingleChildScrollView(
-            scrollDirection: .horizontal,
-            padding: const .all(12),
-            child: CodeText(code, language: language),
+          child: Container(
+            width: .infinity,
+            decoration: ShapeDecoration(
+              color: colors.surfaceContainer,
+              shape: const RoundedSuperellipseBorder(borderRadius: .all(.circular(10))),
+            ),
+            child: SingleChildScrollView(
+              scrollDirection: .horizontal,
+              padding: const .all(12),
+              child: CodeText(code, language: language),
+            ),
           ),
         ),
       ),
@@ -654,7 +658,7 @@ class const Blocks(final List<RichBlock> blocks, {super.key}) extends StatelessW
           ],
         ),
       ),
-      RichBlock_Table(:final rows) => SingleChildScrollView(
+      RichBlock_Table(:final rows, :final sides) => SingleChildScrollView(
         scrollDirection: .horizontal,
         child: Table(
           // Long words in a cell break instead of taking the table away.
@@ -664,13 +668,18 @@ class const Blocks(final List<RichBlock> blocks, {super.key}) extends StatelessW
             for (final (index, row) in rows.indexed)
               TableRow(
                 children: [
-                  for (final cell in row)
+                  for (final (column, cell) in row.indexed)
                     Padding(
                       padding: const .symmetric(horizontal: 12, vertical: 8),
-                      child: Text(
-                        cell,
+                      child: DefaultTextStyle.merge(
                         style: TextTheme.of(context).bodyMedium!
                             .copyWith(fontWeight: index == 0 ? .w600 : null),
+                        textAlign: switch (sides.elementAtOrNull(column)) {
+                          .center => .center,
+                          .end => .end,
+                          _ => .start,
+                        },
+                        child: SpanText(cell),
                       ),
                     ),
                 ],

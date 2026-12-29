@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -281,14 +280,7 @@ Future<void> _showActions(BuildContext context, ScheduledRow row) {
           () => openConversation(screen, channel, rootId: row.rootId),
         ),
       ],
-      (
-        LucideIcons.copy,
-        'Copy text',
-        () {
-          Clipboard.setData(ClipboardData(text: row.text));
-          ScaffoldMessenger.of(screen).showSnackBar(const SnackBar(content: Text('Text copied')));
-        },
-      ),
+      copyAction(screen, 'Text', row.text),
     ],
     last: (
       'Delete',

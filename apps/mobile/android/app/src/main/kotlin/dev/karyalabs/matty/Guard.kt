@@ -3,6 +3,7 @@ package dev.karyalabs.matty
 import android.app.Activity
 import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
+import android.content.ClipboardManager
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -62,8 +63,25 @@ class Guard(private val activity: Activity, messenger: BinaryMessenger) {
             "page" -> draw(answer) {
                 page(path, call.argument<Int>("index") ?: 0, call.argument<Double>("width") ?: 0.0)
             }
+            "hasPicture" ->
+                answer.success(clipboard.primaryClipDescription?.hasMimeType("image/*") == true)
+            "picture" -> draw(answer) { copiedPicture() }
             else -> answer.notImplemented()
         }
+    }
+
+    private val clipboard get() = activity.getSystemService(ClipboardManager::class.java)
+
+    /** Keeps the copied picture as a file. */
+    private fun copiedPicture(): String? {
+        val address = clipboard.primaryClip?.getItemAt(0)?.uri ?: return null
+        val type = activity.contentResolver.getType(address)
+        val kind = MimeTypeMap.getSingleton().getExtensionFromMimeType(type) ?: return null
+        val file = File(activity.cacheDir, "${System.currentTimeMillis()}.$kind")
+        activity.contentResolver.openInputStream(address)?.use { from ->
+            file.outputStream().use(from::copyTo)
+        } ?: return null
+        return file.path
     }
 
     /** Older Androids can only hide an app altogether, so that lasts while it is away. */

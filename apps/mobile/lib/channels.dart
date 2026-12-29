@@ -428,7 +428,14 @@ class const ChannelDetails(final ChannelRow channel, {super.key}) extends Statel
         children: [
           if (person != null) PersonHead(person) else _ChannelHead(row, archived: archived),
           if (about != null && about.header.isNotEmpty)
-            Padding(padding: const .fromLTRB(16, 12, 16, 0), child: Blocks(about.headerBlocks)),
+            Copied(
+              'Header',
+              about.header,
+              child: Padding(
+                padding: const .fromLTRB(16, 12, 16, 0),
+                child: Blocks(about.headerBlocks),
+              ),
+            ),
           ActionBoxes([
             if (!archived) ...[
               (
@@ -635,9 +642,13 @@ class const _ChannelHead(final ChannelRow row, {required final bool archived})
           Text(channelKind(row, archived: archived), style: quiet),
           if (row.name != row.realName) Text('You call it ${row.name}', style: quiet),
           if (row.purpose.isNotEmpty)
-            Padding(
-              padding: const .only(top: 4),
-              child: Text(row.purpose, style: text.bodyLarge),
+            Copied(
+              'Purpose',
+              row.purpose,
+              child: Padding(
+                padding: const .only(top: 4),
+                child: Text(row.purpose, style: text.bodyLarge),
+              ),
             ),
         ],
       ),

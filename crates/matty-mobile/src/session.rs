@@ -2182,7 +2182,6 @@ impl State {
                     for user in users.iter() {
                         if user.id == self.me.id {
                             self.know_me(user);
-                            about.extend(self.open.keys().cloned());
                         }
                         self.users.insert(user.id.clone(), user.clone());
                         // They may have a new picture.
@@ -2190,6 +2189,8 @@ impl State {
                             self.ask_avatar(&user.id);
                         }
                     }
+                    // Nobody can write to someone who left.
+                    about.extend(self.open.keys().cloned());
                     names = true;
                 }
                 ChangeSet::Groups { groups, mine } => {
@@ -4458,6 +4459,14 @@ impl State {
         !known || (self.roles).allow(&self.roles.names(&channel.team_id, member), permission)
     }
 
+    /// Whether a direct message is with someone whose account is deactivated.
+    fn has_left(&self, channel_id: &str) -> bool {
+        let with = self
+            .channel(channel_id)
+            .and_then(|channel| channel.dm_user.as_ref());
+        with.is_some_and(|user| self.users.get(&user.id).unwrap_or(user).delete_at != 0)
+    }
+
     fn about(&self, channel_id: &str) -> Option<ChannelAbout> {
         let (channel, member) = self.open.get(channel_id)?;
         let shared = matches!(channel.kind.as_str(), "O" | "P");
@@ -4494,6 +4503,7 @@ impl State {
             header_blocks: self.blocks(channel_id, &channel.header),
             pinned: self.pinned.get(channel_id).copied().unwrap_or(0) as i32,
             can_post: !shared || rights.post,
+            deactivated: self.has_left(channel_id),
             can_edit: shared && rights.edit,
             can_add: people,
             // Everyone in the team stays in its first channel, and groups on
