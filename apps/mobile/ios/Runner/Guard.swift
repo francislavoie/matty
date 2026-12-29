@@ -4,7 +4,7 @@ import PDFKit
 import UIKit
 
 /// What lib/guard.dart and lib/pdf.dart ask of the iPhone.
-final class Guard {
+final class Guard: NSObject, UIDocumentInteractionControllerDelegate {
   /// The mark on a plain background, over what the phone would otherwise show
   /// of the app while it is away.
   private var cover: UIView?
@@ -14,6 +14,8 @@ final class Guard {
   private var covers = false
   /// What it holds is left out of screenshots, recordings and shared screens.
   private var secure: UITextField?
+  /// The file on screen in the iPhone's own preview.
+  private var viewing: UIDocumentInteractionController?
   private var watching: [NSObjectProtocol] = []
 
   func connect(_ messenger: FlutterBinaryMessenger) {
@@ -64,6 +66,8 @@ final class Guard {
       answer(Self.biometry)
     case "trusted":
       answer(!Self.isJailbroken)
+    case "view":
+      answer(view(arguments["path"] as? String ?? ""))
     case "pages":
       answer(Self.pages(arguments["path"] as? String ?? ""))
     case "page":
@@ -178,6 +182,24 @@ final class Guard {
   }()
 
   // MARK: Documents
+
+  /// Shows a file in the iPhone's own preview, or offers the apps that open it.
+  /// False when there are none.
+  private func view(_ path: String) -> Bool {
+    guard let screen = window?.rootViewController?.view else { return false }
+    let file = UIDocumentInteractionController(url: URL(fileURLWithPath: path))
+    file.delegate = self
+    viewing = file
+    let middle = CGRect(x: screen.bounds.midX, y: screen.bounds.midY, width: 1, height: 1)
+    return file.presentPreview(animated: true)
+      || file.presentOpenInMenu(from: middle, in: screen, animated: true)
+  }
+
+  func documentInteractionControllerViewControllerForPreview(
+    _ controller: UIDocumentInteractionController
+  ) -> UIViewController {
+    window?.rootViewController ?? UIViewController()
+  }
 
   /// The shape of each page, as its height for a width of 1. Nothing when it
   /// cannot be read, or needs a password.

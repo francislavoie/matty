@@ -15,6 +15,11 @@ Future<List<double>?> pdfPages(String path) async {
   }
 }
 
+/// Opens a file of Matty's in the iPhone's own preview, or on Android in the
+/// app that is for its kind. Whether there is one.
+Future<bool> openElsewhere(String path) async =>
+    await _channel.invokeMethod<bool>('view', {'path': path}) ?? false;
+
 /// A PDF to read without leaving Matty, for servers that keep files inside.
 class const PdfScreen(
   final String path, {

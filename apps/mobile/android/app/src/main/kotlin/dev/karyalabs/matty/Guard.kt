@@ -2,6 +2,8 @@ package dev.karyalabs.matty
 
 import android.app.Activity
 import android.app.KeyguardManager
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
@@ -12,12 +14,18 @@ import android.os.Build
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
+import android.webkit.MimeTypeMap
+import androidx.core.content.FileProvider
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.Executors
+
+/** A provider of its own, so that no plugin's can take its place. */
+class OpenedFiles : FileProvider()
 
 /** What lib/guard.dart and lib/pdf.dart ask of the phone. */
 class Guard(private val activity: Activity, messenger: BinaryMessenger) {
@@ -49,6 +57,7 @@ class Guard(private val activity: Activity, messenger: BinaryMessenger) {
             "uncover", "close" -> answer.success(null)
             "unlock" -> unlock(call.argument<String>("reason").orEmpty(), answer)
             "trusted" -> answer.success(!isRooted())
+            "view" -> answer.success(view(File(path)))
             "pages" -> draw(answer) { shapes(path) }
             "page" -> draw(answer) {
                 page(path, call.argument<Int>("index") ?: 0, call.argument<Double>("width") ?: 0.0)
@@ -111,6 +120,23 @@ class Guard(private val activity: Activity, messenger: BinaryMessenger) {
         )
         return File("/system/app/Superuser.apk").exists() ||
             folders.any { File(it, "su").exists() }
+    }
+
+    /** Opens a file in the app that is for its kind. False when there is none. */
+    private fun view(file: File): Boolean {
+        val kind = MimeTypeMap.getSingleton()
+            .getMimeTypeFromExtension(file.extension.lowercase(Locale.ROOT)) ?: "*/*"
+        val address =
+            FileProvider.getUriForFile(activity, "${activity.packageName}.opened", file)
+        val intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(address, kind)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        return try {
+            activity.startActivity(intent)
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        }
     }
 
     private fun draw(answer: MethodChannel.Result, make: () -> Any?) = drawing.execute {

@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart' hide Card;
-import 'package:open_filex/open_filex.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -270,8 +269,7 @@ Future<void> openFile(BuildContext context, String id, String name) async {
     );
     return;
   }
-  final opened = await OpenFilex.open(path);
-  if (opened.type != .done) core.failures.add('Your phone has no app that opens this file.');
+  if (!await openElsewhere(path)) core.failures.add('Your phone has no app that opens this file.');
 }
 
 /// Brings up the phone's share sheet for a file, which can also save it.
