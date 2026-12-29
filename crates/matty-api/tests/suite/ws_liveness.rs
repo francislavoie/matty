@@ -148,3 +148,31 @@ async fn interval_and_timeout_are_configurable() {
         "{elapsed:?}"
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_check_finds_a_dead_connection_sooner() {
+    let (connection, mut events) = connect(WsConfig::default(), |mut socket| async move {
+        // Answers one check, then nothing.
+        let request = next_json(&mut socket).await.unwrap();
+        assert_eq!(request["action"], "ping");
+        send(
+            &mut socket,
+            json!({"status": "OK", "seq_reply": request["seq"]}),
+        )
+        .await;
+        while next_json(&mut socket).await.is_some() {}
+    })
+    .await;
+    let within = Duration::from_secs(8);
+    connection.check(within);
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    assert!(events.try_recv().is_err(), "an answered check ended it");
+    let start = Instant::now();
+    connection.check(within);
+    assert_eq!(disconnected(&mut events).await, DisconnectReason::Timeout);
+    let elapsed = Instant::now() - start;
+    assert!(
+        elapsed.abs_diff(within) < Duration::from_millis(100),
+        "{elapsed:?}"
+    );
+}

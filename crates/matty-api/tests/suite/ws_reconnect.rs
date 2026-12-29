@@ -528,6 +528,34 @@ async fn a_dial_wanted_during_one_that_fails_follows_it() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_network_that_answers_nothing_is_said_after_five_seconds() {
+    let hangs = || Plan::Hang(Duration::from_secs(15));
+    let dialer = ScriptedDialer::new(vec![
+        accept("a", |_socket| async {}),
+        hangs(),
+        accept("a", |mut socket| async move {
+            while next_json(&mut socket).await.is_some() {}
+        }),
+    ]);
+    let start = Instant::now();
+    let (_client, mut signals) = WsClient::start(dialer, Backoff::default(), Max);
+    let mut said = Vec::new();
+    while said.len() < 6 {
+        if let WsSignal::State(state) = signals.recv().await.unwrap() {
+            said.push((start.elapsed().as_secs(), state));
+        }
+    }
+    let silent = |at| (at, ConnectionState::Silent);
+    assert!(matches!(
+        said[2].1,
+        ConnectionState::Reconnecting { attempt: 1, .. }
+    ));
+    // Dialed again after a second. The hung dial is over 15 seconds later.
+    assert_eq!(said[3..5], [silent(6), silent(16)]);
+    assert!(matches!(said[5].1, ConnectionState::Connected { .. }));
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_refused_token_stops_reconnecting() {
     let dialer = ScriptedDialer::new(vec![Plan::Refuse(ApiError::Server {
         status: 401,

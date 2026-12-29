@@ -5974,6 +5974,7 @@ fn connection_state(state: &matty_api::ws::ConnectionState) -> ConnectionState {
     use matty_api::ws::ConnectionState as Ws;
     match state {
         Ws::Connecting | Ws::Connected { .. } => ConnectionState::Online,
+        Ws::Silent => ConnectionState::Offline,
         Ws::Reconnecting { attempt, .. } if *attempt > OFFLINE_AFTER => ConnectionState::Offline,
         Ws::Reconnecting { attempt, .. } => ConnectionState::Reconnecting { attempt: *attempt },
         Ws::PreauthRequired => ConnectionState::NeedsSecret,

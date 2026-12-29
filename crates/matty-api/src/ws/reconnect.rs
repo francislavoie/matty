@@ -154,6 +154,10 @@ pub enum ConnectionState {
         /// Why the last connection or attempt ended.
         reason: String,
     },
+    /// As `Reconnecting`, on a network that takes everything and answers
+    /// nothing: the attempt under way has had five seconds. Attempts take
+    /// so long there that their number says little.
+    Silent,
     /// As `Reconnecting`, because a proxy in front of the server refused the
     /// authentication secret ([`Client::with_preauth_secret`]) or got none.
     PreauthRequired,
@@ -192,6 +196,9 @@ pub enum WsSignal {
 /// the last dial failed. However busy the user is, a down server gets no
 /// more dials on top of the backoff's than one each time this passes.
 const WANTED_AFTER: Duration = Duration::from_secs(2);
+
+/// How long an attempt to reconnect may take before the server counts as silent.
+const SILENT_AFTER: Duration = Duration::from_secs(5);
 
 enum Control {
     ReconnectNow,
@@ -366,12 +373,20 @@ impl Supervisor {
         self.emit(WsSignal::State(ConnectionState::Connecting));
         loop {
             let mut wanted = false;
+            let mut silent = false;
             let dialed = {
                 let dial = self.dialer.dial(resume.clone());
-                tokio::pin!(dial);
+                let long = crate::rt::sleep(SILENT_AFTER);
+                tokio::pin!(dial, long);
                 loop {
                     tokio::select! {
                         dialed = &mut dial => break Some(dialed),
+                        // The first one also signs in, on a phone or computer
+                        // that may have just woken up.
+                        () = &mut long, if !silent && (attempt > 0 || resume.is_some()) => {
+                            silent = true;
+                            self.emit(WsSignal::State(ConnectionState::Silent));
+                        }
                         control = self.control.recv() => match control {
                             // Already dialing: a burst of requests, as from a
                             // flapping network, adds nothing (#165).
@@ -421,6 +436,8 @@ impl Supervisor {
             });
             self.emit(WsSignal::State(if refused {
                 ConnectionState::PreauthRequired
+            } else if silent {
+                ConnectionState::Silent
             } else {
                 ConnectionState::Reconnecting { attempt, reason }
             }));

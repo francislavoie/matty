@@ -50,6 +50,10 @@ const BATCH: usize = 512;
 
 /// How long nothing must happen before SQLite's memory is given back.
 const QUIET: Duration = Duration::from_secs(5);
+/// How long a send may take before Matty checks that the server answers at all,
+/// and how long that answer may take. Slow networks take seconds.
+const SLOW_SEND: Duration = Duration::from_secs(4);
+const ANSWERS_WITHIN: Duration = Duration::from_secs(6);
 /// How long commands wait when the database could not take them.
 const STORE_AGAIN: Duration = Duration::from_secs(1);
 /// How long after lost events caused a full sync more of them cause another.
@@ -963,6 +967,9 @@ pub(crate) struct Engine {
     /// Per channel, the queued send on its way. A channel sends one at a
     /// time so its posts reach the server in order (#194).
     sending: HashMap<String, String>,
+    /// The request of each, by channel, and when it started, unless it uploads
+    /// files first.
+    send_tasks: HashMap<String, (Instant, JoinHandle<()>)>,
     /// How many times in a row the connected server answered a queued send
     /// with a fault of its own, by pending id, and when it first did.
     server_faults: HashMap<String, (u32, Instant)>,
@@ -1046,6 +1053,7 @@ impl Engine {
             giphy_api: giphy_api(),
             history: HashMap::new(),
             sending: HashMap::new(),
+            send_tasks: HashMap::new(),
             server_faults: HashMap::new(),
             floors: HashMap::new(),
             thread_pages: HashMap::new(),
@@ -2579,15 +2587,28 @@ impl Engine {
             None
         };
         queue::attempt(conn, &outgoing.pending_post_id)?;
+        // A network that takes everything and answers nothing would only
+        // show at the socket's next ping, up to a minute later.
+        let pending_post_id = outgoing.pending_post_id.clone();
+        send_after(
+            &self.loaded,
+            SLOW_SEND,
+            Loaded::SendIsSlow { pending_post_id },
+        );
         dirty.outbox.insert(outgoing.channel_id.clone());
         self.sending
             .insert(channel_id.to_owned(), outgoing.pending_post_id.clone());
-        matty_api::rt::spawn(outbox::send(
+        let uploads = !outgoing.local_files.is_empty();
+        let task = matty_api::rt::spawn(outbox::send(
             session.client.clone(),
             outgoing,
             earlier,
             self.loaded.clone(),
         ));
+        if !uploads {
+            let started = (Instant::now(), task);
+            self.send_tasks.insert(channel_id.to_owned(), started);
+        }
         Ok(())
     }
 
@@ -2638,6 +2659,7 @@ impl Engine {
             .find(|(_, id)| id.as_str() == pending_post_id)
             .map(|(channel_id, _)| channel_id.clone())?;
         self.sending.remove(&channel_id);
+        self.send_tasks.remove(&channel_id);
         Some(channel_id)
     }
 
@@ -4507,6 +4529,17 @@ impl Engine {
                         session.load_again(&self.loaded);
                         self.refresh_statuses();
                         self.poll_statuses();
+                        // A request that waits since before the connection
+                        // was lost may be on a network the phone or laptop
+                        // left, and would wait out its whole timeout.
+                        self.send_tasks.retain(|channel_id, (started, task)| {
+                            let stuck = started.elapsed() > SLOW_SEND && !task.is_finished();
+                            if stuck {
+                                task.abort();
+                                self.sending.remove(channel_id);
+                            }
+                            !stuck
+                        });
                         // What was written while offline, or before a
                         // restart, goes now, channel by channel.
                         for channel_id in queue::channels(self.store.conn())? {
@@ -4759,6 +4792,14 @@ impl Engine {
                 }
             }
             Loaded::Drain { channel_id } => self.drain(&channel_id, dirty)?,
+            Loaded::SendIsSlow { pending_post_id } => {
+                if in_flight(&self.sending, &pending_post_id)
+                    && let Some(session) = &self.session
+                    && let Some(socket) = session.socket.connection()
+                {
+                    socket.check(ANSWERS_WITHIN);
+                }
+            }
             Loaded::ResyncDue => {
                 self.resync_waits = false;
                 self.events_lost_at = Some(Instant::now());
@@ -7730,6 +7771,36 @@ mod tests {
             fail_send(&mut engine, true);
         }
         assert_eq!(last_error(&engine, "me:1"), None);
+    }
+
+    #[tokio::test]
+    async fn a_send_stuck_on_a_lost_network_goes_again_on_the_next_one() {
+        let mut engine = sending();
+        let tries = |engine: &Engine| {
+            let send = queue::get(engine.store.conn(), "me:1").unwrap();
+            send.unwrap().attempts
+        };
+        let hang = |engine: &mut Engine, since: Duration| {
+            let hangs = tokio::spawn(std::future::pending());
+            let started = Instant::now().checked_sub(since).unwrap();
+            engine.send_tasks.insert("town".into(), (started, hangs));
+        };
+        let back = |engine: &mut Engine| {
+            let lost = ConnectionState::Reconnecting {
+                attempt: 1,
+                reason: "moved".into(),
+            };
+            write(engine, socket(lost));
+            write(engine, connected("session"));
+        };
+        // One that only just started may well get there.
+        hang(&mut engine, Duration::ZERO);
+        back(&mut engine);
+        assert_eq!(tries(&engine), 1);
+        hang(&mut engine, SLOW_SEND * 2);
+        back(&mut engine);
+        assert_eq!(tries(&engine), 2);
+        assert_eq!(engine.sending["town"], "me:1");
     }
 
     #[tokio::test]

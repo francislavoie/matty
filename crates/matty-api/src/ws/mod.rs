@@ -191,6 +191,9 @@ enum Command {
         data: Value,
         reply: oneshot::Sender<Result<WsReply, ApiError>>,
     },
+    Check {
+        within: Duration,
+    },
     Close,
 }
 
@@ -368,6 +371,13 @@ impl WsConnection {
             .map_err(|_| closed())?
     }
 
+    /// Pings now rather than at the next [`WsConfig::ping_interval`], and
+    /// gives up on the connection when nothing at all arrives `within` this
+    /// time. For when something else makes it look dead.
+    pub fn check(&self, within: Duration) {
+        let _ = self.commands.send(Command::Check { within });
+    }
+
     /// Tells the channel's members the user is typing; `parent_id` is the
     /// thread root when typing a reply.
     pub async fn user_typing(
@@ -537,6 +547,15 @@ async fn run(
                             let _ = reply.send(Err(from_tungstenite(error)));
                         }
                     }
+                }
+                Some(Command::Check { within }) => {
+                    let request = json!({ "seq": next_seq, "action": "ping" });
+                    next_seq += 1;
+                    if let Err(error) = socket.send(Message::text(request.to_string())).await {
+                        break DisconnectReason::Lost(error.to_string());
+                    }
+                    let soon = Instant::now() + within;
+                    deadline = Some(deadline.map_or(soon, |before| before.min(soon)));
                 }
                 Some(Command::Close) | None => {
                     // Sends a close frame and waits for the socket to shut.
