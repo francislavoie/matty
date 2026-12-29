@@ -404,7 +404,11 @@ class _ConversationState extends State<Conversation> with ForAccount {
     final id = _isThread ? widget.rootId : widget.channel.id;
     final covered = (_core.screens[id] ?? _level) > _level;
     _covered = covered || _covered && _core.away.contains(id);
-    if (!_covered) _posts = _isThread ? _core.threads[id] : _core.channels[id];
+    // Once another workspace opens there are none, and what is here stays until
+    // this closes.
+    if (!_covered && _isOpen) {
+      _posts = (_isThread ? _core.threads[id] : _core.channels[id]) ?? _posts;
+    }
   }
 
   @override
@@ -942,8 +946,14 @@ class _ConversationState extends State<Conversation> with ForAccount {
     final typing = core.typingIn(channel.id, widget.rootId);
     final posts = _posts ?? const <PostRow>[];
     final deleted = _isThread && _shown && posts.isEmpty;
+    // Something of the server's stands in for its first message.
+    final gone = _isThread && (posts.firstOrNull?.system ?? false);
     final writes =
-        !archived && !(about?.deactivated ?? false) && (about?.canPost ?? true) && !deleted;
+        !archived &&
+        !(about?.deactivated ?? false) &&
+        (about?.canPost ?? true) &&
+        !deleted &&
+        !gone;
     final center = _center == null ? -1 : posts.indexWhere((post) => post.id == _center);
     return Screen(
       appBar: AppBar(
@@ -1132,6 +1142,10 @@ class _ConversationState extends State<Conversation> with ForAccount {
             const DeactivatedNote()
           else if (!(about?.canPost ?? true))
             const ReadOnlyNote()
+          else if (gone)
+            const _NoWriting([
+              EmptyNote('You can no longer reply to this thread.', padding: .all(16)),
+            ])
           else if (writes)
             if (_editing case final editing?)
               Composer(

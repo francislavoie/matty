@@ -342,9 +342,20 @@ class const _Replies(final PostRow post, {required final VoidCallback onTap})
     final last = lastReplyAt > 0 ? Moment(lastReplyAt).short(context) : '';
     final more = post.replied - repliers.length;
     const shape = RoundedSuperellipseBorder(borderRadius: .all(.circular(10)));
+    final large = MediaQuery.textScalerOf(context).scale(16) >= 24;
+    final counts = [
+      Text(
+        count,
+        style: text.labelLarge!.copyWith(color: colors.primary, fontWeight: .w600),
+      ),
+      if (post.replyMentions > 0) MentionBadge(post.replyMentions),
+      if (newReplies > 0)
+        Text('$newReplies new', style: text.labelLarge!.copyWith(fontWeight: .w600)),
+    ];
     return Semantics(
       container: true,
       button: true,
+      onTap: onTap,
       label: [
         count,
         if (newReplies > 0) '$newReplies new',
@@ -368,15 +379,14 @@ class const _Replies(final PostRow post, {required final VoidCallback onTap})
               spacing: 8,
               children: [
                 if (repliers.isNotEmpty) _Faces(repliers, more: more),
-                Text(
-                  count,
-                  style: text.labelLarge!.copyWith(color: colors.primary, fontWeight: .w600),
-                ),
-                if (post.replyMentions > 0) MentionBadge(post.replyMentions),
-                if (newReplies > 0)
-                  Text('$newReplies new', style: text.labelLarge!.copyWith(fontWeight: .w600)),
+                if (large)
+                  Flexible(
+                    child: Wrap(spacing: 8, crossAxisAlignment: .center, children: counts),
+                  )
+                else
+                  ...counts,
                 // Large text leaves no room for it.
-                if (last.isNotEmpty && MediaQuery.textScalerOf(context).scale(16) < 24)
+                if (last.isNotEmpty && !large)
                   Flexible(
                     child: Text(
                       newReplies > 0 ? last : 'Last reply $last',
@@ -622,21 +632,25 @@ class const Blocks(final List<RichBlock> blocks, {super.key}) extends StatelessW
       RichBlock_Code(:final code, :final language) => Copied(
         'Code',
         code,
-        child: GestureDetector(
-          onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute<void>(builder: (_) => WholeCode(code, language: language)),
-          ),
-          child: Container(
-            width: .infinity,
-            decoration: ShapeDecoration(
-              color: colors.surfaceContainer,
-              shape: const RoundedSuperellipseBorder(borderRadius: .all(.circular(10))),
+        child: Semantics(
+          button: true,
+          label: 'Show all of the code',
+          child: GestureDetector(
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(builder: (_) => WholeCode(code, language: language)),
             ),
-            child: SingleChildScrollView(
-              scrollDirection: .horizontal,
-              padding: const .all(12),
-              child: CodeText(code, language: language),
+            child: Container(
+              width: .infinity,
+              decoration: ShapeDecoration(
+                color: colors.surfaceContainer,
+                shape: const RoundedSuperellipseBorder(borderRadius: .all(.circular(10))),
+              ),
+              child: SingleChildScrollView(
+                scrollDirection: .horizontal,
+                padding: const .all(12),
+                child: CodeText(code, language: language),
+              ),
             ),
           ),
         ),

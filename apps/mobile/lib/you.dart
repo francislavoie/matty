@@ -37,11 +37,11 @@ class const YouTab({super.key}) extends StatelessWidget {
         final me => ListView(
           padding: rowsPadding(context),
           children: [
-            InkWell(
-              onTap: () => open(ProfileScreen(me)),
-              child: Padding(
-                padding: const .fromLTRB(16, 8, 16, 16),
-                child: MergeSemantics(
+            MergeSemantics(
+              child: InkWell(
+                onTap: () => open(ProfileScreen(me)),
+                child: Padding(
+                  padding: const .fromLTRB(16, 8, 16, 16),
                   child: Row(
                     spacing: 16,
                     children: [

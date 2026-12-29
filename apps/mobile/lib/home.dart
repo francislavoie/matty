@@ -273,7 +273,7 @@ class _ChannelsTabState extends State<ChannelsTab> {
                           ),
                         if (core.teams.isEmpty && !core.needsMfa)
                           const SliverFillRemaining(hasScrollBody: false, child: NoTeams())
-                        else if (core.sections.isEmpty)
+                        else if (core.sections.isEmpty && !core.needsMfa)
                           const SliverFillRemaining(
                             hasScrollBody: false,
                             child: Center(child: CircularProgressIndicator.adaptive()),
