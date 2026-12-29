@@ -108,12 +108,20 @@ they come back the other way.
 
 **Rust tells Dart what changed** through one stream, which `open_account` and
 `open_demo` return.
-Each event is a whole list of rows, ready to draw, that replaces the last one:
+Most events are a whole list of rows, ready to draw, that replaces the last one:
 
 1. The sync engine reports a change.
 2. `session.rs` turns it into a `CoreEvent`, such as `Channel { id, posts }`.
 3. `lib/core.dart` stores it and tells its listeners.
 4. Every widget that called `Core.of(context)` is built again.
+
+The messages of a channel or a thread come as `PostChanges` instead: those that
+are new or different, and where each of the others was in the last list. One that
+did not change stays the same object in Dart, and `Conversation` hands the list
+the same row for it, so a new message or reaction draws one row and not all of
+them. What such a row reads from `Core` it must read with `Core.watch`, which
+draws a widget again only when what it watches is another. `Core.of` in a row
+draws every one of them after every event.
 
 So a screen asks for what it needs when it opens, reads the rows from `Core`,
 and asks Rust to stop when it closes. `Conversation` in

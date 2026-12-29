@@ -971,7 +971,7 @@ class MattyCore extends ChangeNotifier {
         messages = event.messages;
         rights = event.rights;
       case CoreEvent_Channel():
-        channels[event.id] = event.posts;
+        if (!_change(channels, event.id, event.posts)) return;
         event.atEnd ? away.remove(event.id) : away.add(event.id);
         event.atStart ? begun.add(event.id) : begun.remove(event.id);
         notLoaded.remove(event.id);
@@ -1032,7 +1032,7 @@ class MattyCore extends ChangeNotifier {
       case CoreEvent_Files():
         files[event.channelId] = event.rows;
       case CoreEvent_Thread():
-        threads[event.rootId] = event.posts;
+        if (!_change(threads, event.rootId, event.posts)) return;
         if (event.older) {
           olderReplies[event.rootId] = event.olderFailed;
         } else {
@@ -1134,6 +1134,23 @@ class MattyCore extends ChangeNotifier {
     }
   }
 
+  /// The number of the last list that came of each channel's and each thread's
+  /// messages.
+  final _lists = <String, int>{};
+
+  /// Brings the messages of a channel or a thread up to date. A message that did
+  /// not change stays the same object, so its row need not be drawn again.
+  /// False when it is about a list that is not here: the conversation was closed
+  /// meanwhile, and Rust sends all of them when it opens again.
+  bool _change(Map<String, List<PostRow>> lists, String id, PostChanges changes) {
+    final before = lists[id] ?? const [];
+    if (changes.base != 0 && (!lists.containsKey(id) || _lists[id] != changes.base)) return false;
+    var next = 0;
+    lists[id] = [for (final at in changes.from) at < 0 ? changes.rows[next++] : before[at]];
+    _lists[id] = changes.number;
+    return true;
+  }
+
   /// Those that go to make room are loaded again when they are looked at.
   void _keepImage(String id, Uint8List bytes) => _imagesAsked.removeAll(_images.add(id, bytes));
 
@@ -1169,17 +1186,6 @@ class MattyCore extends ChangeNotifier {
     acting.add((postId, actionId));
     notifyListeners();
     rust.runAction(postId: postId, actionId: actionId, value: value);
-  }
-
-  /// Forgets a message only the user can see.
-  void dismiss(String postId) {
-    for (final MapEntry(:key, :value) in [...channels.entries, ...threads.entries]) {
-      if (!value.any((post) => post.id == postId)) continue;
-      final rest = value.where((post) => post.id != postId).toList();
-      (channels.containsKey(key) ? channels : threads)[key] = rest;
-    }
-    notifyListeners();
-    rust.dismiss(postId: postId);
   }
 
   final _choices = StreamController<CoreEvent_FormChoices>.broadcast();
@@ -1675,22 +1681,111 @@ class Attachment({
   };
 }
 
-/// Hands [MattyCore] to every screen below it: `Core.of(context)`. Those that
-/// are not [shown] are drawn again once they are.
+/// Hands [MattyCore] to every screen below it. `Core.of(context)` draws a widget
+/// again after every change, and `Core.watch` only when what it reads there is
+/// another: a message or a picture, of which there are many on a screen, should
+/// use that. Those that are not [shown] are drawn again once they are.
 class const Core({
   super.key,
   required final MattyCore core,
   final bool shown = true,
   required super.child,
-}) extends InheritedNotifier<MattyCore> {
-  this : super(notifier: shown ? core : null);
-
+}) extends InheritedWidget {
   static MattyCore of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<Core>()!.core;
+
+  /// What [read] finds in the core now, and draws again when it finds something
+  /// else. [key] tells it from what else the widget watches.
+  static T watch<T>(BuildContext context, Object key, T Function(MattyCore core) read) {
+    final watched = _Watched(key, read);
+    final core = context.dependOnInheritedWidgetOfExactType<Core>(aspect: watched)!.core;
+    return watched.value = read(core);
+  }
 
   /// The same, for code that runs once and need not hear of changes.
   static MattyCore read(BuildContext context) =>
       context.getInheritedWidgetOfExactType<Core>()!.core;
+
+  @override
+  bool updateShouldNotify(Core oldWidget) => core != oldWidget.core || shown && !oldWidget.shown;
+
+  @override
+  InheritedElement createElement() => _CoreElement(this);
+}
+
+/// One thing a widget watches, and what it was when it was drawn.
+class _Watched<T>(final Object key, final T Function(MattyCore core) _read) {
+  late T value;
+
+  bool isOther(MattyCore core) => _read(core) != value;
+}
+
+class _CoreElement extends InheritedElement {
+  _CoreElement(Core super.widget) {
+    if (_core.shown) _core.core.addListener(_changed);
+  }
+
+  Core get _core => widget as Core;
+
+  /// Something changed since the last frame.
+  bool _isNew = false;
+
+  void _changed() {
+    _isNew = true;
+    markNeedsBuild();
+  }
+
+  @override
+  void update(Core newWidget) {
+    final old = _core;
+    if (old.core != newWidget.core || old.shown != newWidget.shown) {
+      if (old.shown) old.core.removeListener(_changed);
+      if (newWidget.shown) newWidget.core.addListener(_changed);
+    }
+    super.update(newWidget);
+  }
+
+  @override
+  Widget build() {
+    if (_isNew) notifyClients(_core);
+    return super.build();
+  }
+
+  @override
+  void notifyClients(Core oldWidget) {
+    super.notifyClients(oldWidget);
+    _isNew = false;
+  }
+
+  static const _everything = Object();
+
+  @override
+  void updateDependencies(Element dependent, Object? aspect) {
+    final before = getDependencies(dependent);
+    if (aspect is! _Watched) {
+      setDependencies(dependent, _everything);
+    } else if (before is Map<Object, _Watched<Object?>>) {
+      before[aspect.key] = aspect;
+    } else if (before == null) {
+      setDependencies(dependent, <Object, _Watched<Object?>>{aspect.key: aspect});
+    }
+  }
+
+  @override
+  void notifyDependent(Core oldWidget, Element dependent) {
+    final watched = getDependencies(dependent);
+    if (watched is Map<Object, _Watched<Object?>> &&
+        !watched.values.any((one) => one.isOther(_core.core))) {
+      return;
+    }
+    dependent.didChangeDependencies();
+  }
+
+  @override
+  void unmount() {
+    if (_core.shown) _core.core.removeListener(_changed);
+    super.unmount();
+  }
 }
 
 /// For a screen whose text is meant for the account that is open when it opens.

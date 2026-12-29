@@ -535,7 +535,7 @@ class const SectionHeader(
 class const ChannelTile(final ChannelRow row, {super.key}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    final drafted = Core.of(context).draft(row.id, '') != null;
+    final drafted = Core.watch(context, #draft, (core) => core.draft(row.id, '') != null);
     return Opacity(
       opacity: row.muted ? .6 : 1,
       child: OpenBeside(

@@ -25,11 +25,14 @@ class const Avatar({
   @override
   Widget build(BuildContext context) {
     final colors = ColorScheme.of(context);
-    final core = Core.of(context);
-    final picture = switch (webhook) {
-      null => core.avatars[userId],
-      final webhook => core.icon(webhook),
-    };
+    final picture = Core.watch(
+      context,
+      #picture,
+      (core) => switch (webhook) {
+        null => core.avatars[userId],
+        final webhook => core.icon(webhook),
+      },
+    );
     final without = ColoredBox(
       color: colors.surfaceContainer,
       child: Center(
@@ -76,7 +79,7 @@ class const TeamTile(
   @override
   Widget build(BuildContext context) {
     final colors = ColorScheme.of(context);
-    final icon = Core.of(context).teamIcons[teamId];
+    final icon = Core.watch(context, #icon, (core) => core.teamIcons[teamId]);
     final without = ColoredBox(
       color: colors.primary,
       child: Center(

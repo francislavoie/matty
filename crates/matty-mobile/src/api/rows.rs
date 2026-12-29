@@ -138,7 +138,7 @@ pub enum CoreEvent {
         /// Channel id.
         id: String,
         /// Its messages.
-        posts: Vec<PostRow>,
+        posts: PostChanges,
         /// They run to the newest one. After `show_message` they can stop
         /// short of it, and `load_newer` brings the next.
         at_end: bool,
@@ -281,7 +281,7 @@ pub enum CoreEvent {
         /// The first message's id.
         root_id: String,
         /// The messages.
-        posts: Vec<PostRow>,
+        posts: PostChanges,
         /// There are older replies, which `load_older_replies` brings.
         older: bool,
         /// They could not be loaded.
@@ -1536,6 +1536,23 @@ pub enum Moves {
     Thread,
     /// The message alone: it is sent there and then deleted here.
     Message,
+}
+
+/// The messages of a channel or a thread, as what is new since the app last got
+/// them. Most of the time that is one message, and reading and drawing all of
+/// them again takes a phone longer than a frame.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PostChanges {
+    /// Counts the lists sent. This one is `number`, and says what became of the
+    /// one called `base`, or 0 when it has all of its messages itself.
+    pub number: u32,
+    /// The list this one changes.
+    pub base: u32,
+    /// For each message, where it was in that list, or -1 for the next of
+    /// `rows`.
+    pub from: Vec<i32>,
+    /// The messages that are new or not as they were.
+    pub rows: Vec<PostRow>,
 }
 
 /// One message.

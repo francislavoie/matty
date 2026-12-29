@@ -26,6 +26,7 @@ import 'priority.dart';
 import 'reactions.dart';
 import 'src/rust/api/actions.dart' as rust;
 import 'src/rust/api/choices.dart' show OwnLink, newLinksIn;
+import 'src/rust/api/integrations.dart' as rust show dismiss;
 import 'src/rust/api/rows.dart';
 import 'versions.dart';
 
@@ -48,7 +49,11 @@ class const Message(
     final colors = ColorScheme.of(context);
     final text = TextTheme.of(context);
     final quiet = text.bodySmall!.copyWith(color: colors.onSurfaceVariant);
-    final display = Core.of(context).me?.display;
+    final closesPreviews = Core.watch(
+      context,
+      #previews,
+      (core) => core.me?.display.collapsePreviews ?? false,
+    );
     // Large text leaves no room for more than the name.
     final roomy = MediaQuery.textScalerOf(context).scale(16) < 24;
     final time = Moment(post.createdAt).time(context);
@@ -228,7 +233,7 @@ class const Message(
                         ),
                       if (post.preview case final preview?)
                         // A quoted message is no link to another page.
-                        if (preview is! Preview_Quote && (display?.collapsePreviews ?? false))
+                        if (preview is! Preview_Quote && closesPreviews)
                           ClosedPreview(preview)
                         else
                           LinkPreview(preview),
@@ -262,7 +267,7 @@ class const Message(
                             TextButton(
                               onPressed: () {
                                 rust.addMentioned(postId: post.id);
-                                Core.read(context).dismiss(post.id);
+                                rust.dismiss(postId: post.id);
                               },
                               child: const Text('Add'),
                             ),
@@ -274,7 +279,7 @@ class const Message(
                           children: [
                             Expanded(child: Text('Only visible to you', style: quiet)),
                             TextButton(
-                              onPressed: () => Core.read(context).dismiss(post.id),
+                              onPressed: () => rust.dismiss(postId: post.id),
                               child: const Text('Dismiss'),
                             ),
                           ],
@@ -730,10 +735,9 @@ class const Folded(final PostRow post, {super.key}) extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final core = Core.of(context);
     final whole = Blocks(post.blocks);
     if (post.source.length < 400 && !post.source.contains('\n')) return whole;
-    if (core.unfolded.contains(post.id)) return whole;
+    if (Core.watch(context, #unfolded, (core) => core.unfolded.contains(post.id))) return whole;
     final size = MediaQuery.textScalerOf(context).scale(16);
     final width = MediaQuery.sizeOf(context).width - 80;
     if (_lines(post.source, width / (size * .5)) * size * 1.3 < _height * 1.5) return whole;
@@ -759,7 +763,7 @@ class const Folded(final PostRow post, {super.key}) extends StatelessWidget {
         TextButton(
           onPressed: () {
             Unfolding(post.id).dispatch(context);
-            core.unfold(post.id);
+            Core.read(context).unfold(post.id);
           },
           style: TextButton.styleFrom(padding: .zero),
           child: const Text('Show more'),
@@ -895,10 +899,13 @@ class _SpanTextState extends State<SpanText> {
     )..onTap = () => followLink(context, url, disguise: disguise),
   );
 
+  Uint8List? _picture(String? emoji) => emoji == null
+      ? null
+      : Core.watch(context, (#emoji, emoji), (core) => core.customEmoji[emoji]);
+
   @override
   Widget build(BuildContext context) {
     final colors = ColorScheme.of(context);
-    final emoji = Core.of(context).customEmoji;
     final base = DefaultTextStyle.of(context).style;
     return Text.rich(
       // Every line the same height, with emoji or without.
@@ -908,7 +915,7 @@ class _SpanTextState extends State<SpanText> {
       TextSpan(
         children: [
           for (final span in widget.spans)
-            if (emoji[span.customEmoji] case final picture?)
+            if (_picture(span.customEmoji) case final picture?)
               WidgetSpan(
                 alignment: .middle,
                 child: Image.memory(
@@ -1098,7 +1105,7 @@ Future<void> showMessageMenu(
           (LucideIcons.user, 'View profile', () => showAuthor(screen, post)),
         if (post.webhook != null)
           (LucideIcons.webhook, 'About this integration', () => showWebhook(screen, post)),
-        if (post.private) (LucideIcons.x, 'Dismiss', () => Core.read(screen).dismiss(post.id)),
+        if (post.private) (LucideIcons.x, 'Dismiss', () => rust.dismiss(postId: post.id)),
         if (post.burn is Burn_Revealed)
           (LucideIcons.flame, 'Delete for me now', () => burnNow(screen, post)),
         if (post.canDelete) (LucideIcons.trash2, 'Delete message', onDelete),

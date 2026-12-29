@@ -72,9 +72,9 @@ use crate::api::rows::{
     DraftRow, EmojiChoice, FileKind, FileRow, FlagForm, ForwardHome, ForwardPlace, FoundFile,
     GifChoice, ImageTile, LinkPlace, LinkStep, Me, Meeting, Mfa, Moves, MyNotify, MyNotifyChange,
     NotifyChange, NotifyLevel, NotifyWhen, OpenChannel, OwnEmoji, PasswordProblem, PasswordRules,
-    PersonRow, PostRow, Presence, Preview, Priority, Profile, ProfileLocks, ProfileProblems,
-    ReactionChip, Replier, ReplyTo, RichBlock, ScheduledRow, SendPriority, StatusLine, StatusOffer,
-    TeamTab, Transfer, Version, Webhook, ZoneChoice,
+    PersonRow, PostChanges, PostRow, Presence, Preview, Priority, Profile, ProfileLocks,
+    ProfileProblems, ReactionChip, Replier, ReplyTo, RichBlock, ScheduledRow, SendPriority,
+    StatusLine, StatusOffer, TeamTab, Transfer, Version, Webhook, ZoneChoice,
 };
 use crate::display::{self, Settings};
 use crate::interactive::{self, Answer, Interactive};
@@ -450,6 +450,8 @@ fn open(
             avatars_asked: HashMap::new(),
             team_icons: HashMap::new(),
             sent: HashMap::new(),
+            sent_posts: HashMap::new(),
+            lists_sent: 0,
             emoji_asked: HashMap::new(),
             lost_pictures: HashMap::new(),
             synced_profile: SyncedProfile::default(),
@@ -1471,7 +1473,14 @@ impl Session {
 
     pub fn dismiss(&self, post_id: &str) {
         let mut state = lock(&self.state);
-        state.interactive.private.retain(|post| post.id != post_id);
+        let private = &mut state.interactive.private;
+        let Some(at) = private.iter().position(|post| post.id == post_id) else {
+            return;
+        };
+        let post = private.remove(at);
+        state.redraw.extend([post.channel_id, post.root_id]);
+        drop(state);
+        self.send(Command::ShowCache);
     }
 
     pub fn send_form(&self, number: u32, filled: &[Filled]) -> Vec<FormProblem> {
@@ -1674,6 +1683,14 @@ struct Drawn {
 /// More texts than this under one id are from edits.
 const MOST_TEXTS: usize = 100;
 
+/// A list of messages as the app has it.
+struct SentPosts {
+    number: u32,
+    rows: Vec<PostRow>,
+    /// What else was said with it.
+    about: (bool, bool),
+}
+
 struct State {
     /// Texts by the message they are in, or the channel. Emptied when what
     /// their words mean changes; see [`text::Known`].
@@ -1828,6 +1845,10 @@ struct State {
     /// The last of each list the app was sent, by its kind and what it is of.
     /// Those of channels and threads leave when they close.
     sent: HashMap<(Discriminant<CoreEvent>, String), CoreEvent>,
+    /// The messages the app has of each open channel and thread, and how many
+    /// lists of them it got.
+    sent_posts: HashMap<String, SentPosts>,
+    lists_sent: u32,
     emoji_asked: HashMap<String, i64>,
     /// The version of each picture that did not come, to ask again.
     lost_pictures: HashMap<(Picture, String), i64>,
@@ -1875,7 +1896,8 @@ struct State {
     channel_words: HashMap<String, Vec<String>>,
     new_words: bool,
     choices: choices::Choices,
-    /// Open channels to draw again though their messages did not change.
+    /// Open channels and threads to draw again though their messages did not
+    /// change.
     redraw: HashSet<String>,
 }
 
@@ -2116,7 +2138,7 @@ impl State {
         let mut files_list = false;
         let mut about = HashSet::new();
         let mut channels = std::mem::take(&mut self.redraw);
-        let mut threads = HashSet::new();
+        let mut threads = channels.clone();
         if std::mem::take(&mut self.new_words) {
             rows = true;
             about.extend(self.open.keys().cloned());
@@ -2262,6 +2284,7 @@ impl State {
                         }
                         Connection::ChannelFailed { channel_id, .. } => {
                             if self.posts.get(&channel_id).is_none_or(|p| p.is_empty()) {
+                                self.forget_sent(&channel_id);
                                 events.push(CoreEvent::NotLoaded { channel_id });
                             }
                             continue;
@@ -2653,7 +2676,7 @@ impl State {
                 } => {
                     // The app shows a move at once. One that the server refused is
                     // undone by the same list again.
-                    self.forget_sent(&channel_id);
+                    self.sent.retain(|(_, of), _| *of != channel_id);
                     self.bookmarks.insert(channel_id.clone(), bookmarks);
                     about.insert(channel_id);
                 }
@@ -3108,6 +3131,7 @@ impl State {
                     failed,
                 } => {
                     if failed && posts.is_empty() && !self.shown_threads.contains(&root_id) {
+                        self.forget_sent(&root_id);
                         // A thread goes by its first message's id here.
                         events.push(CoreEvent::NotLoaded {
                             channel_id: root_id.clone(),
@@ -3374,14 +3398,14 @@ impl State {
                 if !threads {
                     self.name_threads(&id, &shown, &mut rows);
                 }
-                let posts = rows;
                 let at_start = self.begun.contains(&id);
-                events.push(CoreEvent::Channel {
+                let changes = self.changes(&id, rows, (at_end, at_start));
+                events.extend(changes.map(|posts| CoreEvent::Channel {
                     id,
                     posts,
                     at_end,
                     at_start,
-                });
+                }));
             }
         }
         for root_id in threads {
@@ -3393,13 +3417,16 @@ impl State {
                     continue;
                 }
                 let posts = with_thread_ephemeral(&posts, &self.interactive.private);
-                let posts = self.rows(posts.iter(), ALL_READ);
-                events.push(CoreEvent::Thread {
-                    older: self.older_replies.contains_key(&root_id),
-                    older_failed: self.older_replies.get(&root_id) == Some(&true),
+                let rows = self.rows(posts.iter(), ALL_READ);
+                let older = self.older_replies.contains_key(&root_id);
+                let older_failed = self.older_replies.get(&root_id) == Some(&true);
+                let changes = self.changes(&root_id, rows, (older, older_failed));
+                events.extend(changes.map(|posts| CoreEvent::Thread {
                     root_id,
                     posts,
-                });
+                    older,
+                    older_failed,
+                }));
             }
         }
         self.forget_drawn();
@@ -3415,14 +3442,7 @@ impl State {
             | CoreEvent::Connection { .. }
             | CoreEvent::Drafts { .. }
             | CoreEvent::Activity { .. } => "",
-            CoreEvent::Channel { id, .. } => id,
-            CoreEvent::Thread { root_id, .. } => root_id,
             CoreEvent::About { channel_id, .. } => channel_id,
-            // What comes next takes that back, also when it is as before.
-            CoreEvent::NotLoaded { channel_id } => {
-                self.forget_sent(channel_id);
-                return true;
-            }
             _ => return true,
         };
         let key = (discriminant(event), of.to_owned());
@@ -3433,9 +3453,57 @@ impl State {
         true
     }
 
-    /// The app dropped the list it had of this channel or thread.
+    /// The app dropped the list it had of this channel or thread, or is told that
+    /// it did not load, which the next list takes back also when it is as before.
     fn forget_sent(&mut self, id: &str) {
         self.sent.retain(|(_, of), _| of != id);
+        self.sent_posts.remove(id);
+    }
+
+    /// What is new in the messages of the channel or thread `id`, now that they
+    /// are `rows`, or `None` when the app has exactly these. `about` is what
+    /// else is said with them.
+    fn changes(
+        &mut self,
+        id: &str,
+        rows: Vec<PostRow>,
+        about: (bool, bool),
+    ) -> Option<PostChanges> {
+        let (base, before) = match self.sent_posts.get(id) {
+            Some(sent) if sent.rows == rows && sent.about == about => return None,
+            Some(sent) => (sent.number, &sent.rows[..]),
+            None => (0, &[][..]),
+        };
+        let places: HashMap<&str, usize> = before
+            .iter()
+            .enumerate()
+            .map(|(at, row)| (row.id.as_str(), at))
+            .collect();
+        let mut fresh = Vec::new();
+        let from = rows
+            .iter()
+            .map(|row| match places.get(row.id.as_str()) {
+                Some(&at) if before[at] == *row => at as i32,
+                _ => {
+                    fresh.push(row.clone());
+                    -1
+                }
+            })
+            .collect();
+        self.lists_sent += 1;
+        let number = self.lists_sent;
+        let sent = SentPosts {
+            number,
+            rows,
+            about,
+        };
+        self.sent_posts.insert(id.to_owned(), sent);
+        Some(PostChanges {
+            number,
+            base,
+            from,
+            rows: fresh,
+        })
     }
 
     /// Asks for older messages when hiding who joined leaves too few to fill

@@ -1283,6 +1283,10 @@ class _ConversationState extends State<Conversation> with ForAccount {
     );
   }
 
+  /// The row last made for a message, and all it was made from besides the
+  /// message. Handing the list the same row again spares it drawing one.
+  final _rowOf = Expando<(Object, Widget)>();
+
   /// A message under whatever line belongs above it.
   Widget _row(List<PostRow> posts, int at) {
     // Early enough that they are here before the user is at the top.
@@ -1293,6 +1297,25 @@ class _ConversationState extends State<Conversation> with ForAccount {
     final newDay = at == 0 || !moment.sameDay(Moment(posts[at - 1].createdAt));
     // Whether older replies could not be loaded, when there are any.
     final failed = _isThread && at == 1 ? _core.olderReplies[widget.rootId] : null;
+    final showsAuthor = !post.continues || newDay || (_isThread && at == 1);
+    final day = newDay ? moment.day(context) : null;
+    final begins = at == 0 && !_isThread && _core.begun.contains(widget.channel.id);
+    final replies = !_isThread || at != 1
+        ? null
+        : failed == null
+        ? posts.length - 1
+        : max(posts.length - 1, posts.first.replies);
+    final colors = ColorScheme.of(context);
+    final from = (
+      showsAuthor,
+      day,
+      begins ? _core.latest(widget.channel) : null,
+      replies,
+      failed,
+      post.id == _lit,
+      colors,
+    );
+    if (_rowOf[post] case (final before, final row) when before == from) return row;
     void open({bool replying = false}) => openConversation(
       context,
       widget.channel,
@@ -1301,34 +1324,28 @@ class _ConversationState extends State<Conversation> with ForAccount {
     );
     final message = Message(
       post,
-      showsAuthor: !post.continues || newDay || (_isThread && at == 1),
+      showsAuthor: showsAuthor,
       onOpenThread: _isThread ? null : open,
       onReply: _isThread ? null : () => open(replying: true),
       onEdit: () => _edit(post),
       onDelete: () => _delete(post),
     );
-    return _Tall(
+    final row = _Tall(
       key: ValueKey(post.id),
       child: Column(
         crossAxisAlignment: .stretch,
         children: [
-          if (at == 0 && !_isThread && _core.begun.contains(widget.channel.id))
-            ConversationStart(_core.latest(widget.channel)),
-          if (_isThread && at == 1) ...[
-            LabeledLine(switch (failed == null
-                ? posts.length - 1
-                : max(posts.length - 1, posts.first.replies)) {
-              1 => '1 reply',
-              final replies => '$replies replies',
-            }),
+          if (begins) ConversationStart(_core.latest(widget.channel)),
+          if (replies != null) ...[
+            LabeledLine(replies == 1 ? '1 reply' : '$replies replies'),
             if (failed != null)
               MoreRow(
                 failed: failed,
                 onMore: () => rust.loadOlderReplies(rootId: widget.rootId),
               ),
-          ] else if (newDay)
-            LabeledLine(moment.day(context)),
-          if (post.firstUnread) LabeledLine('New messages', color: ColorScheme.of(context).error),
+          ] else if (day != null)
+            LabeledLine(day),
+          if (post.firstUnread) LabeledLine('New messages', color: colors.error),
           if (post.id == _lit)
             // Points out the message it opened at, for a moment.
             TweenAnimationBuilder(
@@ -1337,7 +1354,7 @@ class _ConversationState extends State<Conversation> with ForAccount {
               curve: const Interval(.5, 1),
               onEnd: () => setState(() => _lit = ''),
               builder: (context, alpha, child) => ColoredBox(
-                color: ColorScheme.of(context).primary.withValues(alpha: alpha),
+                color: colors.primary.withValues(alpha: alpha),
                 child: child,
               ),
               child: message,
@@ -1347,6 +1364,8 @@ class _ConversationState extends State<Conversation> with ForAccount {
         ],
       ),
     );
+    _rowOf[post] = (from, row);
+    return row;
   }
 }
 
@@ -1374,7 +1393,7 @@ class const ConversationStart(final ChannelRow channel, {super.key}) extends Sta
     final colors = ColorScheme.of(context);
     final text = TextTheme.of(context);
     final ChannelRow(:kind, :name, :userId, :purpose) = channel;
-    final about = Core.of(context).about[channel.id];
+    final about = Core.watch(context, #about, (core) => core.about[channel.id]);
     return Padding(
       padding: const .fromLTRB(16, 32, 16, 16),
       child: Column(

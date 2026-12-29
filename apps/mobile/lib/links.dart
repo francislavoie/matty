@@ -257,7 +257,7 @@ class const LinkPreview(final Preview preview, {super.key}) extends StatelessWid
     final image = page.image;
     final picture = image == null
         ? null
-        : switch (Core.of(context).image(image)) {
+        : switch (Core.watch(context, #image, (core) => core.image(image))) {
             null => null,
             final bytes => Image(
               image: inMessage(bytes),

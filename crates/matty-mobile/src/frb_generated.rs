@@ -10753,7 +10753,7 @@ impl SseDecode for crate::api::rows::CoreEvent {
             }
             16 => {
                 let mut var_id = <String>::sse_decode(deserializer);
-                let mut var_posts = <Vec<crate::api::rows::PostRow>>::sse_decode(deserializer);
+                let mut var_posts = <crate::api::rows::PostChanges>::sse_decode(deserializer);
                 let mut var_atEnd = <bool>::sse_decode(deserializer);
                 let mut var_atStart = <bool>::sse_decode(deserializer);
                 return crate::api::rows::CoreEvent::Channel {
@@ -10905,7 +10905,7 @@ impl SseDecode for crate::api::rows::CoreEvent {
             }
             31 => {
                 let mut var_rootId = <String>::sse_decode(deserializer);
-                let mut var_posts = <Vec<crate::api::rows::PostRow>>::sse_decode(deserializer);
+                let mut var_posts = <crate::api::rows::PostChanges>::sse_decode(deserializer);
                 let mut var_older = <bool>::sse_decode(deserializer);
                 let mut var_olderFailed = <bool>::sse_decode(deserializer);
                 return crate::api::rows::CoreEvent::Thread {
@@ -12497,6 +12497,18 @@ impl SseDecode for Vec<crate::api::rows::PostRow> {
     }
 }
 
+impl SseDecode for Vec<i32> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<i32>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<u8> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -13640,6 +13652,22 @@ impl SseDecode for crate::api::rows::PhoneRules {
             downloads: var_downloads,
             view_only: var_viewOnly,
             watermark: var_watermark,
+        };
+    }
+}
+
+impl SseDecode for crate::api::rows::PostChanges {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_number = <u32>::sse_decode(deserializer);
+        let mut var_base = <u32>::sse_decode(deserializer);
+        let mut var_from = <Vec<i32>>::sse_decode(deserializer);
+        let mut var_rows = <Vec<crate::api::rows::PostRow>>::sse_decode(deserializer);
+        return crate::api::rows::PostChanges {
+            number: var_number,
+            base: var_base,
+            from: var_from,
+            rows: var_rows,
         };
     }
 }
@@ -17762,6 +17790,26 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::rows::PhoneRules>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::rows::PostChanges {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.number.into_into_dart().into_dart(),
+            self.base.into_into_dart().into_dart(),
+            self.from.into_into_dart().into_dart(),
+            self.rows.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::rows::PostChanges {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::rows::PostChanges>
+    for crate::api::rows::PostChanges
+{
+    fn into_into_dart(self) -> crate::api::rows::PostChanges {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::rows::PostRow {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -19512,7 +19560,7 @@ impl SseEncode for crate::api::rows::CoreEvent {
             } => {
                 <i32>::sse_encode(16, serializer);
                 <String>::sse_encode(id, serializer);
-                <Vec<crate::api::rows::PostRow>>::sse_encode(posts, serializer);
+                <crate::api::rows::PostChanges>::sse_encode(posts, serializer);
                 <bool>::sse_encode(at_end, serializer);
                 <bool>::sse_encode(at_start, serializer);
             }
@@ -19647,7 +19695,7 @@ impl SseEncode for crate::api::rows::CoreEvent {
             } => {
                 <i32>::sse_encode(31, serializer);
                 <String>::sse_encode(root_id, serializer);
-                <Vec<crate::api::rows::PostRow>>::sse_encode(posts, serializer);
+                <crate::api::rows::PostChanges>::sse_encode(posts, serializer);
                 <bool>::sse_encode(older, serializer);
                 <bool>::sse_encode(older_failed, serializer);
             }
@@ -20905,6 +20953,16 @@ impl SseEncode for Vec<crate::api::rows::PostRow> {
     }
 }
 
+impl SseEncode for Vec<i32> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <i32>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<u8> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -21862,6 +21920,16 @@ impl SseEncode for crate::api::rows::PhoneRules {
         <bool>::sse_encode(self.downloads, serializer);
         <bool>::sse_encode(self.view_only, serializer);
         <bool>::sse_encode(self.watermark, serializer);
+    }
+}
+
+impl SseEncode for crate::api::rows::PostChanges {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.number, serializer);
+        <u32>::sse_encode(self.base, serializer);
+        <Vec<i32>>::sse_encode(self.from, serializer);
+        <Vec<crate::api::rows::PostRow>>::sse_encode(self.rows, serializer);
     }
 }
 
