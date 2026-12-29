@@ -5,6 +5,7 @@ import UIKit
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private let notifications = Notifications()
   private let shareIn = ShareIn()
+  private let guardian = Guard()
 
   override func application(
     _ application: UIApplication,
@@ -30,6 +31,9 @@ import UIKit
     }
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "ShareIn") {
       shareIn.connect(registrar.messenger())
+    }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "Guard") {
+      guardian.connect(registrar.messenger())
     }
   }
 

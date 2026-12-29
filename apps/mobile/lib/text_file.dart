@@ -11,7 +11,9 @@ class const TextFileScreen(
   final TextFile file, {
   super.key,
   required final String name,
-  required final ValueChanged<BuildContext> onShare,
+
+  /// Null where files may not leave the app.
+  required final ValueChanged<BuildContext>? onShare,
 }) extends StatefulWidget {
   @override
   State<TextFileScreen> createState() => _TextFileScreenState();
@@ -37,13 +39,14 @@ class _TextFileScreenState extends State<TextFileScreen> {
               onPressed: () => setState(() => _source = !_source),
               icon: Icon(_source ? LucideIcons.eye : LucideIcons.codeXml),
             ),
-          Builder(
-            builder: (context) => IconButton(
-              tooltip: 'Share or save',
-              onPressed: () => widget.onShare(context),
-              icon: const Icon(LucideIcons.share),
+          if (widget.onShare case final share?)
+            Builder(
+              builder: (context) => IconButton(
+                tooltip: 'Share or save',
+                onPressed: () => share(context),
+                icon: const Icon(LucideIcons.share),
+              ),
             ),
-          ),
         ],
       ),
       body: source.trim().isEmpty

@@ -230,6 +230,7 @@ fn server_info(url: String, secret: String, found: &ServerCapabilities) -> Serve
         sign_up: found.open_sign_up.then(|| page("signup_user_complete")),
         url,
         secret,
+        rules: found.phone_rules.into(),
     }
 }
 

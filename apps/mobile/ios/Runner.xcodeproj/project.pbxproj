@@ -20,6 +20,7 @@
 		5AE000000000000000000008 /* Handover.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AE000000000000000000002 /* Handover.swift */; };
 		5AE000000000000000000009 /* Handover.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AE000000000000000000002 /* Handover.swift */; };
 		5AE00000000000000000000A /* ShareIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AE000000000000000000005 /* ShareIn.swift */; };
+		5AE0000000000000000000A1 /* Guard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AE0000000000000000000A2 /* Guard.swift */; };
 		5AE00000000000000000000B /* Share.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5AE000000000000000000006 /* Share.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
@@ -87,6 +88,7 @@
 		5AE000000000000000000003 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		5AE000000000000000000004 /* Share.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Share.entitlements; sourceTree = "<group>"; };
 		5AE000000000000000000005 /* ShareIn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareIn.swift; sourceTree = "<group>"; };
+		5AE0000000000000000000A2 /* Guard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Guard.swift; sourceTree = "<group>"; };
 		5AE000000000000000000006 /* Share.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = Share.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -162,6 +164,7 @@
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				5AE000000000000000000005 /* ShareIn.swift */,
+				5AE0000000000000000000A2 /* Guard.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
 			path = Runner;
@@ -365,6 +368,7 @@
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 				5AE00000000000000000000A /* ShareIn.swift in Sources */,
+				5AE0000000000000000000A1 /* Guard.swift in Sources */,
 				5AE000000000000000000009 /* Handover.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

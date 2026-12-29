@@ -388,6 +388,10 @@ class ServerInfo {
   /// The authentication secret it was found with, or empty.
   final String secret;
 
+  /// What its admin asks of phones, as far as it says before someone has
+  /// signed in.
+  final PhoneRules rules;
+
   const ServerInfo({
     required this.url,
     required this.host,
@@ -397,6 +401,7 @@ class ServerInfo {
     this.forgotPassword,
     this.signUp,
     required this.secret,
+    required this.rules,
   });
 
   @override
@@ -408,7 +413,8 @@ class ServerInfo {
       browser.hashCode ^
       forgotPassword.hashCode ^
       signUp.hashCode ^
-      secret.hashCode;
+      secret.hashCode ^
+      rules.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -422,7 +428,8 @@ class ServerInfo {
           browser == other.browser &&
           forgotPassword == other.forgotPassword &&
           signUp == other.signUp &&
-          secret == other.secret;
+          secret == other.secret &&
+          rules == other.rules;
 }
 
 @freezed

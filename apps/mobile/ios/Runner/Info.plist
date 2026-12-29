@@ -42,6 +42,8 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>Matty uses the camera for photos you attach to a message or use as your picture.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Matty uses Face ID to open servers whose administrator asks for it.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Matty saves the pictures you choose to your photos.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

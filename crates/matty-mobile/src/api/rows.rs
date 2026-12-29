@@ -610,11 +610,43 @@ pub struct Me {
     pub has_own_emoji: bool,
     /// What the server's admin tells everyone.
     pub announcement: Option<AdminNote>,
+    /// What the server's admin asks of phones, once the server has said.
+    pub rules: Option<PhoneRules>,
     /// The server's address without `https://`.
     pub server: String,
     /// What its admin calls the server, or else its address. Empty until the
     /// server has said so.
     pub site: String,
+}
+
+/// What a server's admin asks of phones.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PhoneRules {
+    /// Face ID, a fingerprint or the phone's passcode opens the app.
+    pub unlock: bool,
+    /// Jailbroken and rooted phones stay out.
+    pub trusted_only: bool,
+    /// Screenshots and recordings show nothing.
+    pub hide_screen: bool,
+    /// Files can be fetched to the phone.
+    pub downloads: bool,
+    /// Files are looked at in the app and never leave it.
+    pub view_only: bool,
+    /// Who is signed in is written across the screen.
+    pub watermark: bool,
+}
+
+impl From<matty_api::capabilities::PhoneRules> for PhoneRules {
+    fn from(rules: matty_api::capabilities::PhoneRules) -> Self {
+        Self {
+            unlock: rules.unlock,
+            trusted_only: rules.trusted_only,
+            hide_screen: rules.hide_screen,
+            downloads: rules.downloads,
+            view_only: rules.view_only,
+            watermark: rules.watermark,
+        }
+    }
 }
 
 /// Whether signing in asks for a code from an authenticator app.

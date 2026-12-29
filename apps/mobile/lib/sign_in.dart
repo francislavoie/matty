@@ -66,7 +66,9 @@ class _ServerScreenState extends State<ServerScreen> with _Asks {
         _guarded = true;
         _secretFocus.requestFocus();
       case rust.ServerAnswer_Found(:final server):
-        _push(context, SignInScreen(server));
+        final core = Core.read(context);
+        problem = await core.guard.admit(server.rules, server.host, server.url);
+        if (problem == null && mounted) _push(context, SignInScreen(server));
       case rust.ServerAnswer_Failed(:final message):
         problem = message;
     }

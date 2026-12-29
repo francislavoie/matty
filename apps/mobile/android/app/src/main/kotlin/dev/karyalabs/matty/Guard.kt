@@ -1,0 +1,139 @@
+package dev.karyalabs.matty
+
+import android.app.Activity
+import android.app.KeyguardManager
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
+import android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK
+import android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+import android.hardware.biometrics.BiometricPrompt
+import android.os.Build
+import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
+import android.view.WindowManager.LayoutParams.FLAG_SECURE
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.concurrent.Executors
+
+/** What lib/guard.dart and lib/pdf.dart ask of the phone. */
+class Guard(private val activity: Activity, messenger: BinaryMessenger) {
+    /** Waits for the phone's own screen, on Android 10 and older. */
+    private var asked: MethodChannel.Result? = null
+    private val drawing = Executors.newSingleThreadExecutor()
+
+    init {
+        MethodChannel(messenger, "matty/guard").setMethodCallHandler(::handle)
+    }
+
+    private fun handle(call: MethodCall, answer: MethodChannel.Result) {
+        val path = call.argument<String>("path").orEmpty()
+        when (call.method) {
+            "screen" -> {
+                val hide = call.argument<Boolean>("hide") == true
+                val cover = call.argument<Boolean>("cover") == true
+                activity.window.setFlags(if (hide) FLAG_SECURE else 0, FLAG_SECURE)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    activity.setRecentsScreenshotEnabled(!hide && !cover)
+                }
+                answer.success(null)
+            }
+            "uncover", "close" -> answer.success(null)
+            "unlock" -> unlock(call.argument<String>("reason").orEmpty(), answer)
+            "trusted" -> answer.success(!isRooted())
+            "pages" -> draw(answer) { shapes(path) }
+            "page" -> draw(answer) {
+                page(path, call.argument<Int>("index") ?: 0, call.argument<Double>("width") ?: 0.0)
+            }
+            else -> answer.notImplemented()
+        }
+    }
+
+    /** `open`, `canceled`, or `unsecured` when the phone has no screen lock. */
+    private fun unlock(reason: String, answer: MethodChannel.Result) {
+        val keyguard = activity.getSystemService(KeyguardManager::class.java)
+        if (!keyguard.isDeviceSecure) return answer.success("unsecured")
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            @Suppress("DEPRECATION")
+            val screen = keyguard.createConfirmDeviceCredentialIntent(reason, null)
+                ?: return answer.success("unsecured")
+            asked?.success("canceled")
+            asked = answer
+            @Suppress("DEPRECATION")
+            activity.startActivityForResult(screen, REQUEST)
+            return
+        }
+        val told = object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) =
+                answer.success("open")
+
+            // A finger that does not match is asked for again, and only
+            // giving up ends it.
+            override fun onAuthenticationError(code: Int, message: CharSequence) =
+                answer.success(
+                    if (code == BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT) "failed" else "canceled"
+                )
+        }
+        BiometricPrompt.Builder(activity)
+            .setTitle(reason)
+            .setAllowedAuthenticators(BIOMETRIC_WEAK or DEVICE_CREDENTIAL)
+            .build()
+            .authenticate(CancellationSignal(), activity.mainExecutor, told)
+    }
+
+    /** Whether the answer was for this. */
+    fun returned(request: Int, result: Int): Boolean {
+        if (request != REQUEST) return false
+        asked?.success(if (result == Activity.RESULT_OK) "open" else "canceled")
+        asked = null
+        return true
+    }
+
+    /** What rooting a phone leaves behind. */
+    private fun isRooted(): Boolean {
+        if (Build.TAGS?.contains("test-keys") == true) return true
+        val folders = listOf(
+            "/sbin", "/system/bin", "/system/xbin", "/system/sd/xbin", "/system/bin/failsafe",
+            "/data/local", "/data/local/bin", "/data/local/xbin", "/su/bin",
+        )
+        return File("/system/app/Superuser.apk").exists() ||
+            folders.any { File(it, "su").exists() }
+    }
+
+    private fun draw(answer: MethodChannel.Result, make: () -> Any?) = drawing.execute {
+        // One it cannot read, or that needs a password.
+        val made = runCatching(make).getOrNull()
+        activity.runOnUiThread { answer.success(made) }
+    }
+
+    private fun <T> open(path: String, use: (PdfRenderer) -> T): T =
+        ParcelFileDescriptor.open(File(path), ParcelFileDescriptor.MODE_READ_ONLY).use { file ->
+            PdfRenderer(file).use(use)
+        }
+
+    /** The shape of each page, as its height for a width of 1. */
+    private fun shapes(path: String): List<Double> = open(path) { document ->
+        List(document.pageCount) { index ->
+            document.openPage(index).use { it.height.toDouble() / it.width }
+        }
+    }
+
+    /** A page as a picture so many pixels wide. */
+    private fun page(path: String, index: Int, width: Double): ByteArray = open(path) { document ->
+        document.openPage(index).use { page ->
+            val height = (width * page.height / page.width).toInt()
+            val picture = Bitmap.createBitmap(width.toInt(), height, Bitmap.Config.ARGB_8888)
+            picture.eraseColor(Color.WHITE)
+            page.render(picture, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                .toByteArray()
+        }
+    }
+
+    private companion object {
+        const val REQUEST = 0x6d61
+    }
+}

@@ -184,6 +184,8 @@ pub struct ServerCapabilities {
     pub post_edit_time_limit: Option<u64>,
     /// Messages can carry files (`EnableFileAttachments`).
     pub file_attachments: bool,
+    /// What the admin asks of apps on phones.
+    pub phone_rules: PhoneRules,
     /// Users can set a custom status (`EnableCustomUserStatuses`).
     pub custom_statuses: bool,
     /// How people's names show for an account that never chose
@@ -467,6 +469,43 @@ pub struct Announcement {
     pub text_color: String,
     /// Whether people may close it (`AllowBannerDismissal`).
     pub dismissible: bool,
+}
+
+/// What the admin asks of apps on phones, in the system console's Mobile
+/// Security. The server only sends what its license has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PhoneRules {
+    /// Face ID, a fingerprint or the phone's passcode opens the app
+    /// (`MobileEnableBiometrics`).
+    pub unlock: bool,
+    /// Jailbroken and rooted phones stay out (`MobileJailbreakProtection`).
+    pub trusted_only: bool,
+    /// Screenshots and recordings show nothing (`MobilePreventScreenCapture`).
+    pub hide_screen: bool,
+    /// Files can be fetched to the phone (`EnableMobileFileDownload`).
+    pub downloads: bool,
+    /// Files can be sent from the phone (`EnableMobileFileUpload`).
+    pub uploads: bool,
+    /// Files are looked at in the app and never leave it
+    /// (`MobileEnableSecureFilePreview`).
+    pub view_only: bool,
+    /// Who is signed in is written across the screen
+    /// (`ExperimentalEnableWatermark`).
+    pub watermark: bool,
+}
+
+impl PhoneRules {
+    fn of(config: &OldFormat) -> Self {
+        Self {
+            unlock: flag(config, "MobileEnableBiometrics"),
+            trusted_only: flag(config, "MobileJailbreakProtection"),
+            hide_screen: flag(config, "MobilePreventScreenCapture"),
+            downloads: !off(config, "EnableMobileFileDownload"),
+            uploads: !off(config, "EnableMobileFileUpload"),
+            view_only: flag(config, "MobileEnableSecureFilePreview"),
+            watermark: flag(config, "ExperimentalEnableWatermark"),
+        }
+    }
 }
 
 /// The help pages a server links to: `HelpLink`, `ReportAProblemLink`,
@@ -807,6 +846,7 @@ impl ServerCapabilities {
             post_edit_time_limit: number(config, "PostEditTimeLimit").filter(|secs| *secs > 0),
             // Servers before these settings allowed both.
             file_attachments: !off(config, "EnableFileAttachments"),
+            phone_rules: PhoneRules::of(config),
             custom_statuses: !off(config, "EnableCustomUserStatuses"),
             teammate_name_display: text(config, "TeammateNameDisplay").map(str::to_owned),
             emoji_picker: !off(config, "EnableEmojiPicker"),
@@ -1236,6 +1276,26 @@ mod tests {
         );
         assert_eq!(gate("PostEditTimeLimit", "-1").post_edit_time_limit, None);
         assert!(!gate("EnableFileAttachments", "false").file_attachments);
+        let phone = |key, value| gate(key, value).phone_rules;
+        assert!(!phone("EnableMobileFileDownload", "false").downloads);
+        assert!(!phone("EnableMobileFileUpload", "false").uploads);
+        assert!(phone("MobileEnableBiometrics", "true").unlock);
+        assert!(phone("MobileJailbreakProtection", "true").trusted_only);
+        assert!(phone("MobilePreventScreenCapture", "true").hide_screen);
+        assert!(phone("MobileEnableSecureFilePreview", "true").view_only);
+        assert!(phone("ExperimentalEnableWatermark", "true").watermark);
+        assert_eq!(
+            phone("SiteName", "Without any of them"),
+            PhoneRules {
+                unlock: false,
+                trusted_only: false,
+                hide_screen: false,
+                downloads: true,
+                uploads: true,
+                view_only: false,
+                watermark: false,
+            }
+        );
         assert!(!gate("EnableCustomUserStatuses", "false").custom_statuses);
         assert!(!gate("EnableEmojiPicker", "false").emoji_picker);
         assert!(!gate("ExperimentalViewArchivedChannels", "false").view_archived_channels);

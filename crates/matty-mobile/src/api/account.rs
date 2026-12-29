@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use super::rows::CoreEvent;
-use crate::api::rows::Notice;
+use crate::api::rows::{Notice, PhoneRules};
 use crate::frb_generated::StreamSink;
 use crate::{account, session, watch};
 
@@ -44,6 +44,9 @@ pub struct ServerInfo {
     pub sign_up: Option<String>,
     /// The authentication secret it was found with, or empty.
     pub secret: String,
+    /// What its admin asks of phones, as far as it says before someone has
+    /// signed in.
+    pub rules: PhoneRules,
 }
 
 /// A way to sign in on a web page.

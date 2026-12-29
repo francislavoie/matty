@@ -62,6 +62,12 @@ pub struct TextFile {
     pub shown_note: Option<String>,
 }
 
+/// Whether a file of that name is one to read here.
+#[frb(sync)]
+pub fn is_text_file(name: String) -> bool {
+    file_text::language(name.as_ref()).is_some()
+}
+
 /// Reads a file the phone has. None for one that another app shows better.
 pub fn read_text_file(path: String, name: String) -> Option<TextFile> {
     let language = file_text::language(name.as_ref())?;

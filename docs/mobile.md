@@ -170,6 +170,35 @@ list of servers and the team menu say what is unread on them.
 - After three failed tries to connect, a line above the tabs says so. What the
   phone has stays readable.
 
+## What the server asks of phones
+
+An admin can ask more of phones than of computers, in the system console under
+Mobile Security. The server sends it with its settings and only when its license
+has it (`PhoneRules` in `crates/matty-api/src/capabilities.rs`). `lib/guard.dart`
+does it on the phone, as Mattermost's own app does.
+
+| Setting | What Matty does |
+| --- | --- |
+| Biometric authentication | Asks for Face ID, a fingerprint or the phone's passcode: before signing in, when the app starts, after five minutes away, and when another server opens that was not used for five minutes. A phone without a passcode does not get in |
+| Jailbreak and root detection | Refuses such a phone |
+| Prevent screen capture | Leaves the app out of screenshots, recordings and the app switcher |
+| File downloads | Off: nothing opens but pictures, and nothing is shared |
+| File uploads | Off: nothing can be attached |
+| Secure file preview | PDFs, text and pictures open inside Matty, and nothing leaves it: no sharing, no public links |
+| Watermark | Writes who is signed in, where and when across every screen |
+
+- What the server said last is kept with the account in the keychain, so it
+  also holds at the start and while the server is out of reach.
+- `Guarded` in `main.dart` is above every screen, sheet and dialog. While it is
+  shut nothing under it can be read, tapped or typed into.
+- The phone's side is in `Guard.swift` and `Guard.kt`, over the channel
+  `matty/guard`. An iPhone only leaves passwords out of screenshots, so the
+  whole app is drawn inside a password's box. A simulator ignores that: try it
+  on an iPhone.
+- Matty does not know Microsoft Intune, what a company's phone management sets
+  for apps, session attributes, or deleting what a phone has after it was
+  offline for long, which Mattermost has not switched on yet.
+
 ## Sharing from other apps
 
 Matty is in the phone's share sheet for text, links, photos and files. It asks
@@ -230,7 +259,7 @@ Rules:
 
 | Works | Not there yet |
 | --- | --- |
-| Signing in with a password (the server's own or AD/LDAP), a code, the server's own page or a token; staying signed in; more than one server, with what is unread on each; what the server announces to everyone, and its terms of service; signing out | |
+| Signing in with a password (the server's own or AD/LDAP), a code, the server's own page or a token; staying signed in; more than one server, with what is unread on each; what the server announces to everyone, and its terms of service; signing out; [what the admin asks of phones](#what-the-server-asks-of-phones): unlocking the app, no screenshots, no downloads and more | Microsoft Intune and phone management |
 | The user's status, availability, picture, name, job title and what an admin added to profiles, which also shows for others; light or dark; changing the password; the devices they are signed in on, and signing them out; deactivating the account; multi-factor authentication and personal access tokens; the apps they let act for them; what notifies them, and their keywords; how names, times, messages and unread channels show, on all their devices; the app's and the server's version, licenses and reporting a problem | |
 | Teams, sections, channels, direct messages, with unread and mention counts; opening a channel at its first unread message; opening on the team used last; favorites, muting for a while or for good, and what a channel notifies the phone about; words marked in one channel's messages; sections made, renamed, sorted, muted, closed, moved and deleted on every device, and channels moved between them; joining a team that is open or with an invite link, making one, its name, icon, what it is for, who can join and its invite link, leaving one, who is in it, its admins, adding and inviting people, or guests to a few channels, and marking all of it read; user groups, who is in them, making and changing them | Notifying for the words of one channel: only the server sends notifications to phones |
 | Browsing, joining, creating, renaming, archiving and leaving channels, reading archived ones and bringing them back, making one private or public, turning a group message into a private channel, their purpose, header, pinned messages, banner, bookmarks and the user's own links; who is in one, adding and removing people, choosing its admins; only what the user's roles allow | |

@@ -9,6 +9,7 @@ import io.flutter.embedding.engine.FlutterEngine
 
 class MainActivity : FlutterActivity() {
     private var shareIn: ShareIn? = null
+    private var guard: Guard? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         System.loadLibrary("matty_mobile")
@@ -29,6 +30,14 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(engine)
         shareIn = ShareIn(applicationContext, engine.dartExecutor.binaryMessenger)
             .apply { arrived(intent) }
+        guard = Guard(this, engine.dartExecutor.binaryMessenger)
+    }
+
+    @Deprecated("Android 10 and older ask for the screen lock this way.")
+    override fun onActivityResult(request: Int, result: Int, data: Intent?) {
+        if (guard?.returned(request, result) == true) return
+        @Suppress("DEPRECATION")
+        super.onActivityResult(request, result, data)
     }
 
     override fun onNewIntent(intent: Intent) {

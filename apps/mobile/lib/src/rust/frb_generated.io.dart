@@ -214,6 +214,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PersonRow dco_decode_box_autoadd_person_row(dynamic raw);
 
   @protected
+  PhoneRules dco_decode_box_autoadd_phone_rules(dynamic raw);
+
+  @protected
   Presence dco_decode_box_autoadd_presence(dynamic raw);
 
   @protected
@@ -768,6 +771,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PasswordProblem? dco_decode_opt_box_autoadd_password_problem(dynamic raw);
 
   @protected
+  PhoneRules? dco_decode_opt_box_autoadd_phone_rules(dynamic raw);
+
+  @protected
   Presence? dco_decode_opt_box_autoadd_presence(dynamic raw);
 
   @protected
@@ -823,6 +829,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PersonRow dco_decode_person_row(dynamic raw);
+
+  @protected
+  PhoneRules dco_decode_phone_rules(dynamic raw);
 
   @protected
   PostRow dco_decode_post_row(dynamic raw);
@@ -1155,6 +1164,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PersonRow sse_decode_box_autoadd_person_row(SseDeserializer deserializer);
+
+  @protected
+  PhoneRules sse_decode_box_autoadd_phone_rules(SseDeserializer deserializer);
 
   @protected
   Presence sse_decode_box_autoadd_presence(SseDeserializer deserializer);
@@ -1765,6 +1777,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PhoneRules? sse_decode_opt_box_autoadd_phone_rules(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   Presence? sse_decode_opt_box_autoadd_presence(SseDeserializer deserializer);
 
   @protected
@@ -1824,6 +1841,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PersonRow sse_decode_person_row(SseDeserializer deserializer);
+
+  @protected
+  PhoneRules sse_decode_phone_rules(SseDeserializer deserializer);
 
   @protected
   PostRow sse_decode_post_row(SseDeserializer deserializer);
@@ -2233,6 +2253,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_person_row(
     PersonRow self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_phone_rules(
+    PhoneRules self,
     SseSerializer serializer,
   );
 
@@ -3002,6 +3028,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_phone_rules(
+    PhoneRules? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_presence(
     Presence? self,
     SseSerializer serializer,
@@ -3093,6 +3125,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_person_row(PersonRow self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_phone_rules(PhoneRules self, SseSerializer serializer);
 
   @protected
   void sse_encode_post_row(PostRow self, SseSerializer serializer);

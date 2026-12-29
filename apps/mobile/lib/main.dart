@@ -1,11 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'about.dart';
 import 'core.dart';
 import 'display.dart';
+import 'guard.dart';
 import 'home.dart';
 import 'integrations.dart';
 import 'links.dart';
@@ -73,6 +75,7 @@ class _MattyAppState extends State<MattyApp> with WidgetsBindingObserver {
       _notifications = Notifications(_core, _navigator)..start();
     }
     _sharing = Sharing(_core, _navigator)..start();
+    _core.guard.start();
     WidgetsBinding.instance.addObserver(this);
     // Android names the link that started the app here. The iPhone sends it
     // once the app is on screen.
@@ -95,6 +98,14 @@ class _MattyAppState extends State<MattyApp> with WidgetsBindingObserver {
   @override
   Future<bool> didPushRouteInformation(RouteInformation routeInformation) async {
     _arrive('${routeInformation.uri}');
+    return true;
+  }
+
+  /// Android's back would go on under the lock.
+  @override
+  Future<bool> didPopRoute() async {
+    if (_core.guard.shut == null) return false;
+    await SystemNavigator.pop();
     return true;
   }
 
@@ -149,6 +160,7 @@ class _MattyAppState extends State<MattyApp> with WidgetsBindingObserver {
     _lifecycle.dispose();
     _notifications?.dispose();
     _sharing.dispose();
+    _core.guard.dispose();
     _failures.cancel();
     super.dispose();
   }
@@ -165,7 +177,7 @@ class _MattyAppState extends State<MattyApp> with WidgetsBindingObserver {
       theme: mattyTheme(lightColors),
       darkTheme: mattyTheme(darkColors),
       themeMode: appearance,
-      builder: (context, child) => ClockChoice(child: child!),
+      builder: (context, child) => Guarded(child: ClockChoice(child: child!)),
       home: const _Home(),
     ),
   );

@@ -18,6 +18,7 @@ import 'integrations.dart';
 import 'links.dart';
 import 'message.dart';
 import 'parts.dart';
+import 'pdf.dart';
 import 'priority.dart';
 import 'text_file.dart';
 import 'gifs.dart';
@@ -226,9 +227,19 @@ String _nameFor(String name, List<String> others) {
 }
 
 /// Opens a file after fetching it: text here, and anything else in the phone's
-/// own viewer.
+/// own viewer, unless the server keeps files inside the app.
 Future<void> openFile(BuildContext context, String id, String name) async {
   final core = Core.read(context);
+  final account = core.accounts.current;
+  if (!(account?.rules?.downloads ?? true)) {
+    return core.failures.add('${account!.name} does not let phones download files.');
+  }
+  final inside = account?.rules?.viewOnly ?? false;
+  void refuse() => core.failures.add(
+    'Matty cannot show this kind of file, and ${account!.name} keeps files inside the app.',
+  );
+  final isPdf = name.toLowerCase().endsWith('.pdf');
+  if (inside && !isPdf && !isTextFile(name: name)) return refuse();
   final path = await core.download(id, name);
   // Whoever left the screen while it came does not want it anymore.
   if (path == null || !context.mounted) return;
@@ -238,7 +249,23 @@ Future<void> openFile(BuildContext context, String id, String name) async {
     await Navigator.push(
       context,
       MaterialPageRoute<void>(
-        builder: (_) => TextFileScreen(text, name: name, onShare: (at) => _share(at, id, name)),
+        builder: (_) => TextFileScreen(
+          text,
+          name: name,
+          onShare: core.sharesFiles ? (at) => _share(at, id, name) : null,
+        ),
+      ),
+    );
+    return;
+  }
+  if (inside) {
+    final pages = isPdf ? await pdfPages(path) : null;
+    if (pages == null) return refuse();
+    if (!context.mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => PdfScreen(path, name: name, pages: pages),
       ),
     );
     return;
@@ -669,6 +696,7 @@ class const _FileTile(
 }) extends StatelessWidget {
   /// What else can be done with it.
   Future<void> _more(BuildContext context) {
+    final core = Core.read(context);
     final screen = lasting(context);
     return showActions(screen, file.name, [
       (
@@ -676,8 +704,9 @@ class const _FileTile(
         'Go to message',
         () => openConversation(screen, file.channel, showing: file.postId),
       ),
-      (LucideIcons.share, 'Share or save', () => _share(screen, file.id, file.name)),
-      if (Core.read(context).me?.hasPublicLinks ?? false)
+      if (core.sharesFiles)
+        (LucideIcons.share, 'Share or save', () => _share(screen, file.id, file.name)),
+      if (core.linksFiles)
         (LucideIcons.link, 'Copy public link', () => _copyPublicLink(screen, file.id)),
     ]);
   }
@@ -1012,7 +1041,7 @@ class _ImageScreenState extends State<ImageScreen> {
                 onPressed: () => launchUrl(.parse(image.fileId), mode: .externalApplication),
                 icon: const Icon(LucideIcons.externalLink),
               )
-            else
+            else if (core.sharesFiles)
               Builder(
                 builder: (context) => IconButton(
                   tooltip: 'Share or save',

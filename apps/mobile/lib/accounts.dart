@@ -7,6 +7,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'src/rust/api/account.dart' as rust;
+import 'src/rust/api/rows.dart' show PhoneRules;
 
 /// Where sessions and settings are kept. It is not in backups of the phone.
 const keychain = FlutterSecureStorage(
@@ -40,6 +41,9 @@ class SavedAccount(
 
   /// What the server's admin calls it, or empty until that is known.
   var String site = '',
+
+  /// What its admin asked of phones last, once that is known.
+  var PhoneRules? rules,
 }) {
   String get key => info.key;
 
@@ -109,6 +113,7 @@ class Accounts {
                 },
                 expired: expired,
                 site: kept['site'] as String? ?? '',
+                rules: _rules(kept['rules']),
               ),
       ];
       complete = all.length == accounts.length;
@@ -120,6 +125,19 @@ class Accounts {
     }
     if (complete) await _forgetStrays();
     await _finishLeaving();
+  }
+
+  static PhoneRules? _rules(Object? kept) {
+    if (kept is! Map<String, Object?>) return null;
+    bool has(String rule) => kept[rule] == true;
+    return PhoneRules(
+      unlock: has('unlock'),
+      trustedOnly: has('trustedOnly'),
+      hideScreen: has('hideScreen'),
+      downloads: has('downloads'),
+      viewOnly: has('viewOnly'),
+      watermark: has('watermark'),
+    );
   }
 
   /// The keychain would not say what it has.
@@ -156,15 +174,24 @@ class Accounts {
     // Nobody is signed in only because the keychain could not be read.
     if (_unread && all.isEmpty) return false;
     final accounts = [
-      for (final SavedAccount(:account, :team, :searches, :pinned, :words, :expired, :site) in all)
+      for (final saved in all)
         {
-          'account': account,
-          'team': team,
-          'searches': searches,
-          'pinned': pinned,
-          'words': words,
-          'expired': expired,
-          'site': site,
+          'account': saved.account,
+          'team': saved.team,
+          'searches': saved.searches,
+          'pinned': saved.pinned,
+          'words': saved.words,
+          'expired': saved.expired,
+          'site': saved.site,
+          if (saved.rules case final rules?)
+            'rules': {
+              'unlock': rules.unlock,
+              'trustedOnly': rules.trustedOnly,
+              'hideScreen': rules.hideScreen,
+              'downloads': rules.downloads,
+              'viewOnly': rules.viewOnly,
+              'watermark': rules.watermark,
+            },
         },
     ];
     final ending = _ending.map((account, since) => MapEntry(account, since.millisecondsSinceEpoch));

@@ -1,0 +1,203 @@
+import Flutter
+import LocalAuthentication
+import PDFKit
+import UIKit
+
+/// What lib/guard.dart and lib/pdf.dart ask of the iPhone.
+final class Guard {
+  /// The mark on a plain background, over what the phone would otherwise show
+  /// of the app while it is away.
+  private var cover: UIView?
+  /// When it comes up: as soon as something is in front of the app, or only
+  /// once the app has left the screen.
+  private var hides = false
+  private var covers = false
+  /// What it holds is left out of screenshots, recordings and shared screens.
+  private var secure: UITextField?
+  private var watching: [NSObjectProtocol] = []
+
+  func connect(_ messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(name: "matty/guard", binaryMessenger: messenger)
+    channel.setMethodCallHandler { [weak self] call, answer in
+      self?.handle(call, answer)
+    }
+    watch(UIScene.willDeactivateNotification) { [weak self] in
+      if self?.hides == true { self?.show() }
+    }
+    watch(UIScene.didEnterBackgroundNotification) { [weak self] in
+      if self?.hides == true || self?.covers == true { self?.show() }
+    }
+    watch(UIScene.didActivateNotification) { [weak self] in
+      // There may have been no window yet when the app asked.
+      if let self { protect(hides) }
+      // The app says when it has drawn what is under it. It never stays
+      // longer, even if the app does not.
+      DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self?.uncover() }
+    }
+  }
+
+  private func watch(_ name: Notification.Name, _ then: @escaping () -> Void) {
+    watching.append(
+      NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+        then()
+      })
+  }
+
+  private func handle(_ call: FlutterMethodCall, _ answer: @escaping FlutterResult) {
+    let arguments = call.arguments as? [String: Any] ?? [:]
+    switch call.method {
+    case "screen":
+      hides = arguments["hide"] as? Bool ?? false
+      covers = arguments["cover"] as? Bool ?? false
+      protect(hides)
+      answer(nil)
+    case "uncover":
+      uncover()
+      answer(nil)
+    case "close":
+      // A share sheet or a file's preview, which would stay in front.
+      window?.rootViewController?.dismiss(animated: false)
+      answer(nil)
+    case "unlock":
+      unlock(arguments["reason"] as? String ?? "", answer)
+    case "trusted":
+      answer(!Self.isJailbroken)
+    case "pages":
+      answer(Self.pages(arguments["path"] as? String ?? ""))
+    case "page":
+      let path = arguments["path"] as? String ?? ""
+      let index = arguments["index"] as? Int ?? 0
+      let width = arguments["width"] as? Double ?? 0
+      DispatchQueue.global(qos: .userInitiated).async {
+        let page = Self.page(path, index, width).map { FlutterStandardTypedData(bytes: $0) }
+        DispatchQueue.main.async { answer(page) }
+      }
+    default:
+      answer(FlutterMethodNotImplemented)
+    }
+  }
+
+  private var window: UIWindow? {
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    return scenes.compactMap { $0.windows.first { $0.rootViewController is FlutterViewController } }
+      .first
+  }
+
+  // MARK: Unlocking
+
+  /// `open`, `failed`, `canceled`, or `unsecured` when the phone has no
+  /// passcode.
+  private func unlock(_ reason: String, _ answer: @escaping FlutterResult) {
+    let context = LAContext()
+    var problem: NSError?
+    guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &problem) else {
+      let unsecured = problem?.code == LAError.passcodeNotSet.rawValue
+      return answer(unsecured ? "unsecured" : "canceled")
+    }
+    context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { open, error in
+      let failed = (error as? LAError)?.code == .authenticationFailed
+      DispatchQueue.main.async { answer(open ? "open" : failed ? "failed" : "canceled") }
+    }
+  }
+
+  // MARK: What the phone shows of the app
+
+  private func show() {
+    guard cover == nil, let window else { return }
+    let cover = UIView(frame: window.bounds)
+    cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    cover.backgroundColor = UIColor(named: "LaunchBackground") ?? .systemBackground
+    let mark = UIImageView(image: UIImage(named: "LaunchImage"))
+    mark.center = CGPoint(x: cover.bounds.midX, y: cover.bounds.midY)
+    mark.autoresizingMask = [
+      .flexibleTopMargin, .flexibleBottomMargin, .flexibleLeftMargin, .flexibleRightMargin,
+    ]
+    cover.addSubview(mark)
+    // Over a share sheet too, which is beside the app's own view.
+    window.addSubview(cover)
+    self.cover = cover
+  }
+
+  private func uncover() {
+    guard UIApplication.shared.applicationState == .active else { return }
+    cover?.removeFromSuperview()
+    cover = nil
+  }
+
+  /// The iPhone only leaves passwords out of screenshots and recordings, so the
+  /// app is drawn inside a password's box.
+  private func protect(_ on: Bool) {
+    if secure == nil {
+      guard on, let window, let screen = window.layer.superlayer else { return }
+      let field = UITextField()
+      field.isUserInteractionEnabled = false
+      field.isSecureTextEntry = true
+      window.addSubview(field)
+      field.layoutIfNeeded()
+      guard let box = field.layer.sublayers?.last else { return field.removeFromSuperview() }
+      screen.addSublayer(field.layer)
+      box.addSublayer(window.layer)
+      secure = field
+    }
+    secure?.isSecureTextEntry = on
+  }
+
+  // MARK: Jailbreaks
+
+  /// What the usual jailbreaks leave behind, and whether the app can write
+  /// where no app may.
+  private static let isJailbroken: Bool = {
+    #if targetEnvironment(simulator)
+      return false
+    #else
+      let left = [
+        "/Applications/Cydia.app", "/Applications/Sileo.app", "/Applications/Zebra.app",
+        "/Library/MobileSubstrate/MobileSubstrate.dylib", "/bin/bash", "/usr/sbin/sshd",
+        "/etc/apt", "/private/var/lib/apt", "/var/jb",
+      ]
+      if left.contains(where: FileManager.default.fileExists) { return true }
+      let outside = "/private/matty-\(UUID().uuidString)"
+      guard (try? Data().write(to: URL(fileURLWithPath: outside))) != nil else { return false }
+      try? FileManager.default.removeItem(atPath: outside)
+      return true
+    #endif
+  }()
+
+  // MARK: Documents
+
+  /// The shape of each page, as its height for a width of 1. Nothing when it
+  /// cannot be read, or needs a password.
+  private static func pages(_ path: String) -> [Double]? {
+    guard let document = PDFDocument(url: URL(fileURLWithPath: path)), !document.isLocked
+    else { return nil }
+    return (0..<document.pageCount).map { index in
+      let size = document.page(at: index).map(shape) ?? .zero
+      return size.width > 0 ? size.height / size.width : 1
+    }
+  }
+
+  private static func shape(_ page: PDFPage) -> CGSize {
+    let size = page.bounds(for: .cropBox).size
+    return page.rotation % 180 == 0 ? size : CGSize(width: size.height, height: size.width)
+  }
+
+  /// A page as a picture so many pixels wide.
+  private static func page(_ path: String, _ index: Int, _ width: Double) -> Data? {
+    guard let page = PDFDocument(url: URL(fileURLWithPath: path))?.page(at: index) else {
+      return nil
+    }
+    let size = shape(page)
+    guard size.width > 0, width > 0 else { return nil }
+    let whole = CGSize(width: width, height: (width * size.height / size.width).rounded())
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    format.opaque = true
+    return UIGraphicsImageRenderer(size: whole, format: format).pngData { canvas in
+      UIColor.white.setFill()
+      canvas.fill(CGRect(origin: .zero, size: whole))
+      canvas.cgContext.translateBy(x: 0, y: whole.height)
+      canvas.cgContext.scaleBy(x: width / size.width, y: -width / size.width)
+      page.draw(with: .cropBox, to: canvas.cgContext)
+    }
+  }
+}

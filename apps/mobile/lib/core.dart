@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'accounts.dart';
 import 'emoji.dart' show usualEmoji;
+import 'guard.dart';
 import 'pictures.dart';
 import 'src/rust/api/account.dart' as rust;
 import 'src/rust/api/actions.dart' as rust;
@@ -67,6 +68,7 @@ class MattyCore extends ChangeNotifier {
 
   Stage stage = .starting;
   final accounts = Accounts();
+  late final guard = Guard(this);
 
   /// The user asked to sign out, and the server has not answered yet.
   bool _leaving = false;
@@ -937,6 +939,12 @@ class MattyCore extends ChangeNotifier {
           open.site = event.me.site;
           unawaited(accounts.save());
         }
+        // Kept for the next start, when the server may be out of reach.
+        if ((accounts.current, event.me.rules) case (final open?, final rules?)
+            when open.rules != rules) {
+          open.rules = rules;
+          unawaited(accounts.save());
+        }
         teams = event.teams;
         // Some servers only let people of one team write to each other.
         if (teamId != event.teamId) people = null;
@@ -1543,6 +1551,16 @@ class MattyCore extends ChangeNotifier {
     notifyListeners();
     return true;
   }
+
+  /// Whether files may leave the app, to another one or to the phone.
+  bool get sharesFiles => switch (accounts.current?.rules) {
+    PhoneRules(:final downloads, :final viewOnly) => downloads && !viewOnly,
+    null => true,
+  };
+
+  /// Whether the server makes links to files that work for anyone.
+  bool get linksFiles =>
+      (me?.hasPublicLinks ?? false) && !(accounts.current?.rules?.viewOnly ?? false);
 
   /// Where files the user opened are, by file id.
   final downloads = <String, Transfer>{};

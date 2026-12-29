@@ -2224,7 +2224,8 @@ impl State {
                     self.gates = server.gates;
                     self.me.longest_message =
                         i32::try_from(server.max_post_size).unwrap_or(i32::MAX);
-                    self.me.takes_files = server.file_attachments;
+                    self.me.takes_files = server.file_attachments && server.phone_rules.uploads;
+                    self.me.rules = Some(server.phone_rules.into());
                     self.me.has_gifs = server.giphy_key.is_some();
                     self.me.has_own_emoji = server.custom_emoji;
                     self.me.announcement = server.announcement.as_ref().map(announcement);
@@ -3852,6 +3853,7 @@ impl State {
             has_gifs: self.me.has_gifs,
             has_own_emoji: self.me.has_own_emoji,
             announcement: self.me.announcement.clone(),
+            rules: self.me.rules,
             server: self.me.server.clone(),
             site: self.me.site.clone(),
         };

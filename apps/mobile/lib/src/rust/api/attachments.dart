@@ -22,6 +22,10 @@ Admitted admitFiles({required List<NewFile> files, required int held}) =>
       held: held,
     );
 
+/// Whether a file of that name is one to read here.
+bool isTextFile({required String name}) =>
+    RustLib.instance.api.crateApiAttachmentsIsTextFile(name: name);
+
 /// Reads a file the phone has. None for one that another app shows better.
 Future<TextFile?> readTextFile({required String path, required String name}) =>
     RustLib.instance.api.crateApiAttachmentsReadTextFile(
