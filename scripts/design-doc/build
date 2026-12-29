@@ -128,7 +128,8 @@ def tokens():
             ],
         },
         "spacing": {
-            "note": "Everything sits on a 4px grid. The sizes are the desktop app's, at zoom 100%.",
+            "note": "Everything sits on a 4px grid. The phone uses only 4, 8, 12, 16, 24 and 32. "
+            "The sizes are the desktop app's, at zoom 100%.",
             "tokens": USAGE["spacing"] + sizes,
         },
         "radius": {

@@ -7,13 +7,14 @@ SHOTS is what `take` saved, ARTBOARDS what `artboard` wrote, and DS the document
 project/ds/matty. It writes ARTBOARDS/<name>-<theme>.png, the app on the left,
 and prints the difference without the status bar and the keyboard, worst first.
 Under 1.0 only the edges of letters differ. It needs Chrome and ImageMagick.
+Give --only the screens that changed: all of them take long.
 """
 
 import argparse
 import json
+import os
 import subprocess
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 WIDTH, HEIGHT, STATUS_BAR = 402, 874, 54
@@ -78,9 +79,11 @@ def main():
     names = options.only or sorted(
         path.name[: -len(".dc.html")] for path in options.artboards.glob("*.dc.html")
     )
-    with ThreadPoolExecutor(4) as pool:
-        jobs = [pool.submit(compare, options, name, theme) for name in names for theme in ("dark", "light")]
-        results = sorted((job.result() for job in jobs), reverse=True)
+    # One at a time and behind everything else, so it doesn't heat up the Mac.
+    os.nice(15)
+    results = sorted(
+        (compare(options, name, theme) for name in names for theme in ("dark", "light")), reverse=True
+    )
     for difference, name, theme in results:
         print(f"{difference:4.1f}  {name} {theme}")
 

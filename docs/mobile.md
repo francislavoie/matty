@@ -25,6 +25,9 @@ look like the chat apps people already know, and need no learning.
   type in are 44 high, bars 52, the tab bar 54, a row
   of filters 32 as on the iPhone (with a 44 high tap area) and icons 20 or 24.
   Use these before adding a new size.
+- Space is 4, 8, 12, 16, 24 or 32. A screen and a sheet keep 16 from their
+  sides, and 24 when there is only something to fill in, in their middle. What
+  a row says begins at 52 after an icon and at 68 after a picture.
 - Icons come from Lucide (`LucideIcons`), not Material's `Icons`.
 
 ## Run it

@@ -21,10 +21,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ICONS, NAMED, notes = {}, {}, set()
-OLD_NAME = (
-    '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/>'
-    '<line x1="8" y1="12" x2="16" y2="12"/>'
-)
+OLD_NAME = ""
 # The letter spacing with which a browser sets a style as wide as the app does:
 # (size, weight, the app's own spacing, mono or not). Measured over all screens.
 SPACING = {
@@ -75,9 +72,11 @@ def read_icons():
     )
     drawings = {}
     for drawing, name, code in re.findall(found, source):
-        inner = re.search(r"<svg[^>]*>(.*)</svg>", base64.b64decode(drawing).decode(), re.S)[1]
-        drawings[name] = re.sub(r"\s+", " ", inner).strip().replace(" />", "/>")
-        # An icon's old name comes with a plus sign in place of its drawing.
+        svg = base64.b64decode(drawing).decode()
+        inner = re.search(r"<svg[^>]*>(.*)</svg>", svg, re.S)[1]
+        # An icon's old name comes with a red plus sign in place of its drawing.
+        old = 'stroke="#ff0000"' in svg
+        drawings[name] = OLD_NAME if old else re.sub(r"\s+", " ", inner).strip().replace(" />", "/>")
         if ICONS.get(int(code), ("", OLD_NAME))[1] == OLD_NAME:
             ICONS[int(code)] = name, drawings[name]
     for code, (name, drawing) in ICONS.items():
@@ -912,10 +911,11 @@ def text(k, wide):
         body = body.replace("<br>", "\n")
     elif rows > 1 and nl and whole.count("\n") + 1 == rows and not k.n.get("cut"):
         css["white-space"] = "nowrap"
-    # An address that is wider than the line breaks after a slash, or anywhere.
+    # An address breaks after a slash, or anywhere when it is wider than the line.
     longest = max(map(len, whole.split()), default=0)
     if rows > 1 and longest * (base.get("s") or 16) * 0.45 > k.w:
         css["overflow-wrap"] = "anywhere"
+    if rows > 1:
         body = re.sub(r"(?<![<:/])/(?=[^/>\s]*[^<>\s/])(?![^<]*>)", "/<wbr>", body)
     if k.n.get("align") in ("center",) and rows > 1:
         css["text-align"] = "center"
@@ -1200,10 +1200,12 @@ def arrange(n, c):
             pt = flow[0].y - T
             pb = B - flow[-1].Y
             gaps = [b.y - a.Y for a, b in zip(flow, flow[1:])]
+            # A row that scrolls sideways over the part that takes the room left.
+            rest = any(k.grow == "tight" and k.gax == "y" for k in flow)
             deep = [
                 i
                 for i, k in enumerate(flow)
-                if hasscroll(k)
+                if hasscroll(k) and not (rest and k.scroll and not k.grow and k.h < 100)
                 or (k.grow == "tight" and k.gax == "y" and n.tallfix and k.kind in ("box", "group"))
             ]
             if deep:
@@ -1300,6 +1302,9 @@ def arrange(n, c):
                             r = rn[i] - (pr if n.kind == "box" or n.tag else 0)
                             if r > 0.4:
                                 place[i]["margin-right"] = px(r)
+                            continue
+                        if fills(k) and ln[i] - pl > 1 and rn[i] - pr < 1:
+                            place[i]["margin-left"] = px(ln[i] - pl)
                             continue
                         if centred[i] and ln[i] - pl > 1:
                             place[i]["align-self"] = "center"
