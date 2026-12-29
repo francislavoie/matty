@@ -69,6 +69,7 @@ class const ChannelNotifyScreen(final ChannelRow channel, {super.key}) extends S
           ),
           const Divider(),
           Setting(
+            icon: LucideIcons.atSign,
             title: 'Ignore @channel, @here and @all',
             about: 'They do not count as mentions here.',
             value: notify?.ignoreEveryone ?? false,
@@ -76,6 +77,7 @@ class const ChannelNotifyScreen(final ChannelRow channel, {super.key}) extends S
           ),
           if (threads)
             Setting(
+              icon: LucideIcons.messagesSquare,
               title: 'Follow all new threads',
               about: 'New threads here show in Threads.',
               value: notify?.followThreads ?? false,
@@ -96,6 +98,7 @@ class const ChannelNotifyScreen(final ChannelRow channel, {super.key}) extends S
           // Last, so that nothing moves when it comes or goes.
           if (threads && (notify?.level ?? notify?.usual) == .mentions)
             Setting(
+              icon: LucideIcons.reply,
               title: 'Replies in threads I follow',
               about: 'Every reply, not only mentions.',
               value: notify!.replies,
@@ -141,14 +144,11 @@ class _ChannelWordsScreenState extends State<ChannelWordsScreen> {
       ),
       body: ListView(
         keyboardDismissBehavior: .onDrag,
-        padding: rowsPadding(context, top: 16),
+        padding: rowsPadding(context),
         children: [
-          const Padding(
-            padding: .symmetric(horizontal: 16),
-            child: Note(
-              'They stand out in messages here, on this phone only. They do not notify you: add a '
-              'keyword under You, Notifications for that.',
-            ),
+          const RowsNote(
+            'They stand out in messages here, on this phone only. They do not notify you: add a '
+            'keyword under You, Notifications for that.',
           ),
           for (final word in words)
             ListTile(

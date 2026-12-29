@@ -196,6 +196,14 @@ class const Note(final String text, {super.key}) extends StatelessWidget {
   );
 }
 
+/// A note above the rows of a screen, about all of them. With the 8 that a row
+/// has inside, as much is below it as above.
+class const RowsNote(final String text, {super.key}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) =>
+      Padding(padding: const .fromLTRB(16, 16, 16, 8), child: Note(text));
+}
+
 /// What is wrong, in red.
 class const Problem(final String message, {super.key}) extends StatelessWidget {
   @override

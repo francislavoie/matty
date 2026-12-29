@@ -75,17 +75,14 @@ class _ReachState extends State<_Reach> {
     return Column(
       crossAxisAlignment: .start,
       children: [
-        Padding(
-          padding: const .fromLTRB(16, 16, 16, 4),
-          child: Note(
-            _refused
-                ? 'Notifications are off for Matty on this phone.'
-                : android
-                ? 'Matty can only notify you while it runs. Android closes it some '
-                      'time after you leave it.'
-                : 'Your server can only notify you here while Matty is open. For '
-                      'the rest, its admin has to add Matty’s notifications plugin.',
-          ),
+        RowsNote(
+          _refused
+              ? 'Notifications are off for Matty on this phone.'
+              : android
+              ? 'Matty can only notify you while it runs. Android closes it some '
+                    'time after you leave it.'
+              : 'Your server can only notify you here while Matty is open. For '
+                    'the rest, its admin has to add Matty’s notifications plugin.',
         ),
         if (_refused)
           const SettingRow(
@@ -237,12 +234,14 @@ class _MyNotifyScreenState extends State<MyNotifyScreen> {
           const ListHeading('What counts as a mention'),
           if (me.profile.firstName case final name when name.isNotEmpty)
             Setting(
+              icon: LucideIcons.userRound,
               title: 'My first name',
               about: '“$name” in a message.',
               value: notify.firstName,
               onChanged: (on) => rust.changeMyNotify(change: .firstName(on)),
             ),
           Setting(
+            icon: LucideIcons.atSign,
             title: '@channel, @here and @all',
             about: 'Messages to everyone in a channel.',
             value: notify.everyone,
@@ -435,14 +434,11 @@ class _MutedWordsScreenState extends State<MutedWordsScreen> with ForAccount {
       appBar: AppBar(titleSpacing: 0, title: const Text('Muted words'), bottom: const BarLine()),
       body: ListView(
         keyboardDismissBehavior: .onDrag,
-        padding: rowsPadding(context, top: 16),
+        padding: rowsPadding(context),
         children: [
-          const Padding(
-            padding: .symmetric(horizontal: 16),
-            child: Note(
-              'Messages with one of these fold to a line with Show. Your own always show. '
-              'They can still notify this phone.',
-            ),
+          const RowsNote(
+            'Messages with one of these fold to a line with Show. Your own always show. '
+            'They can still notify this phone.',
           ),
           for (final word in choices.mutedWords())
             ListTile(

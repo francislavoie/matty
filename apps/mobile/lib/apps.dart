@@ -69,10 +69,7 @@ class _AppsScreenState extends State<AppsScreen> with Waits {
           : ListView(
               padding: rowsPadding(context),
               children: [
-                const Padding(
-                  padding: .all(16),
-                  child: Note('Apps you let act for you through your account.'),
-                ),
+                const RowsNote('Apps you let act for you through your account.'),
                 if (apps.isEmpty) const EmptyNote('You haven’t authorized any apps.'),
                 for (final app in apps)
                   SettingRow(LucideIcons.blocks, app.name, onTap: () => _show(app)),

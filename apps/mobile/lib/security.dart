@@ -84,12 +84,7 @@ class _SecurityScreenState extends State<SecurityScreen> with Waits, ForAccount 
               onTap: () => open(const PasswordScreen()),
             )
           else
-            Padding(
-              padding: const .all(16),
-              child: Note(
-                'You sign in through $service, which keeps your password. Change it there.',
-              ),
-            ),
+            RowsNote('You sign in through $service, which keeps your password. Change it there.'),
           switch (core.me?.mfa) {
             null || .unavailable => const SizedBox.shrink(),
             .off => SettingRow(
@@ -130,6 +125,7 @@ class _SecurityScreenState extends State<SecurityScreen> with Waits, ForAccount 
               ListTile(
                 minTileHeight: 60,
                 contentPadding: const .only(left: 16, right: 4),
+                leading: const Icon(LucideIcons.monitorSmartphone, size: 20),
                 title: Text(device.name),
                 subtitle: Text('Last active: ${Moment(device.activeAt).short(context)}'),
                 trailing: MergeSemantics(

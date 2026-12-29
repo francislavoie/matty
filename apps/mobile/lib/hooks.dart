@@ -207,7 +207,7 @@ class _IntegrationScreenState extends State<IntegrationScreen> with ForAccount {
             return Column(
               crossAxisAlignment: .stretch,
               children: [
-                Padding(padding: const .all(16), child: Note(kind.about)),
+                RowsNote(kind.about),
                 if (all?.problem case final problem?)
                   Padding(padding: const .fromLTRB(16, 0, 16, 16), child: Problem(problem))
                 else if (rows.isEmpty)

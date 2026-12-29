@@ -80,6 +80,7 @@ class _DisplayScreenState extends State<DisplayScreen> {
           const ListHeading('Messages'),
           if (display.mayChooseThreads)
             Setting(
+              icon: LucideIcons.messagesSquare,
               title: 'Collapsed reply threads',
               about: 'Replies stay in their thread instead of the channel.',
               value: display.threads,
@@ -87,12 +88,14 @@ class _DisplayScreenState extends State<DisplayScreen> {
             ),
           if (display.linkPreviews case final previews?) ...[
             Setting(
+              icon: LucideIcons.link,
               title: 'Website link previews',
               about: 'A card with the title and picture of a linked page.',
               value: previews,
               onChanged: change(DisplayChange.linkPreviews),
             ),
             Setting(
+              icon: LucideIcons.chevronsDownUp,
               title: 'Collapse link previews',
               about: 'Previews start closed. A tap opens them.',
               value: display.collapsePreviews,
@@ -101,12 +104,14 @@ class _DisplayScreenState extends State<DisplayScreen> {
             ),
           ],
           Setting(
+            icon: LucideIcons.smile,
             title: 'Emoticons as emoji',
             about: 'Show :) as 🙂 and <3 as ❤️.',
             value: display.emoticons,
             onChanged: change(DisplayChange.emoticons),
           ),
           Setting(
+            icon: LucideIcons.logIn,
             title: 'Join and leave messages',
             about: 'When people join or leave a channel. Yours always show.',
             value: display.joins,
@@ -115,6 +120,7 @@ class _DisplayScreenState extends State<DisplayScreen> {
           const Divider(),
           const ListHeading('Home'),
           Setting(
+            icon: LucideIcons.listFilter,
             title: 'Group unread channels',
             about: 'Unread channels gather at the top.',
             value: display.groupUnreads,

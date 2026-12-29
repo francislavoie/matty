@@ -74,12 +74,9 @@ class _TokensScreenState extends State<TokensScreen> with Waits {
           : ListView(
               padding: rowsPadding(context),
               children: [
-                const Padding(
-                  padding: .all(16),
-                  child: Note(
-                    'Tokens let scripts and integrations act as you. Keep them as safe as your '
-                    'password.',
-                  ),
+                const RowsNote(
+                  'Tokens let scripts and integrations act as you. Keep them as safe as your '
+                  'password.',
                 ),
                 if (tokens.isEmpty) const EmptyNote('No tokens yet.'),
                 for (final token in tokens)
