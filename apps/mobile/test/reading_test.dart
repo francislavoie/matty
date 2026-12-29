@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matty/conversation.dart';
@@ -316,10 +317,27 @@ void main() {
     await tester.tap(find.text('Town Square'));
     await waitFor(tester, () => find.byType(Message).evaluate().isNotEmpty);
     final lines = find.textContaining(RegExp(r'^Line \d+\.$'), findRichText: true);
-    int line() => int.parse(
-      RegExp(r'\d+')
-          .firstMatch(tester.widget<RichText>(lines.hitTestable().first).text.toPlainText())![0]!,
-    );
+    // The lowest line in the list, by where the list has it: the stretch at
+    // the end of a list on Android moves what is drawn, and not this.
+    int line() {
+      final list = tester.renderObject<RenderBox>(
+        find
+            .descendant(
+              of: find.byType(Scrollable).first,
+              matching: find.byElementPredicate((part) => part.renderObject is RenderViewportBase),
+            )
+            .first,
+      );
+      final shown =
+          [
+              for (final found in lines.evaluate())
+                if (found.renderObject case final RenderBox box)
+                  (box.localToGlobal(Offset.zero, ancestor: list).dy, found.widget as RichText),
+            ].where((row) => row.$1 >= 0 && row.$1 < list.size.height).toList()
+            ..sort((a, b) => a.$1.compareTo(b.$1));
+      return int.parse(RegExp(r'\d+').firstMatch(shown.last.$2.text.toPlainText())![0]!);
+    }
+
     Future<void> scroll(double by, bool Function() done) async {
       for (var tries = 0; tries < 200 && !done(); tries++) {
         await tester.drag(find.byType(Scrollable).first, Offset(0, by));
@@ -334,7 +352,7 @@ void main() {
     await scroll(1500, () => core.away.contains('town'));
     final before = line();
     await waitFor(tester, () => true);
-    expect((line() - before).abs(), lessThan(5), reason: 'the same is on screen');
+    expect((line() - before).abs(), lessThan(2), reason: 'the same is on screen');
     expect(core.channels['town']!.length, 600, reason: 'and no more of it loads');
     await scroll(-1500, () => core.away.isEmpty);
     expect(core.channels['town']!.last.source, 'Line 700.');
