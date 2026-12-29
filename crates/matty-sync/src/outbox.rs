@@ -7,6 +7,7 @@ use matty_store::sidebar::{self, NewPost as Counted};
 use matty_store::{StoreError, posts};
 use rusqlite::Connection;
 use tokio::sync::mpsc::UnboundedSender;
+use web_time::Instant;
 
 use crate::engine::Dirty;
 use crate::load::Loaded;
@@ -346,11 +347,16 @@ pub(crate) fn backoff(attempts: i64) -> std::time::Duration {
     std::time::Duration::from_secs(2u64.pow(exponent))
 }
 
-/// Sends a file, reporting progress in steps of at least 5% so the views
-/// redraw a few dozen times, not once per chunk.
+/// When an upload last got further.
+pub(crate) type Moved = std::sync::Arc<std::sync::Mutex<Instant>>;
+
+/// Sends a file, noting in `moved` when it gets further. Reports progress in
+/// steps of at least 5% so the views redraw a few dozen times, not once per
+/// chunk.
 pub(crate) async fn upload(
     client: Client,
     upload: matty_api::Upload,
+    moved: Moved,
     results: UnboundedSender<Loaded>,
 ) {
     use std::sync::Arc;
@@ -364,6 +370,7 @@ pub(crate) async fn upload(
         let results = results.clone();
         let upload_id = upload_id.clone();
         Arc::new(move |sent, total| {
+            *moved.lock().unwrap_or_else(|error| error.into_inner()) = Instant::now();
             let percent =
                 u32::try_from((sent * 100).checked_div(total).unwrap_or(100)).unwrap_or(100);
             let last = reported.load(Ordering::Relaxed);

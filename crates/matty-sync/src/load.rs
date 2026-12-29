@@ -275,6 +275,8 @@ pub(crate) enum Loaded {
     /// Time to see whether the server answers at all when this send is still
     /// on its way.
     SendIsSlow { pending_post_id: String },
+    /// The same for a file.
+    UploadIsSlow { upload_id: String },
     /// Time to store again the sends the database could not take.
     StoreAgain,
     /// Events lost to a failing database ask for a full sync again.

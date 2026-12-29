@@ -5,6 +5,11 @@
 //! request, never follows a redirect to another host.
 
 use std::{path::PathBuf, sync::Arc};
+#[cfg(not(target_family = "wasm"))]
+use std::{
+    sync::atomic::{AtomicU64, Ordering},
+    time::Duration,
+};
 
 use bytes::Bytes;
 #[cfg(not(target_family = "wasm"))]
@@ -18,6 +23,51 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 use crate::{ApiError, Client, Fetched, Result, client::decode, models::FileInfo};
+
+/// How long an upload may stand still while there is more to send, and how long
+/// the server may take over the whole file. On a network that hangs it would
+/// otherwise wait for [`crate::client::UPLOAD_TIMEOUT`]. The system takes up to
+/// a few megabytes before they are sent, so slow networks need a while.
+#[cfg(not(target_family = "wasm"))]
+const STILL: Still = Still {
+    sending: Duration::from_secs(90),
+    answering: Duration::from_secs(5 * 60),
+};
+/// How long a download may stand still.
+#[cfg(not(target_family = "wasm"))]
+const NEXT_PIECE: Duration = Duration::from_secs(30);
+
+#[cfg(not(target_family = "wasm"))]
+#[derive(Clone, Copy)]
+struct Still {
+    sending: Duration,
+    answering: Duration,
+}
+
+/// Runs `upload`, unless what it has `sent` of `total` stays the same for too
+/// long.
+#[cfg(not(target_family = "wasm"))]
+async fn moving<T>(
+    upload: impl Future<Output = Result<T>>,
+    sent: &AtomicU64,
+    total: u64,
+    still: Still,
+) -> Result<T> {
+    let mut upload = std::pin::pin!(upload);
+    loop {
+        let before = sent.load(Ordering::Relaxed);
+        let wait = if before < total {
+            still.sending
+        } else {
+            still.answering
+        };
+        match crate::rt::timeout(wait, &mut upload).await {
+            Ok(done) => return done,
+            Err(_) if sent.load(Ordering::Relaxed) == before => return Err(ApiError::Timeout),
+            Err(_) => {}
+        }
+    }
+}
 
 /// Bytes handed to the connection between progress reports.
 #[cfg(not(target_family = "wasm"))]
@@ -185,15 +235,17 @@ impl Client {
 
     async fn upload_to(&self, path: &str, upload: Upload, progress: Progress) -> Result<Uploaded> {
         #[cfg(not(target_family = "wasm"))]
-        let file = {
+        let (file, sent, total) = {
             let (total, pieces) = upload.contents.open().await?;
-            let mut sent = 0u64;
+            let sent = Arc::new(AtomicU64::new(0));
             progress(0, total);
+            let counted = sent.clone();
             let pieces = pieces.inspect_ok(move |piece| {
-                sent += piece.len() as u64;
-                progress(sent, total);
+                let piece = piece.len() as u64;
+                progress(counted.fetch_add(piece, Ordering::Relaxed) + piece, total);
             });
-            Part::stream_with_length(reqwest::Body::wrap_stream(pieces), total)
+            let body = reqwest::Body::wrap_stream(pieces);
+            (Part::stream_with_length(body, total), sent, total)
         };
         // fetch() takes the whole body at once; progress jumps to done.
         #[cfg(target_family = "wasm")]
@@ -215,8 +267,10 @@ impl Client {
             .text("channel_id", upload.channel_id)
             .text("client_ids", upload.client_id)
             .part("files", file);
-        let response = self.send_multipart(path, form).await?;
-        decode(response).await
+        let send = async { decode(self.send_multipart(path, form).await?).await };
+        #[cfg(not(target_family = "wasm"))]
+        let send = moving(send, &sent, total, STILL);
+        send.await
     }
 
     /// `GET files/{file_id}` as it arrives, for saving a file (#151): hands
@@ -231,10 +285,17 @@ impl Client {
         file_id: &str,
         mut chunk: impl FnMut(&[u8], u64, Option<u64>) -> std::io::Result<()>,
     ) -> Result<u64> {
-        let mut response = self.send_long_get(&format!("files/{file_id}")).await?;
+        let path = format!("files/{file_id}");
+        let still = |_| ApiError::Timeout;
+        let start = crate::rt::timeout(NEXT_PIECE, self.send_long_get(&path));
+        let mut response = start.await.map_err(still)??;
         let total = response.content_length();
         let mut received = 0u64;
-        while let Some(piece) = response.chunk().await.map_err(ApiError::from_transport)? {
+        while let Some(piece) = crate::rt::timeout(NEXT_PIECE, response.chunk())
+            .await
+            .map_err(still)?
+            .map_err(ApiError::from_transport)?
+        {
             received += piece.len() as u64;
             chunk(&piece, received, total).map_err(|error| ApiError::Io(error.to_string()))?;
         }
@@ -315,7 +376,33 @@ impl Client {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::Duration;
+
+    use super::{STILL, moving};
     use crate::{ApiError, Client};
+
+    #[tokio::test(start_paused = true)]
+    async fn an_upload_that_stands_still_ends_and_a_slow_one_does_not() {
+        let start = tokio::time::Instant::now();
+        let sent = AtomicU64::new(3);
+        let hung = std::future::pending::<crate::Result<()>>();
+        let ended = moving(hung, &sent, 10, STILL).await;
+        assert_eq!(ended, Err(ApiError::Timeout));
+        assert_eq!(start.elapsed(), STILL.sending);
+
+        let sent = AtomicU64::new(0);
+        let slow = async {
+            for _ in 0..10 {
+                tokio::time::sleep(STILL.sending - Duration::from_secs(1)).await;
+                sent.fetch_add(1, Ordering::Relaxed);
+            }
+            // The server looks at the whole file.
+            tokio::time::sleep(STILL.answering - Duration::from_secs(1)).await;
+            Ok(())
+        };
+        assert_eq!(moving(slow, &sent, 10, STILL).await, Ok(()));
+    }
 
     fn client() -> Client {
         Client::new("https://chat.example.com/team-chat").unwrap()
