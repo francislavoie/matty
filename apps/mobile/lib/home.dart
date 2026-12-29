@@ -550,12 +550,8 @@ class const ChannelTile(final ChannelRow row, {super.key}) extends StatelessWidg
         row,
         child: HomeRow(
           icon: switch (row.kind) {
-            // As on the desktop and in Mattermost.
             _ when drafted => LucideIcons.pencil,
-            .public => LucideIcons.hash,
-            .private => LucideIcons.lock,
-            .group => LucideIcons.users,
-            .direct => LucideIcons.userRound,
+            final kind => channelIcon(kind),
           },
           picture: switch (row.userId) {
             final userId? when !drafted => PresenceAvatar(

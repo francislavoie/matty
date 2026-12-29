@@ -88,16 +88,12 @@ class _PrioritySheetState extends State<_PrioritySheet> {
 
   @override
   Widget build(BuildContext context) {
-    final text = TextTheme.of(context);
     return SheetRows([
       const SheetTitle('Message priority'),
       for (final level in [null, ...Priority.values])
-        ListTile(
-          minTileHeight: 52,
-
-          selected: level == _chosen,
-          title: Text(_name(level), style: text.bodyLarge),
-          trailing: level == _chosen ? const Icon(LucideIcons.check, size: 20) : null,
+        PickRow(
+          _name(level),
+          chosen: level == _chosen,
           onTap: () => setState(() => _chosen = level),
         ),
       if (widget.asksAck || _every != null) const Divider(),

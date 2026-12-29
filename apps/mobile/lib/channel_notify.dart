@@ -50,18 +50,12 @@ class const ChannelNotifyScreen(final ChannelRow channel, {super.key}) extends S
             builder: (chosen, choose) => Column(
               children: [
                 for (final level in [null, ...NotifyLevel.values])
-                  ListTile(
-                    minTileHeight: 52,
+                  PickRow(
+                    level == null
+                        ? 'My default (${notifyName(notify?.usual ?? .mentions)})'
+                        : notifyName(level),
                     enabled: !row.muted && notify != null,
-                    selected: notify != null && level == chosen,
-                    title: Text(
-                      level == null
-                          ? 'My default (${notifyName(notify?.usual ?? .mentions)})'
-                          : notifyName(level),
-                    ),
-                    trailing: notify != null && level == chosen
-                        ? const Icon(LucideIcons.check, size: 20)
-                        : null,
+                    chosen: notify != null && level == chosen,
                     onTap: () => choose(level),
                   ),
               ],
@@ -150,33 +144,16 @@ class _ChannelWordsScreenState extends State<ChannelWordsScreen> {
             'They stand out in messages here, on this phone only. They do not notify you: add a '
             'keyword under You, Notifications for that.',
           ),
-          for (final word in words)
-            ListTile(
-              minTileHeight: 52,
-              contentPadding: const .only(left: 16, right: 4),
-              title: Text(word),
-              trailing: IconButton(
-                tooltip: 'Remove $word',
-                onPressed: () => core.setChannelWords(id, [
-                  for (final other in words)
-                    if (other != word) other,
-                ]),
-                icon: const Icon(LucideIcons.x, size: 20),
-              ),
-            ),
-          Padding(
-            padding: const .fromLTRB(16, 16, 16, 0),
-            child: LabeledField(
-              label: 'Add a word',
-              controller: _word,
-              action: .done,
-              onSubmitted: add,
-              end: IconButton(
-                tooltip: 'Add word',
-                onPressed: add,
-                icon: const Icon(LucideIcons.plus, size: 20),
-              ),
-            ),
+          WordRows(
+            words,
+            controller: _word,
+            label: 'Add a word',
+            add: 'Add word',
+            onAdd: add,
+            onRemove: (word) => core.setChannelWords(id, [
+              for (final other in words)
+                if (other != word) other,
+            ]),
           ),
         ],
       ),

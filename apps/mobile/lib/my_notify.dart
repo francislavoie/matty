@@ -252,30 +252,13 @@ class _MyNotifyScreenState extends State<MyNotifyScreen> {
             'Keywords',
             about: 'These words count as a mention too. @${me.username} always does.',
           ),
-          for (final word in notify.keywords)
-            ListTile(
-              minTileHeight: 52,
-              contentPadding: const .only(left: 16, right: 4),
-              title: Text(word),
-              trailing: IconButton(
-                tooltip: 'Remove $word',
-                onPressed: () => rust.changeMyNotify(change: .removeKeyword(word)),
-                icon: const Icon(LucideIcons.x, size: 20),
-              ),
-            ),
-          Padding(
-            padding: const .fromLTRB(16, 16, 16, 0),
-            child: LabeledField(
-              label: 'Add a keyword',
-              controller: _word,
-              action: .done,
-              onSubmitted: _add,
-              end: IconButton(
-                tooltip: 'Add keyword',
-                onPressed: _add,
-                icon: const Icon(LucideIcons.plus, size: 20),
-              ),
-            ),
+          WordRows(
+            notify.keywords,
+            controller: _word,
+            label: 'Add a keyword',
+            add: 'Add keyword',
+            onAdd: _add,
+            onRemove: (word) => rust.changeMyNotify(change: .removeKeyword(word)),
           ),
           const SizedBox(height: 16),
           const Divider(),
@@ -440,31 +423,14 @@ class _MutedWordsScreenState extends State<MutedWordsScreen> with ForAccount {
             'Messages with one of these fold to a line with Show. Your own always show. '
             'They can still notify this phone.',
           ),
-          for (final word in choices.mutedWords())
-            ListTile(
-              minTileHeight: 52,
-              contentPadding: const .only(left: 16, right: 4),
-              title: Text(word),
-              trailing: IconButton(
-                tooltip: 'Remove $word',
-                onPressed: () => choices.unmuteWord(word: word),
-                icon: const Icon(LucideIcons.x, size: 20),
-              ),
-            ),
-          Padding(
-            padding: const .fromLTRB(16, 16, 16, 0),
-            child: LabeledField(
-              label: 'Add a word or phrase',
-              controller: _word,
-              action: .done,
-              problem: _problem,
-              onSubmitted: _add,
-              end: IconButton(
-                tooltip: 'Add word',
-                onPressed: _add,
-                icon: const Icon(LucideIcons.plus, size: 20),
-              ),
-            ),
+          WordRows(
+            choices.mutedWords(),
+            controller: _word,
+            label: 'Add a word or phrase',
+            add: 'Add word',
+            problem: _problem,
+            onAdd: _add,
+            onRemove: (word) => choices.unmuteWord(word: word),
           ),
         ],
       ),

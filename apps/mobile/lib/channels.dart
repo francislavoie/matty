@@ -186,13 +186,7 @@ class const _OpenChannelTile(
             child: Row(
               spacing: 12,
               children: [
-                Lead(
-                  Icon(
-                    channel.kind == .private ? LucideIcons.lock : LucideIcons.hash,
-                    size: 20,
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
+                Lead(Icon(channelIcon(channel.kind), size: 20, color: colors.onSurfaceVariant)),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: .start,

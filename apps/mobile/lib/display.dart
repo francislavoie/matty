@@ -161,13 +161,8 @@ class _ZoneScreenState extends State<ZoneScreen> {
   @override
   Widget build(BuildContext context) {
     final ZoneScreen(:zones, :phone, :chosen) = widget;
-    Widget row(String? zone, String label) => ListTile(
-      minTileHeight: 52,
-      selected: zone == chosen,
-      title: Text(label, style: TextTheme.of(context).bodyLarge),
-      trailing: zone == chosen ? const Icon(LucideIcons.check, size: 20) : null,
-      onTap: () => Navigator.pop(context, (zone,)),
-    );
+    Widget row(String? zone, String label) =>
+        PickRow(label, chosen: zone == chosen, onTap: () => Navigator.pop(context, (zone,)));
     final found = [
       for (final zone in zones)
         if (zoneName(zone).toLowerCase().contains(_filter)) zone,

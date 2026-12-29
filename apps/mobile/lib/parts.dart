@@ -845,6 +845,36 @@ class const PullToCatchUp({
   );
 }
 
+/// One of a few things to choose from, with a tick when it is the one.
+class const PickRow(
+  final String label, {
+  super.key,
+  required final bool chosen,
+  final bool enabled = true,
+  final double height = 52,
+  final Widget? leading,
+  required final VoidCallback onTap,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => ListTile(
+    minTileHeight: height,
+    enabled: enabled,
+    selected: chosen,
+    leading: leading,
+    title: Text(label, style: TextTheme.of(context).bodyLarge),
+    trailing: chosen ? const Icon(LucideIcons.check, size: 20) : null,
+    onTap: onTap,
+  );
+}
+
+/// The icon of a channel of some kind, as on the desktop and in Mattermost.
+IconData channelIcon(ChannelKind kind) => switch (kind) {
+  .public => LucideIcons.hash,
+  .private => LucideIcons.lock,
+  .group => LucideIcons.users,
+  .direct => LucideIcons.userRound,
+};
+
 /// What an empty list says, where the list could be pulled when it had rows:
 /// it still can, so that what is missing can be asked for.
 class const EmptyPull(final String text, {super.key, final Future<void> Function() ask = catchUp})
@@ -1128,12 +1158,10 @@ Future<T?> pickOne<T>(
   (context) => SheetRows([
     SheetTitle(title),
     for (final (choice, label) in choices)
-      ListTile(
-        minTileHeight: 52,
-        selected: choice == chosen,
+      PickRow(
+        label,
+        chosen: choice == chosen,
         leading: leading?.call(choice),
-        title: Text(label, style: TextTheme.of(context).bodyLarge),
-        trailing: choice == chosen ? const Icon(LucideIcons.check, size: 20) : null,
         onTap: () => Navigator.pop(context, choice),
       ),
   ]),

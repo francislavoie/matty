@@ -1190,10 +1190,7 @@ class _GuestChannelsScreenState extends State<_GuestChannelsScreen> {
                         checked: chosen,
                         child: ListTile(
                           minTileHeight: 52,
-                          leading: Icon(
-                            kind == .private ? LucideIcons.lock : LucideIcons.hash,
-                            size: 20,
-                          ),
+                          leading: Icon(channelIcon(kind), size: 20),
                           title: Text(name, style: TextTheme.of(context).bodyLarge),
                           trailing: Icon(
                             chosen ? LucideIcons.circleCheck : LucideIcons.circle,

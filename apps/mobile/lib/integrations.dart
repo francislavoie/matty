@@ -289,13 +289,7 @@ class _ChoiceScreenState extends State<ChoiceScreen> {
                 itemBuilder: (context, index) {
                   final choice = choices[index];
                   final chosen = _chosen.contains(choice);
-                  return ListTile(
-                    minTileHeight: 52,
-                    selected: chosen,
-                    title: Text(choice.label, style: TextTheme.of(context).bodyLarge),
-                    trailing: chosen ? const Icon(LucideIcons.check, size: 20) : null,
-                    onTap: () => _pick(choice),
-                  );
+                  return PickRow(choice.label, chosen: chosen, onTap: () => _pick(choice));
                 },
               ),
             },
@@ -618,13 +612,10 @@ mixin FillsIn<T extends StatefulWidget> on State<T> {
               for (final choice in list.listed)
                 Semantics(
                   inMutuallyExclusiveGroup: true,
-                  child: ListTile(
-                    minTileHeight: 44,
-                    selected: answer.chosen.contains(choice),
-                    title: Text(choice.label, style: TextTheme.of(context).bodyLarge),
-                    trailing: answer.chosen.contains(choice)
-                        ? const Icon(LucideIcons.check, size: 20)
-                        : null,
+                  child: PickRow(
+                    choice.label,
+                    height: 44,
+                    chosen: answer.chosen.contains(choice),
                     onTap: () => _changed(answer, () => answer.chosen = [choice]),
                   ),
                 ),

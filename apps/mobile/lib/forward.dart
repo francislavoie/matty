@@ -1,4 +1,3 @@
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'channels.dart';
@@ -213,14 +212,7 @@ class const _PlaceTile(final ChannelRow channel, {required final VoidCallback on
       minTileHeight: 60,
       leading: userId != null
           ? PresenceAvatar(userId: userId, name: name, presence: presence, size: 40)
-          : SizedBox.square(
-              dimension: 40,
-              child: Icon(switch (kind) {
-                .private => LucideIcons.lock,
-                .group => LucideIcons.users,
-                _ => LucideIcons.hash,
-              }, size: 20),
-            ),
+          : SizedBox.square(dimension: 40, child: Icon(channelIcon(kind), size: 20)),
       title: Text(name, style: TextTheme.of(context).bodyLarge),
       onTap: onTap,
     );

@@ -296,3 +296,50 @@ class const ShownOnce(final String about, {super.key, required final Map<String,
   String _inside(String name) =>
       name.startsWith(RegExp('[A-Z]{2}')) ? name : name[0].toLowerCase() + name.substring(1);
 }
+
+/// Words in rows, each with a way to remove it, and a box below to add one.
+class const WordRows(
+  final List<String> words, {
+  super.key,
+  required final TextEditingController controller,
+
+  /// What the box is called, and what its button does.
+  required final String label,
+  required final String add,
+  final String? problem,
+  required final VoidCallback onAdd,
+  required final ValueChanged<String> onRemove,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: .stretch,
+    children: [
+      for (final word in words)
+        ListTile(
+          minTileHeight: 52,
+          contentPadding: const .only(left: 16, right: 4),
+          title: Text(word),
+          trailing: IconButton(
+            tooltip: 'Remove $word',
+            onPressed: () => onRemove(word),
+            icon: const Icon(LucideIcons.x, size: 20),
+          ),
+        ),
+      Padding(
+        padding: const .fromLTRB(16, 16, 16, 0),
+        child: LabeledField(
+          label: label,
+          controller: controller,
+          action: .done,
+          problem: problem,
+          onSubmitted: onAdd,
+          end: IconButton(
+            tooltip: add,
+            onPressed: onAdd,
+            icon: const Icon(LucideIcons.plus, size: 20),
+          ),
+        ),
+      ),
+    ],
+  );
+}

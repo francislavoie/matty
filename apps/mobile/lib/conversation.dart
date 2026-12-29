@@ -1447,15 +1447,7 @@ class const ConversationStart(final ChannelRow channel, {super.key}) extends Sta
                 color: colors.surfaceContainer,
                 borderRadius: .circular(10),
               ),
-              child: Icon(
-                switch (kind) {
-                  .private => LucideIcons.lock,
-                  .group => LucideIcons.users,
-                  _ => LucideIcons.hash,
-                },
-                size: 24,
-                color: colors.onSurfaceVariant,
-              ),
+              child: Icon(channelIcon(kind), size: 24, color: colors.onSurfaceVariant),
             ),
           Text(name, style: text.titleLarge),
           Text(switch (kind) {
