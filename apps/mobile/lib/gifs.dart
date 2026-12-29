@@ -106,7 +106,8 @@ class _GifPickerState extends State<GifPicker> {
     final rows = (gifs.length + 1) ~/ 2;
     return ListView.builder(
       key: ValueKey(_query),
-      padding: const .symmetric(horizontal: 16),
+      // Its last row ends above the home indicator.
+      padding: pagePadding(context).copyWith(top: 0),
       keyboardDismissBehavior: .onDrag,
       itemCount: rows + (_next == null ? 0 : 1),
       itemBuilder: (context, index) => index == rows

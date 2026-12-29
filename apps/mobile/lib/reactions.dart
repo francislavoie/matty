@@ -207,7 +207,7 @@ class _WhoReactedState extends State<_WhoReacted> {
           // where it is.
           Flexible(
             child: SizedBox(
-              height: 64.0 * chips.fold(0, (sum, chip) => sum + chip.count).clamp(2, 8),
+              height: 60.0 * chips.fold(0, (sum, chip) => sum + chip.count).clamp(2, 8),
               child: ListView.builder(
                 itemCount: rows.length + (others > 0 ? 1 : 0),
                 itemBuilder: (context, index) {

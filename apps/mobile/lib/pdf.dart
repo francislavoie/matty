@@ -70,9 +70,9 @@ class _PdfScreenState extends State<PdfScreen> {
         onInteractionEnd: (_) => setState(() => _zoomed = _zoom.value.getMaxScaleOnAxis() > 1.01),
         child: ListView.separated(
           physics: _zoomed ? const NeverScrollableScrollPhysics() : null,
-          padding: .fromLTRB(12, 12, 12, 12 + MediaQuery.paddingOf(context).bottom),
+          padding: pagePadding(context),
           itemCount: widget.pages.length,
-          separatorBuilder: (_, _) => const SizedBox(height: 12),
+          separatorBuilder: (_, _) => const SizedBox(height: 16),
           itemBuilder: (context, index) => AspectRatio(
             aspectRatio: 1 / widget.pages[index],
             child: _Page(widget.path, index, of: widget.pages.length),

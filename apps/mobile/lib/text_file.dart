@@ -47,11 +47,11 @@ class _TextFileScreenState extends State<TextFileScreen> {
           : SelectionArea(
               child: ListView(
                 key: ValueKey(_source),
-                padding: .fromLTRB(0, 12, 0, 12 + MediaQuery.paddingOf(context).bottom),
+                padding: rowsPadding(context, top: 16),
                 children: [
                   if (_source ? sourceNote : shownNote case final note?)
                     Padding(
-                      padding: const .fromLTRB(16, 0, 16, 12),
+                      padding: const .fromLTRB(16, 0, 16, 16),
                       child: Text(
                         note,
                         style: TextTheme.of(context).bodySmall!

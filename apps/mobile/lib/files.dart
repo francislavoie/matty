@@ -12,6 +12,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'accounts.dart';
+import 'audio.dart';
 import 'conversation.dart';
 import 'core.dart';
 import 'dates.dart';
@@ -456,7 +457,7 @@ String fileSize(int bytes) => switch (bytes) {
 IconData fileIcon(String name) => switch (name.split('.').last.toLowerCase()) {
   'jpg' || 'jpeg' || 'png' || 'gif' || 'webp' || 'heic' || 'svg' => LucideIcons.fileImage,
   'mp4' || 'mov' || 'webm' || 'mkv' => LucideIcons.fileVideoCamera,
-  'mp3' || 'm4a' || 'wav' || 'ogg' || 'flac' => LucideIcons.fileHeadphone,
+  _ when isAudio(name) => LucideIcons.fileHeadphone,
   'csv' || 'xls' || 'xlsx' || 'numbers' => LucideIcons.fileSpreadsheet,
   'zip' || 'gz' || 'tar' || '7z' || 'rar' => LucideIcons.fileArchive,
   _ => LucideIcons.fileText,

@@ -97,7 +97,7 @@ class const WholeCode(final String code, {super.key, required final String langu
     ),
     body: SelectionArea(
       child: ListView(
-        padding: .fromLTRB(0, 12, 0, 12 + MediaQuery.paddingOf(context).bottom),
+        padding: rowsPadding(context, top: 16),
         children: [
           SingleChildScrollView(
             scrollDirection: .horizontal,

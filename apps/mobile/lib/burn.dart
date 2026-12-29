@@ -60,7 +60,8 @@ class const ConcealedMessage(final PostRow post, {super.key}) extends StatelessW
     final text = TextTheme.of(context);
     final after = rust.burnsAfter(channelId: post.channelId);
     return Container(
-      margin: const .symmetric(vertical: 8),
+      // As a file's card under a message.
+      margin: const .only(top: 8, bottom: 4),
       padding: const .all(12),
       decoration: BoxDecoration(
         border: .all(color: colors.outlineVariant),

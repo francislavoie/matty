@@ -378,7 +378,14 @@ class _SearchBoxState extends State<SearchBox> {
   @override
   void initState() {
     super.initState();
-    _text.addListener(() => widget.onChanged?.call(_text.text.trim()));
+    // Only for other words: the cursor moving is a change to the box too.
+    var last = _text.text.trim();
+    _text.addListener(() {
+      final now = _text.text.trim();
+      if (now == last) return;
+      last = now;
+      widget.onChanged?.call(now);
+    });
   }
 
   @override

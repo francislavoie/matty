@@ -1213,25 +1213,29 @@ class _NewMessageScreenState extends State<NewMessageScreen> with Waits {
             },
           ),
           if (_chosen.isNotEmpty)
-            SizedBox(
-              height: 44,
-              child: ListView(
-                scrollDirection: .horizontal,
-                padding: const .symmetric(horizontal: 16),
-                children: [
-                  for (final person in all ?? const <PersonRow>[])
-                    if (_chosen.contains(person.id))
-                      Padding(
-                        padding: const .only(right: 8),
-                        child: InputChip(
-                          materialTapTargetSize: .shrinkWrap,
-                          label: Text(person.name),
-                          deleteIcon: const Icon(LucideIcons.x, size: 20),
-                          onDeleted: () => _choose(person.id),
-                          deleteButtonTooltipMessage: 'Remove ${person.name}',
-                        ),
-                      ),
-                ],
+            // At least 44, and more when the phone shows text larger.
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Align(
+                alignment: .centerLeft,
+                child: SingleChildScrollView(
+                  scrollDirection: .horizontal,
+                  padding: const .symmetric(horizontal: 16),
+                  child: Row(
+                    spacing: 8,
+                    children: [
+                      for (final person in all ?? const <PersonRow>[])
+                        if (_chosen.contains(person.id))
+                          InputChip(
+                            materialTapTargetSize: .shrinkWrap,
+                            label: Text(person.name),
+                            deleteIcon: const Icon(LucideIcons.x, size: 20),
+                            onDeleted: () => _choose(person.id),
+                            deleteButtonTooltipMessage: 'Remove ${person.name}',
+                          ),
+                    ],
+                  ),
+                ),
               ),
             ),
           Expanded(
@@ -1247,22 +1251,8 @@ class _NewMessageScreenState extends State<NewMessageScreen> with Waits {
                       final id = people[index].id;
                       return PersonTile(
                         people[index],
+                        chosen: _chosen.contains(id),
                         onTap: () => _choose(id),
-                        end: Padding(
-                          padding: const .all(12),
-                          child: _chosen.contains(id)
-                              ? Icon(
-                                  LucideIcons.circleCheck,
-                                  size: 24,
-                                  color: ColorScheme.of(context).primary,
-                                  semanticLabel: 'Chosen',
-                                )
-                              : Icon(
-                                  LucideIcons.circle,
-                                  size: 24,
-                                  color: ColorScheme.of(context).outline,
-                                ),
-                        ),
                       );
                     },
                   ),

@@ -109,8 +109,10 @@ class _EmojiPickerState extends State<EmojiPicker> {
                     onChanged: (text) => setState(() => _filter = text.toLowerCase()),
                   ),
                 ),
+                // 44 wide around an emoji of 24: what is seen ends 16 from the side.
                 const _ToneButton(),
-                const SizedBox(width: 8),
+                // Off the scale: with the 10 inside the button it makes 16.
+                const SizedBox(width: 6),
               ],
             ),
             Expanded(
