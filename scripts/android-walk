@@ -458,6 +458,112 @@ def walk_photo():
     shot("photo-sent", wait=3)
 
 
+def take_photo(name):
+    """Takes one with whatever camera is in front, past what it asks first."""
+    shutter = re.compile("^(Shutter|Shutter button|Take photo)$", re.I)
+    for _ in range(6):
+        found = find(shutter, wait=3)
+        if found:
+            break
+        asks = find(re.compile("^(Deny|Don.t allow|Next|Continue|Got it|While using the app)$", re.I), wait=2)
+        if asks:
+            tap(asks)
+    shot(f"{name}-camera")
+    tap(shutter)
+    tap(re.compile("^(Done|OK|Use photo|Accept)$", re.I), wait=15)
+
+
+def walk_camera():
+    tap(row("Random"))
+    tap("Add to message")
+    tap("Take a photo")
+    take_photo("first")
+    shot("photo-taken", wait=5)
+    tap("Send")
+    shot("photo-taken-sent", wait=4)
+    # Android ends Matty while the camera is open, as phones with little memory do.
+    tap("Add to message")
+    tap("Take a photo")
+    time.sleep(3)
+    sh(f"su 0 kill -9 $(pidof {APP})")
+    take_photo("second")
+    shot("photo-after-return", wait=8)
+    home()
+    tap(row("Random"))
+    shot("photo-kept", wait=3)
+    need("Send")
+
+
+def walk_lock():
+    """A second server, one that wants the phone's own lock on the app.
+
+    It is the made-up one of the design document, in a Dart of its own. Its
+    screens may not be pictured, so the lists of what they say count here.
+    """
+    if int(sh("getprop ro.build.version.sdk")) < 26:
+        return print("This Android can only be given a PIN by hand.")
+    root = Path(__file__).resolve().parents[1]
+    subprocess.run(
+        ["docker", "run", "-d", "-i", "--rm", "--network", "host", "-v", f"{root}:/matty:ro", "dart:stable",
+         "dart", "/matty/scripts/design-doc/phone/server.dart"], check=True)
+    for _ in range(60):
+        if not subprocess.run(["curl", "-s", "-o", "/dev/null", "http://localhost:8067"]).returncode:
+            break
+        time.sleep(1)
+    adb("reverse", "tcp:8067", "tcp:8067")
+    tap(re.compile("^localhost:8065"))
+    shot("servers")
+    tap("Add a server")
+    time.sleep(1)
+    tap([n for n in screen() if n.kind == "EditText"][0])
+    write("http://localhost:8067")
+    key("ENTER")
+    shot("no-screen-lock", wait=4)
+    need(re.compile("only opens on phones with a screen lock"), wait=10)
+    print("lock:", sh("locksettings set-pin 1234"))
+    try:
+        tap("Continue")
+        shot("asks", wait=4)
+        write("1234")
+        key("ENTER")
+        need(re.compile("assword"), wait=20)
+        tap([n for n in screen() if n.kind == "EditText"][0])
+        write("ada")
+        tap([n for n in screen() if n.kind == "EditText"][1])
+        write("right")
+        key("ENTER")
+        shot("terms", wait=6)
+        tap("I Agree")
+        need(re.compile("Activity, Tab "), wait=20)
+        shot("second-server")
+        # Away and back within reach, then started again.
+        key("HOME")
+        time.sleep(2)
+        launch()
+        shot("second-server-back", wait=3)
+        sh(f"am force-stop {APP}")
+        launch()
+        shot("asks-again", wait=5)
+        # The first may only close the keyboard.
+        for _ in range(2):
+            if not find(re.compile("is locked$"), wait=2):
+                back()
+        shot("locked")
+        tap(re.compile("^Go to localhost:8065"))
+        need(re.compile("Activity, Tab "), wait=20)
+        shot("first-server", wait=2)
+        tap(re.compile("^localhost:8065"))
+        tap(re.compile(r"(^|, )Example\b"))
+        shot("asks-for-the-second", wait=4)
+        write("1234")
+        key("ENTER")
+        # The made-up server forgets that its terms were agreed to.
+        need("I Agree", wait=20)
+        shot("unlocked", wait=2)
+    finally:
+        print("unlock:", sh("locksettings clear --old 1234"))
+
+
 def walk_edit():
     """Back gives up a change, and then leaves the channel."""
     tap(row("Random"))
@@ -529,8 +635,11 @@ def walk_notifications():
     say(direct, "The build is ready")
     say(town, "@tester please have a look")
     text = shade("shade")
-    for words in "Are you there?", "The build is ready", "please have a look":
+    for words in "The build is ready", "please have a look":
         expect(words, text)
+    # Android 7 says the same of a folded one as of an open one, so it stays folded.
+    if int(sh("getprop ro.build.version.sdk")) >= 26:
+        expect("Are you there?", text)
     # The conversation that is on screen stays quiet, and takes its own away.
     tap(re.compile("please have a look"))
     shot("opened-from-shade", wait=4)
@@ -559,7 +668,7 @@ def walk_notifications():
     # Android has closed Matty meanwhile.
     sh("cmd statusbar collapse")
     say(direct, "Lunch?")
-    sh(f"am kill {APP}")
+    sh(f"su 0 kill -9 $(pidof {APP})")
     time.sleep(1)
     print("running:", sh(f"pidof {APP}"))
     expect("Lunch?", shade("shade-closed"))
