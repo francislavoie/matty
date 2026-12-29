@@ -293,10 +293,9 @@ fn ai_generated(post: &ApiPost) -> Option<SharedString> {
     })
 }
 
-/// The offer under the server's "did not get notified by this mention"
-/// message, as the official client adds it (#1018): a link that adds the
-/// people to the channel.
-fn add_to_channel_offer(post: &ApiPost) -> Option<String> {
+/// The link that adds the people the server's "did not get notified by this
+/// mention" message names to the channel.
+pub(crate) fn add_to_channel_link(post: &ApiPost) -> Option<String> {
     let ids: Vec<&str> = post
         .props
         .get("add_channel_member")?
@@ -309,11 +308,16 @@ fn add_to_channel_offer(post: &ApiPost) -> Option<String> {
     if ids.is_empty() || post.channel_id.is_empty() {
         return None;
     }
-    let link = format!(
+    Some(format!(
         "matty://add-to-channel/{}/{}",
         post.channel_id,
         ids.join(",")
-    );
+    ))
+}
+
+/// The offer under that message, as the official client adds it (#1018).
+fn add_to_channel_offer(post: &ApiPost) -> Option<String> {
+    let link = add_to_channel_link(post)?;
     Some(crate::t!("chan-add-mentioned", link = link).to_string())
 }
 

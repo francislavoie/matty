@@ -2819,6 +2819,13 @@ impl Live {
         }
     }
 
+    /// Whether the server offered the add-to-channel link `url` under one of
+    /// its ephemeral messages. Anyone can type such a link into a message.
+    pub fn offered_to_add(&self, url: &str) -> bool {
+        let mut kept = self.view.interactive.ephemeral().iter();
+        kept.any(|post| crate::transcript::add_to_channel_link(post).as_deref() == Some(url))
+    }
+
     /// Forgets an ephemeral message the user dismissed. The view it was
     /// dismissed in has already removed it; the other one, channel or
     /// thread, drops it with the update.

@@ -9401,11 +9401,17 @@ impl MainWindow {
                 }
             }
             LinkTarget::Nothing => LinkOutcome::Nothing,
-            // Only from a message, never from a link the OS hands over.
+            // Only the server's own offer, never a link somebody typed into a
+            // message or one the OS hands over.
             LinkTarget::AddToChannel {
                 channel_id,
                 user_ids,
-            } if external => {
+            } if external
+                && self
+                    .live
+                    .as_ref()
+                    .is_some_and(|live| live.offered_to_add(url)) =>
+            {
                 self.send(Request::AddMembers {
                     channel_id,
                     user_ids,

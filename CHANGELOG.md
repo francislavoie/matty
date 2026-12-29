@@ -15,6 +15,7 @@ Fixed, Removed.
 
 ### Fixed
 
+- A link in a message can no longer add people to a channel when you click it. Only the server's own offer, under its notice that somebody you mentioned isn't in the channel, does that.
 - A link to a reply opens its thread, at the reply, as the Mattermost web app does. It used to open only the channel, which doesn't show replies. **Jump** on a quoted reply does the same.
 - In Compact display, long messages wrap instead of being cut off at the right edge. The name stays on the first line of the message, also when the message has a code block. In a narrow thread the text goes under the name.
 - File cards on a message that don't fit beside each other go on the next line, where the last one was cut off in a narrow window.

@@ -358,3 +358,57 @@ fn a_quoted_reply_opens_its_thread(cx: &mut gpui_kit::TestAppContext) {
     let shown = view.read_with(cx, |this, _| this.selected_channel.clone());
     assert_eq!(shown.as_deref(), Some("general"));
 }
+
+/// The people the window asked sync to add, by channel.
+fn added(sent: &[Command]) -> Vec<(String, Vec<String>)> {
+    sent.iter()
+        .filter_map(|command| match command {
+            Command::Request(Request::AddMembers {
+                channel_id,
+                user_ids,
+            }) => Some((channel_id.clone(), user_ids.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Anyone can type a `matty://add-to-channel` link into a message, under
+/// any words, so only the one the server offered adds people.
+#[gpui_kit::test]
+fn only_the_servers_offer_adds_people_to_a_channel(cx: &mut gpui_kit::TestAppContext) {
+    use crate::window_host::WindowHost as _;
+    let (view, _sender, cx) = super::switch_tests::launch(cx);
+    let offer = "matty://add-to-channel/town/u-ana";
+    let click = |url: &'static str, cx: &mut VisualTestContext| {
+        view.update_in(cx, |this, window, cx| {
+            this.open_link(url.into(), window, cx)
+        });
+        added(&sent(&view, cx))
+    };
+    assert!(click(offer, cx).is_empty(), "nothing was offered");
+
+    let message = matty_api::models::Post {
+        id: "e1".into(),
+        channel_id: "town".into(),
+        kind: crate::interactive::EPHEMERAL.into(),
+        props: serde_json::from_value(serde_json::json!({
+            "add_channel_member": { "not_in_channel_user_ids": ["u-ana"] }
+        }))
+        .unwrap(),
+        ..Default::default()
+    };
+    view.update_in(cx, |this, window, cx| {
+        this.apply(&ChangeSet::Ephemeral(Arc::new(message)), window, cx)
+    });
+    for other in [
+        "matty://add-to-channel/town/u-eve",
+        "matty://add-to-channel/town/u-ana,u-eve",
+        "matty://add-to-channel/secret/u-ana",
+    ] {
+        assert!(click(other, cx).is_empty(), "{other}");
+    }
+    assert_eq!(
+        click(offer, cx),
+        [("town".to_owned(), vec!["u-ana".to_owned()])]
+    );
+}
