@@ -1238,7 +1238,8 @@ impl Session {
     pub fn load_members(&self, channel_id: String) {
         let mut state = lock(&self.state);
         if state.demo {
-            // Everyone in the made-up workspace is in its channels.
+            // Everyone in the made-up workspace is in its channels, so there
+            // is nobody to add either.
             state.demo_members = Some(channel_id);
             self.send(Command::FindPeople {
                 team_id: state.team.clone(),
@@ -1250,6 +1251,10 @@ impl Session {
 
     pub fn find_addable(&self, channel_id: String) {
         let state = lock(&self.state);
+        if state.demo {
+            drop(state);
+            return self.load_members(channel_id);
+        }
         let open = state.open.get(&channel_id);
         self.send(Request::NonMembers {
             team_id: state.team.clone(),
@@ -2559,6 +2564,10 @@ impl State {
                 ChangeSet::People { team_id, users } => {
                     if let Some(channel_id) = self.demo_members.take() {
                         let rows = self.people(&users, true);
+                        events.push(CoreEvent::Addable {
+                            channel_id: channel_id.clone(),
+                            rows: Vec::new(),
+                        });
                         events.push(CoreEvent::Members { channel_id, rows });
                     } else if team_id == self.team {
                         // Some servers only let people of one team write to
