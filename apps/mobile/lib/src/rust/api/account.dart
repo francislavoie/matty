@@ -401,6 +401,9 @@ class ServerInfo {
   /// The address as people write it, without `https://`.
   final String host;
 
+  /// What an account on it has as its `AccountInfo::address`.
+  final String address;
+
   /// It takes the name and password of its own accounts.
   final bool password;
 
@@ -426,6 +429,7 @@ class ServerInfo {
   const ServerInfo({
     required this.url,
     required this.host,
+    required this.address,
     required this.password,
     required this.ldap,
     required this.browser,
@@ -439,6 +443,7 @@ class ServerInfo {
   int get hashCode =>
       url.hashCode ^
       host.hashCode ^
+      address.hashCode ^
       password.hashCode ^
       ldap.hashCode ^
       browser.hashCode ^
@@ -454,6 +459,7 @@ class ServerInfo {
           runtimeType == other.runtimeType &&
           url == other.url &&
           host == other.host &&
+          address == other.address &&
           password == other.password &&
           ldap == other.ldap &&
           browser == other.browser &&

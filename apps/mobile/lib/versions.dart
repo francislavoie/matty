@@ -13,10 +13,12 @@ import 'src/rust/api/rows.dart';
 Future<void> openVersions(BuildContext context, PostRow post) async {
   final core = Core.read(context);
   core.versions.remove(post.id);
-  unawaited(rust.loadVersions(postId: post.id));
-  await core.until(() => core.versions.containsKey(post.id), const Duration(milliseconds: 400));
-  if (!context.mounted) return;
-  await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => VersionsScreen(post)));
+  await openList(
+    context,
+    load: () => rust.loadVersions(postId: post.id),
+    ready: () => core.versions.containsKey(post.id),
+    builder: (_) => VersionsScreen(post),
+  );
 }
 
 /// What one of the user's messages says and said, to bring an earlier version

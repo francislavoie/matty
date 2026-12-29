@@ -204,7 +204,7 @@ Future<void> showFoundMenu(BuildContext context, ActivityRow row, {bool unpins =
       'Copy link',
       () {
         Clipboard.setData(ClipboardData(text: rust.linkTo(postId: row.postId)));
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Link copied')));
+        say(context, 'Link copied');
       },
     ),
     if (row.rootId.isNotEmpty)

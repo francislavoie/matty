@@ -8,11 +8,20 @@ import 'src/rust/api/you.dart' as rust;
 
 /// How names, times, messages and channels show. The server keeps it, so it is
 /// the same on the user's other devices.
-class const DisplayScreen({super.key}) extends StatelessWidget {
+class const DisplayScreen({super.key}) extends StatefulWidget {
+  @override
+  State<DisplayScreen> createState() => _DisplayScreenState();
+}
+
+class _DisplayScreenState extends State<DisplayScreen> {
+  /// As last known: when the session ends, this is still there to slide away.
+  late Me _me;
+
   @override
   Widget build(BuildContext context) {
     final core = Core.of(context);
-    final display = core.me!.display;
+    final me = _me = core.me ?? _me;
+    final display = me.display;
     // Without a connection the server would not hear of a change.
     ValueChanged<T>? change<T>(DisplayChange Function(T) to) =>
         core.online ? (value) => rust.changeDisplay(change: to(value)) : null;
@@ -46,7 +55,7 @@ class const DisplayScreen({super.key}) extends StatelessWidget {
             onChanged: change(DisplayChange.clock),
           ),
           Kept(
-            value: core.me!.zone.picked,
+            value: me.zone.picked,
             onChanged: (zone) => rust.changeZone(zone: zone),
             builder: (picked, change) => SettingRow(
               LucideIcons.globe,
@@ -60,7 +69,7 @@ class const DisplayScreen({super.key}) extends StatelessWidget {
                       final chosen = await Navigator.push(
                         context,
                         MaterialPageRoute<(String?,)>(
-                          builder: (_) => ZoneScreen(zones, core.me!.zone.phone, chosen: picked),
+                          builder: (_) => ZoneScreen(zones, me.zone.phone, chosen: picked),
                         ),
                       );
                       if (chosen case (final zone,)) change(zone);

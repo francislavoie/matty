@@ -73,11 +73,7 @@ Future<void> showChannelMenu(BuildContext context, ChannelRow row) {
         () =>
             row.muted ? rust.muteChannel(channelId: row.id, mute: false) : chooseMute(context, row),
       ),
-      (
-        LucideIcons.info,
-        'Details',
-        () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ChannelDetails(row))),
-      ),
+      (LucideIcons.info, 'Details', () => openDetails(context, row)),
       if (row.kind case .public || .private)
         (LucideIcons.link, 'Copy link', () => copyChannelLink(context, row)),
       (LucideIcons.folderInput, 'Move to section', () => _moveTo(context, row, place)),

@@ -87,7 +87,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1916660717;
+  int get rustContentHash => -569402607;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -1177,6 +1177,8 @@ abstract class RustLibApi extends BaseApi {
     required String files,
     required String cache,
   });
+
+  Future<void> crateApiActionsWatchChannel({required String channelId});
 
   String crateApiAccountWithSecret({
     required String account,
@@ -9973,6 +9975,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiActionsWatchChannel({required String channelId}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(channelId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 283,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiActionsWatchChannelConstMeta,
+        argValues: [channelId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiActionsWatchChannelConstMeta =>
+      const TaskConstMeta(debugName: "watch_channel", argNames: ["channelId"]);
+
+  @override
   String crateApiAccountWithSecret({
     required String account,
     required String secret,
@@ -9986,7 +10016,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 283,
+            funcId: 284,
           )!;
         },
         codec: SseCodec(
@@ -10014,7 +10044,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 284,
+            funcId: 285,
             port: port_,
           );
         },
@@ -10041,7 +10071,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 285,
+            funcId: 286,
             port: port_,
           );
         },
@@ -13252,18 +13282,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ServerInfo dco_decode_server_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 9)
-      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
     return ServerInfo(
       url: dco_decode_String(arr[0]),
       host: dco_decode_String(arr[1]),
-      password: dco_decode_bool(arr[2]),
-      ldap: dco_decode_bool(arr[3]),
-      browser: dco_decode_list_browser_choice(arr[4]),
-      forgotPassword: dco_decode_opt_String(arr[5]),
-      signUp: dco_decode_opt_String(arr[6]),
-      secret: dco_decode_String(arr[7]),
-      rules: dco_decode_phone_rules(arr[8]),
+      address: dco_decode_String(arr[2]),
+      password: dco_decode_bool(arr[3]),
+      ldap: dco_decode_bool(arr[4]),
+      browser: dco_decode_list_browser_choice(arr[5]),
+      forgotPassword: dco_decode_opt_String(arr[6]),
+      signUp: dco_decode_opt_String(arr[7]),
+      secret: dco_decode_String(arr[8]),
+      rules: dco_decode_phone_rules(arr[9]),
     );
   }
 
@@ -17704,6 +17735,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_url = sse_decode_String(deserializer);
     var var_host = sse_decode_String(deserializer);
+    var var_address = sse_decode_String(deserializer);
     var var_password = sse_decode_bool(deserializer);
     var var_ldap = sse_decode_bool(deserializer);
     var var_browser = sse_decode_list_browser_choice(deserializer);
@@ -17714,6 +17746,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return ServerInfo(
       url: var_url,
       host: var_host,
+      address: var_address,
       password: var_password,
       ldap: var_ldap,
       browser: var_browser,
@@ -21683,6 +21716,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.url, serializer);
     sse_encode_String(self.host, serializer);
+    sse_encode_String(self.address, serializer);
     sse_encode_bool(self.password, serializer);
     sse_encode_bool(self.ldap, serializer);
     sse_encode_list_browser_choice(self.browser, serializer);

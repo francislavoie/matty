@@ -106,8 +106,7 @@ class const OwnLinksScreen(final String channelId, {super.key}) extends Stateles
                           'Copy link',
                           () {
                             Clipboard.setData(ClipboardData(text: link.url));
-                            ScaffoldMessenger.of(context)
-                                .showSnackBar(const SnackBar(content: Text('Link copied')));
+                            say(context, 'Link copied');
                           },
                         ),
                       ],

@@ -667,6 +667,13 @@ impl Session {
         }
     }
 
+    /// Has the engine say what there is to know about a channel that no
+    /// conversation shows, as it does for an open one. Nothing is marked read.
+    /// `close_channel` ends it.
+    pub fn watch_channel(&self, channel_id: String) {
+        self.send(Command::OpenChannel { channel_id });
+    }
+
     pub fn close_channel(&self, channel_id: String) {
         let mut state = lock(&self.state);
         state.posts.remove(&channel_id);

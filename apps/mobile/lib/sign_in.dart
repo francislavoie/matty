@@ -75,7 +75,7 @@ class _ServerScreenState extends State<ServerScreen> with _Asks {
         _secretFocus.requestFocus();
       case rust.ServerAnswer_Found(:final server):
         final core = Core.read(context);
-        problem = await core.guard.admit(server.rules, server.host, server.url);
+        problem = await core.guard.admit(server.rules, server.host, server.address);
         if (problem == null && mounted) _push(context, SignInScreen(server));
       case rust.ServerAnswer_Failed(:final message):
         problem = message;
@@ -143,7 +143,7 @@ class _ServerScreenState extends State<ServerScreen> with _Asks {
               if (!account.expired)
                 TextButton(
                   onPressed: busy ? null : () => core.show(account),
-                  child: Text('Go to ${account.info.host}', textAlign: .center),
+                  child: Text('Go to ${account.exactName}', textAlign: .center),
                 ),
         ]),
       ],

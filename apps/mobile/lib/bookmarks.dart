@@ -41,7 +41,7 @@ VoidCallback? _menu(BuildContext screen, String channelId, Bookmark bookmark) {
         'Copy link',
         () {
           Clipboard.setData(ClipboardData(text: link));
-          ScaffoldMessenger.of(screen).showSnackBar(const SnackBar(content: Text('Link copied')));
+          say(screen, 'Link copied');
         },
       ),
     if (rights?.canEdit ?? false)
@@ -283,7 +283,7 @@ class _BookmarkScreenState extends State<BookmarkScreen> with ForAccount {
     if (problem != null) return setState(() => _problem = problem);
     if (widget.file case final file?) {
       final core = Core.read(context);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Adding ${file.name}…')));
+      say(context, 'Adding ${file.name}…');
       Navigator.pop(context);
       final read = await rust.addBookmarkFile(
         account: account,

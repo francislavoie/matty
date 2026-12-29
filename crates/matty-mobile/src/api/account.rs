@@ -32,6 +32,8 @@ pub struct ServerInfo {
     pub url: String,
     /// The address as people write it, without `https://`.
     pub host: String,
+    /// What an account on it has as its `AccountInfo::address`.
+    pub address: String,
     /// It takes the name and password of its own accounts.
     pub password: bool,
     /// It takes those of the company's directory (AD/LDAP).

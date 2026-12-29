@@ -58,8 +58,7 @@ class _FlagScreenState extends State<FlagScreen> with ForAccount {
       reason: reason,
       comment: _comment.text,
     );
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('Message sent to Content Reviewers.')));
+    say(context, 'Message sent to Content Reviewers.');
     Navigator.pop(context);
   }
 

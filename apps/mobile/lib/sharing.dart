@@ -72,9 +72,11 @@ class Sharing(final MattyCore _core, final GlobalKey<NavigatorState> _navigator)
       _waits = false;
       // The sign-in screens close first.
       await WidgetsBinding.instance.endOfFrame;
+      // Taken once: the phone hands it over only the first time.
+      final shared = _take();
       _navigator.currentState
         ?..popUntil((route) => route.isFirst)
-        ..push(MaterialPageRoute<void>(builder: (_) => ShareScreen(_take())));
+        ..push(MaterialPageRoute<void>(builder: (_) => ShareScreen(shared)));
     } finally {
       _looking = false;
     }

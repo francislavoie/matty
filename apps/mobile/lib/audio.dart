@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'core.dart';
 import 'files.dart';
 import 'src/rust/api/rows.dart';
 
@@ -34,6 +35,26 @@ class _Player extends ChangeNotifier {
   Timer? _look;
 
   late final _app = AppLifecycleListener(onHide: () => unawaited(pause()));
+
+  /// Where the file is from, and which workspace was open there.
+  MattyCore? _core;
+  int _workspace = 0;
+
+  /// Stops when [core] opens another server: nothing there could stop it.
+  void stay(MattyCore core) {
+    if (_core != core) {
+      _core?.removeListener(_left);
+      _core = core..addListener(_left);
+    }
+    _workspace = core.workspace;
+  }
+
+  void _left() {
+    if (_core?.workspace == _workspace || file == null) return;
+    unawaited(pause());
+    file = null;
+    notifyListeners();
+  }
 
   /// Plays the file at [path] from its start, or says that the phone cannot.
   Future<bool> open(String id, String path) async {
@@ -109,6 +130,7 @@ class const AudioFile(final FileRow file, {super.key}) extends StatelessWidget {
     if (_player.file == file.id) return _player.playing ? _player.pause() : _player.play();
     final path = await fetchFile(context, file.id, file.name);
     if (path == null || !context.mounted) return;
+    _player.stay(Core.read(context));
     // The phone may have an app for a kind that it cannot play itself.
     if (!await _player.open(file.id, path) && context.mounted) {
       await openFile(context, file.id, file.name);

@@ -779,7 +779,7 @@ Future<void> showSheet(
   'Copy ${what.toLowerCase()}',
   () {
     Clipboard.setData(ClipboardData(text: text));
-    ScaffoldMessenger.of(screen).showSnackBar(SnackBar(content: Text('$what copied')));
+    say(screen, '$what copied');
   },
 );
 
@@ -1305,6 +1305,11 @@ Future<bool> confirm(
       ),
     ) ??
     false;
+
+/// Says something at the bottom of the screen, in place of what was said there.
+void say(BuildContext context, String text) => ScaffoldMessenger.of(context)
+  ..hideCurrentSnackBar()
+  ..showSnackBar(SnackBar(content: Text(text)));
 
 /// Asks for a list and opens its screen once it is [ready], or takes too long,
 /// or could not be loaded. [Waits] tells the last two apart. A second tap

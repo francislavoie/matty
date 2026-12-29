@@ -206,9 +206,7 @@ Future<void> _showStorage(BuildContext context) async {
               await rust.freeStorage();
               core.forgetDownloads();
               if (!context.mounted) return;
-              ScaffoldMessenger.of(context)
-                ..hideCurrentSnackBar()
-                ..showSnackBar(SnackBar(content: Text('${fileSize(used)} freed.')));
+              say(context, '${fileSize(used)} freed.');
             },
           ),
   );

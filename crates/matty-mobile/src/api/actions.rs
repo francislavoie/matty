@@ -112,6 +112,12 @@ pub fn open_channel(channel_id: String) {
     session().open_channel(channel_id);
 }
 
+/// Starts sending what `ChannelAbout` says of a channel that no conversation
+/// shows, for its details. Marks nothing read. `close_channel` stops it.
+pub fn watch_channel(channel_id: String) {
+    session().watch_channel(channel_id);
+}
+
 /// Fetches the last message of a conversation whose `ChannelRow::preview` is
 /// empty although it has messages.
 pub fn load_preview(channel_id: String) {

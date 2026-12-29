@@ -12,16 +12,15 @@ import 'src/rust/api/actions.dart' as rust;
 import 'src/rust/api/groups.dart' as rust;
 import 'src/rust/api/rows.dart';
 
-/// How long a list may take before its screen opens without it.
-const _patience = Duration(milliseconds: 400);
-
 /// Opens a user group with who is in it.
 Future<void> openGroup(BuildContext context, rust.GroupRow group) async {
   final core = Core.read(context);
-  unawaited(rust.loadGroupPeople(groupId: group.id));
-  await core.until(() => core.members.containsKey(group.id), _patience);
-  if (!context.mounted) return;
-  await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => GroupScreen(group)));
+  await openList(
+    context,
+    load: () => rust.loadGroupPeople(groupId: group.id),
+    ready: () => core.members.containsKey(group.id),
+    builder: (_) => GroupScreen(group),
+  );
 }
 
 enum _Showing { all, mine, archived }
@@ -365,7 +364,7 @@ class _GroupEditScreenState extends State<GroupEditScreen> {
               }),
             ),
           ),
-          const SliverPadding(padding: .only(bottom: 16)),
+          SliverPadding(padding: rowsPadding(context)),
         ],
       ),
     );

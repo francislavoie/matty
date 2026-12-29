@@ -40,8 +40,13 @@ import 'theme.dart';
 import 'transitions.dart';
 import 'writing.dart';
 
-/// Room under the newest message to say who is typing.
-const _typingRoom = 22.0;
+/// Room under the newest message to say who is typing: a line of small text
+/// and 4 under it, at the size the phone shows text in.
+double _typingRoom(BuildContext context) {
+  final style = TextTheme.of(context).bodySmall!;
+  final line = MediaQuery.textScalerOf(context).scale(style.fontSize!) * style.height!;
+  return line.ceilToDouble() + 4;
+}
 
 /// Opens a channel, or the thread [rootId] starts. Its messages come from the
 /// phone in a few milliseconds, so it waits for them: the screen slides in
@@ -1072,7 +1077,7 @@ class _ConversationState extends State<Conversation> with ForAccount {
                                             parent: const AlwaysScrollableScrollPhysics(),
                                           ),
                                           keyboardDismissBehavior: .onDrag,
-                                          padding: const .only(top: 8, bottom: _typingRoom),
+                                          padding: .only(top: 8, bottom: _typingRoom(context)),
                                           itemCount: posts.length,
                                           // A row keeps its state when a newer one moves it up.
                                           findChildIndexCallback: (key) {
@@ -1260,7 +1265,7 @@ class _ConversationState extends State<Conversation> with ForAccount {
       slivers: [
         SliverPadding(
           key: _newer,
-          padding: const .only(bottom: _typingRoom),
+          padding: .only(bottom: _typingRoom(context)),
           sliver: SliverList.builder(
             itemCount: posts.length - 1 - center,
             itemBuilder: (context, index) => _row(posts, center + 1 + index),

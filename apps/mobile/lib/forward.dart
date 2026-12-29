@@ -23,9 +23,7 @@ Future<void> forwardMessage(BuildContext context, String postId) async {
     ForwardPlace_Unknown() => null,
   };
   if (screen == null) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Open the message in its channel to forward it.')));
+    say(context, 'Open the message in its channel to forward it.');
     return;
   }
   await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => screen));
@@ -268,8 +266,7 @@ class _ForwardScreenState extends State<ForwardScreen> with ForAccount {
       channelId: channel.id,
       comment: _comment.text,
     );
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text('Forwarded to ${widget.name}')));
+    say(context, 'Forwarded to ${widget.name}');
     Navigator.pop(context, true);
   }
 

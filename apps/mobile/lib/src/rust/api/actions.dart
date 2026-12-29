@@ -106,6 +106,11 @@ Future<void> closeAnnouncement() =>
 Future<void> openChannel({required String channelId}) =>
     RustLib.instance.api.crateApiActionsOpenChannel(channelId: channelId);
 
+/// Starts sending what `ChannelAbout` says of a channel that no conversation
+/// shows, for its details. Marks nothing read. `close_channel` stops it.
+Future<void> watchChannel({required String channelId}) =>
+    RustLib.instance.api.crateApiActionsWatchChannel(channelId: channelId);
+
 /// Fetches the last message of a conversation whose `ChannelRow::preview` is
 /// empty although it has messages.
 Future<void> loadPreview({required String channelId}) =>

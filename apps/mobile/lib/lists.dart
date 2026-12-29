@@ -96,7 +96,7 @@ class const SavedScreen({super.key}) extends StatefulWidget {
   State<SavedScreen> createState() => _SavedScreenState();
 }
 
-class _SavedScreenState extends State<SavedScreen> {
+class _SavedScreenState extends State<SavedScreen> with Waits {
   bool _done = false;
 
   Future<void> _pickDue(ActivityRow row) async {
@@ -168,7 +168,7 @@ class _SavedScreenState extends State<SavedScreen> {
           const Divider(),
           Expanded(
             child: switch (rows) {
-              _ when saved == null => const Center(child: CircularProgressIndicator.adaptive()),
+              _ when saved == null => waiting(),
               [] when _done => const EmptyNote(
                 'Hold a saved message and mark it as done to move it here.',
               ),

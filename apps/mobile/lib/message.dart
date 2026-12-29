@@ -542,6 +542,7 @@ class const _Acknowledgements(final Acknowledgements acks, {required final PostR
 /// Who acknowledged a message. The user can take theirs back for a while.
 Future<void> _showAcknowledgements(BuildContext context, String postId, Acknowledgements acks) {
   final people = rust.people(userIds: acks.by);
+  final screen = lasting(context);
   return openSheet(
     context,
     (context) => SafeArea(
@@ -554,7 +555,13 @@ Future<void> _showAcknowledgements(BuildContext context, String postId, Acknowle
             child: ListView.builder(
               shrinkWrap: true,
               itemCount: people.length,
-              itemBuilder: (_, index) => PersonTile(people[index]),
+              itemBuilder: (_, index) => PersonTile(
+                people[index],
+                onTap: () {
+                  Navigator.pop(context);
+                  showPerson(screen, people[index]);
+                },
+              ),
             ),
           ),
           if (DateTime.now().millisecondsSinceEpoch < acks.undoUntil) ...[
@@ -1003,9 +1010,14 @@ Future<DateTime?> pickLater(BuildContext context, {required String title}) {
 
 /// Asks when the server should remind the user of a message.
 Future<void> remind(BuildContext context, String postId) async {
+  final core = Core.read(context);
+  final account = core.account;
   final at = await pickLater(context, title: 'Remind me');
-  if (at == null) return;
+  // Another account can open meanwhile.
+  if (at == null || core.account != account) return;
   rust.remindMe(postId: postId, at: at.millisecondsSinceEpoch ~/ 1000);
+  final when = Moment(at.millisecondsSinceEpoch);
+  if (context.mounted) say(context, 'You will be reminded ${when.coming(context)}');
 }
 
 /// What can be done with a message.
@@ -1037,7 +1049,7 @@ Future<void> showMessageMenu(
 
     void copy(String text, String done) {
       Clipboard.setData(ClipboardData(text: text));
-      ScaffoldMessenger.of(screen).showSnackBar(SnackBar(content: Text(done)));
+      say(screen, done);
     }
 
     return SheetRows([

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'channels.dart';
 import 'core.dart';
 import 'lists.dart';
+import 'parts.dart';
 import 'sign_in.dart';
 import 'src/rust/api/commands.dart' as rust;
 import 'src/rust/api/rows.dart';
@@ -97,9 +98,7 @@ class Commands extends ChangeNotifier {
     _core.saveDraft(_channel.id, _rootId, '');
     switch (step) {
       case rust.SendStep_Done(:final said):
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text(said)));
+        say(context, said);
       case rust.SendStep_Search(:final terms):
         open(SearchScreen(terms));
       case rust.SendStep_Settings():

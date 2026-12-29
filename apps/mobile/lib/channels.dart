@@ -265,7 +265,7 @@ class _CreateChannelScreenState extends State<CreateChannelScreen> with ForAccou
     super.dispose();
   }
 
-  void _create() {
+  Future<void> _create() async {
     if (_creating || _name.text.trim().isEmpty) return;
     ScaffoldMessenger.of(context).removeCurrentSnackBar();
     if (!mayGo('Create it again.')) return;
@@ -276,6 +276,9 @@ class _CreateChannelScreenState extends State<CreateChannelScreen> with ForAccou
       private: _private,
     );
     setState(() => _creating = true);
+    // The new channel takes this screen's place, and a refusal ends the wait.
+    await Core.read(context).answered(() => !mounted || !_creating, const Duration(seconds: 30));
+    if (mounted && _creating) setState(() => _creating = false);
   }
 
   @override
@@ -355,7 +358,7 @@ Future<void> leaveChannel(BuildContext context, ChannelRow channel) async {
 /// Copies the address of a channel.
 void copyChannelLink(BuildContext context, ChannelRow channel) {
   Clipboard.setData(ClipboardData(text: rust.linkToChannel(channelId: channel.id)));
-  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Link copied')));
+  say(context, 'Link copied');
 }
 
 /// Finds people to add to a channel.
@@ -373,6 +376,51 @@ Future<void> openAddPeople(BuildContext context, ChannelRow channel) {
 }
 
 /// What a channel is for and who is in it.
+/// Opens a channel's details from a list, where no conversation has asked for
+/// what they show: its header, what the user may do in it and so on.
+Future<void> openDetails(BuildContext context, ChannelRow channel) {
+  final core = Core.read(context);
+  return openList(
+    context,
+    load: () {
+      if (!core.screens.containsKey(channel.id)) rust.watchChannel(channelId: channel.id);
+    },
+    ready: () => core.about.containsKey(channel.id),
+    builder: (_) => _Watched(channel, child: ChannelDetails(channel)),
+  );
+}
+
+/// Stops what [openDetails] started, unless a conversation shows the channel
+/// by now.
+class const _Watched(final ChannelRow channel, {required final Widget child})
+    extends StatefulWidget {
+  @override
+  State<_Watched> createState() => _WatchedState();
+}
+
+class _WatchedState extends State<_Watched> {
+  late final MattyCore _core;
+
+  @override
+  void initState() {
+    super.initState();
+    _core = Core.read(context);
+  }
+
+  @override
+  void dispose() {
+    final id = widget.channel.id;
+    if (!_core.screens.containsKey(id)) {
+      _core.channels.remove(id);
+      rust.closeChannel(channelId: id);
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
 class const ChannelDetails(final ChannelRow channel, {super.key}) extends StatelessWidget {
   Future<void> _archive(BuildContext context) async {
     final sure = await confirm(
@@ -560,7 +608,7 @@ class const ChannelDetails(final ChannelRow channel, {super.key}) extends Statel
             count: choices.channelLinks(channelId: row.id).length,
             onTap: () => openOwnLinks(context, row.id),
           ),
-          if (!archived && (about?.canAdd ?? true) && row.kind != .group)
+          if (!archived && (about?.canAdd ?? false) && row.kind != .group)
             SheetAction(LucideIcons.link, 'Copy link', onTap: () => copyChannelLink(context, row)),
           if (about?.bannerSettings case final banner?)
             _More(
@@ -586,7 +634,13 @@ class const ChannelDetails(final ChannelRow channel, {super.key}) extends Statel
               title: 'Convert to private channel',
               onTap: () => _convertGroup(context, row),
             ),
-          const Divider(),
+          // Only over something: nobody leaves or archives a team's first channel.
+          if (row.kind == .direct ||
+              row.kind == .group ||
+              (row.canLeave && !archived) ||
+              (about?.canArchive ?? false) ||
+              (about?.canUnarchive ?? false))
+            const Divider(),
           if (row.kind case .direct || .group)
             SheetAction(
               LucideIcons.x,
@@ -768,7 +822,6 @@ class _EditChannelScreenState extends State<EditChannelScreen> with ForAccount {
   late final _header = TextEditingController(
     text: Core.read(context).about[widget.channel.id]?.header,
   );
-  late final StreamSubscription<String> _failures;
   bool _saving = false;
 
   bool _isSaved(MattyCore core) {
@@ -779,18 +832,7 @@ class _EditChannelScreenState extends State<EditChannelScreen> with ForAccount {
   }
 
   @override
-  void initState() {
-    super.initState();
-    final core = Core.read(context);
-    _failures = core.failures.stream.listen((_) {
-      setState(() => _saving = false);
-      core.look();
-    });
-  }
-
-  @override
   void dispose() {
-    _failures.cancel();
     _name.dispose();
     _purpose.dispose();
     _header.dispose();
@@ -811,12 +853,9 @@ class _EditChannelScreenState extends State<EditChannelScreen> with ForAccount {
         header: _header.text,
       );
       setState(() => _saving = true);
-      await core.until(() => !mounted || !_saving || _isSaved(core), const Duration(seconds: 30));
+      await core.answered(() => !mounted || _isSaved(core), const Duration(seconds: 30));
       if (!mounted) return;
-      if (!_saving || !_isSaved(core)) {
-        setState(() => _saving = false);
-        return;
-      }
+      if (!_isSaved(core)) return setState(() => _saving = false);
     }
     Navigator.pop(context);
   }
@@ -959,8 +998,7 @@ class _ConvertGroupScreenState extends State<ConvertGroupScreen> with ForAccount
     if (!mounted) return;
     if (channel == null) return setState(() => _converting = false);
     final navigator = Navigator.of(context)..popUntil((route) => route.isFirst);
-    ScaffoldMessenger.of(navigator.context)
-        .showSnackBar(SnackBar(content: Text('$name is a private channel now')));
+    say(navigator.context, '$name is a private channel now');
   }
 
   @override
@@ -1000,7 +1038,7 @@ class _ConvertGroupScreenState extends State<ConvertGroupScreen> with ForAccount
           Text('It moves to $team, the only team everyone here is in.'),
         ] else
           Padding(
-            padding: const .only(top: 24),
+            padding: const .only(top: 16),
             child: Labeled(
               label: 'Team',
               child: Column(
@@ -1049,7 +1087,6 @@ class _EditBannerScreenState extends State<EditBannerScreen> with ForAccount {
   late final _text = TextEditingController(text: widget.saved.text);
   late bool _enabled = widget.saved.enabled;
   late int _color = widget.saved.color;
-  late final StreamSubscription<String> _failures;
   bool _saving = false;
 
   bool _isSaved(MattyCore core) =>
@@ -1057,18 +1094,7 @@ class _EditBannerScreenState extends State<EditBannerScreen> with ForAccount {
       BannerSettings(enabled: _enabled, text: _text.text.trim(), color: _color);
 
   @override
-  void initState() {
-    super.initState();
-    final core = Core.read(context);
-    _failures = core.failures.stream.listen((_) {
-      setState(() => _saving = false);
-      core.look();
-    });
-  }
-
-  @override
   void dispose() {
-    _failures.cancel();
     _text.dispose();
     super.dispose();
   }
@@ -1085,12 +1111,9 @@ class _EditBannerScreenState extends State<EditBannerScreen> with ForAccount {
         banner: BannerSettings(enabled: _enabled, text: _text.text, color: _color),
       );
       setState(() => _saving = true);
-      await core.until(() => !mounted || !_saving || _isSaved(core), const Duration(seconds: 30));
+      await core.answered(() => !mounted || _isSaved(core), const Duration(seconds: 30));
       if (!mounted) return;
-      if (!_saving || !_isSaved(core)) {
-        setState(() => _saving = false);
-        return;
-      }
+      if (!_isSaved(core)) return setState(() => _saving = false);
     }
     Navigator.pop(context);
   }
@@ -1306,7 +1329,7 @@ class _AddPeopleScreenState extends State<AddPeopleScreen> with Waits {
     ScaffoldMessenger.of(context).removeCurrentSnackBar();
     unawaited(rust.addMembers(channelId: channel.id, userIds: ids));
     setState(() => _adding = true);
-    await core.refused(() => !mounted || there(), const Duration(seconds: 30));
+    await core.answered(() => !mounted || there(), const Duration(seconds: 30));
     if (!mounted) return;
     if (there()) return Navigator.pop(context);
     setState(() => _adding = false);

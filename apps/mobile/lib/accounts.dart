@@ -53,6 +53,10 @@ class SavedAccount(
   /// What the user knows the server by.
   String get name => label.isEmpty ? realName : label;
 
+  /// The same where the server has to be told from others for sure: its
+  /// address, unless the user named it.
+  String get exactName => label.isEmpty ? info.host : label;
+
   /// What it is called for everyone.
   String get realName => site.isEmpty ? info.host : site;
 }

@@ -66,9 +66,7 @@ class const AboutScreen({super.key}) extends StatelessWidget {
             leads: false,
             onTap: () {
               Clipboard.setData(ClipboardData(text: _versions(server)));
-              ScaffoldMessenger.of(context)
-                ..hideCurrentSnackBar()
-                ..showSnackBar(const SnackBar(content: Text('Versions copied')));
+              say(context, 'Versions copied');
             },
           ),
           const Divider(),

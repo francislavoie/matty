@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1916660717;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -569402607;
 
 // Section: executor
 
@@ -9915,6 +9915,41 @@ fn wire__crate__api__account__watch_account_impl(
         },
     )
 }
+fn wire__crate__api__actions__watch_channel_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "watch_channel",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_channel_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>({
+                        crate::api::actions::watch_channel(api_channel_id);
+                    })?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__account__with_secret_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -14455,6 +14490,7 @@ impl SseDecode for crate::api::account::ServerInfo {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_url = <String>::sse_decode(deserializer);
         let mut var_host = <String>::sse_decode(deserializer);
+        let mut var_address = <String>::sse_decode(deserializer);
         let mut var_password = <bool>::sse_decode(deserializer);
         let mut var_ldap = <bool>::sse_decode(deserializer);
         let mut var_browser = <Vec<crate::api::account::BrowserChoice>>::sse_decode(deserializer);
@@ -14465,6 +14501,7 @@ impl SseDecode for crate::api::account::ServerInfo {
         return crate::api::account::ServerInfo {
             url: var_url,
             host: var_host,
+            address: var_address,
             password: var_password,
             ldap: var_ldap,
             browser: var_browser,
@@ -15083,8 +15120,9 @@ fn pde_ffi_dispatcher_primary_impl(
         279 => wire__crate__api__actions__unread_thread_impl(port, ptr, rust_vec_len, data_len),
         281 => wire__crate__api__actions__upload_impl(port, ptr, rust_vec_len, data_len),
         282 => wire__crate__api__account__watch_account_impl(port, ptr, rust_vec_len, data_len),
-        284 => wire__crate__api__rows__zone_choice_default_impl(port, ptr, rust_vec_len, data_len),
-        285 => wire__crate__api__you__zones_impl(port, ptr, rust_vec_len, data_len),
+        283 => wire__crate__api__actions__watch_channel_impl(port, ptr, rust_vec_len, data_len),
+        285 => wire__crate__api__rows__zone_choice_default_impl(port, ptr, rust_vec_len, data_len),
+        286 => wire__crate__api__you__zones_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -15202,7 +15240,7 @@ fn pde_ffi_dispatcher_sync_impl(
         274 => wire__crate__api__teams__team_name_problem_impl(ptr, rust_vec_len, data_len),
         278 => wire__crate__api__choices__unmute_word_impl(ptr, rust_vec_len, data_len),
         280 => wire__crate__api__account__unwatch_account_impl(ptr, rust_vec_len, data_len),
-        283 => wire__crate__api__account__with_secret_impl(ptr, rust_vec_len, data_len),
+        284 => wire__crate__api__account__with_secret_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -18630,6 +18668,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::account::ServerInfo {
         [
             self.url.into_into_dart().into_dart(),
             self.host.into_into_dart().into_dart(),
+            self.address.into_into_dart().into_dart(),
             self.password.into_into_dart().into_dart(),
             self.ldap.into_into_dart().into_dart(),
             self.browser.into_into_dart().into_dart(),
@@ -22633,6 +22672,7 @@ impl SseEncode for crate::api::account::ServerInfo {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.url, serializer);
         <String>::sse_encode(self.host, serializer);
+        <String>::sse_encode(self.address, serializer);
         <bool>::sse_encode(self.password, serializer);
         <bool>::sse_encode(self.ldap, serializer);
         <Vec<crate::api::account::BrowserChoice>>::sse_encode(self.browser, serializer);

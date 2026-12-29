@@ -174,8 +174,7 @@ class _PasswordScreenState extends State<PasswordScreen> with ForAccount {
     final core = Core.read(context);
     _changed = core.passwordChanged.stream.listen((_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Password changed.')));
+      say(context, 'Password changed.');
       Navigator.pop(context);
     });
     _failures = core.failures.stream.listen((_) => setState(() => _changing = false));

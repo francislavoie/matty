@@ -107,6 +107,8 @@ class Guard(final MattyCore _core) extends ChangeNotifier {
         }
         _admitted = null;
       }
+      // The lock of the one before says nothing about this one.
+      return _look(moved: true);
     }
     _look();
   }
@@ -118,7 +120,8 @@ class Guard(final MattyCore _core) extends ChangeNotifier {
     return away.isNegative || away >= _short;
   }
 
-  void _look() {
+  /// [moved] when another account is there than the last time.
+  void _look({bool moved = false}) {
     final rules = _account?.rules;
     final pictures = (rules?.hideScreen ?? false, rules?.unlock ?? false);
     if (pictures != _told) {
@@ -134,8 +137,8 @@ class Guard(final MattyCore _core) extends ChangeNotifier {
     } else {
       next = null;
     }
-    if (next == shut) return;
-    final wasOpen = shut == null || shut == .checking;
+    if (next == shut && !(moved && next != null)) return;
+    final wasOpen = moved || shut == null || shut == .checking;
     shut = next;
     if (wasOpen) answered = false;
     notifyListeners();

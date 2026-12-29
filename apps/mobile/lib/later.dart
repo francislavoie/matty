@@ -309,7 +309,6 @@ class const EditScheduledScreen(final ScheduledRow row, {super.key}) extends Sta
 class _EditScheduledScreenState extends State<EditScheduledScreen> with ForAccount {
   late final _text = TextEditingController(text: widget.row.text);
   late int _at = widget.row.at;
-  late final StreamSubscription<String> _failures;
   bool _saving = false;
 
   bool _isSaved(MattyCore core) => core.scheduled.any(
@@ -317,18 +316,7 @@ class _EditScheduledScreenState extends State<EditScheduledScreen> with ForAccou
   );
 
   @override
-  void initState() {
-    super.initState();
-    final core = Core.read(context);
-    _failures = core.failures.stream.listen((_) {
-      setState(() => _saving = false);
-      core.look();
-    });
-  }
-
-  @override
   void dispose() {
-    _failures.cancel();
     _text.dispose();
     super.dispose();
   }
@@ -346,9 +334,9 @@ class _EditScheduledScreenState extends State<EditScheduledScreen> with ForAccou
       if (!mayGo('Change it again.')) return;
       rust.changeScheduled(account: account, id: widget.row.id, message: _text.text, at: _at);
       setState(() => _saving = true);
-      await core.until(() => !mounted || !_saving || _isSaved(core), const Duration(seconds: 30));
+      await core.answered(() => !mounted || _isSaved(core), const Duration(seconds: 30));
       if (!mounted) return;
-      if (!_saving || !_isSaved(core)) return setState(() => _saving = false);
+      if (!_isSaved(core)) return setState(() => _saving = false);
     }
     Navigator.pop(context);
   }

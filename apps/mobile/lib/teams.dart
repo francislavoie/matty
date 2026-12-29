@@ -19,15 +19,8 @@ import 'src/rust/api/rows.dart';
 import 'theme.dart';
 import 'src/rust/api/teams.dart' as rust;
 
-/// How long a list may take before its screen opens without it.
-const _patience = Duration(milliseconds: 400);
-
 Future<void> _push(BuildContext context, Widget screen) =>
     Navigator.push(context, MaterialPageRoute<void>(builder: (_) => screen));
-
-void _say(BuildContext context, String text) => ScaffoldMessenger.of(context)
-  ..hideCurrentSnackBar()
-  ..showSnackBar(SnackBar(content: Text(text)));
 
 /// The user's teams, to go to one with a tap, and where something is unread.
 class const TeamBar({super.key}) extends StatefulWidget {
@@ -337,18 +330,24 @@ Future<void> _leave(BuildContext context, TeamTab team) async {
 
 Future<void> _openPeople(BuildContext context, TeamTab team) async {
   final core = Core.read(context);
-  unawaited(rust.loadTeamPeople(teamId: team.id));
-  await core.until(() => core.members.containsKey(team.id), _patience);
-  if (context.mounted) await _push(context, TeamPeopleScreen(team));
+  await openList(
+    context,
+    load: () => rust.loadTeamPeople(teamId: team.id),
+    ready: () => core.members.containsKey(team.id),
+    builder: (_) => TeamPeopleScreen(team),
+  );
 }
 
 /// Opens what brings people into a team.
 Future<void> openInvite(BuildContext context, TeamTab team) async {
   final core = Core.read(context);
   core.invitable.remove(team.id);
-  unawaited(rust.findInvitable(teamId: team.id));
-  await core.until(() => core.invitable.containsKey(team.id), _patience);
-  if (context.mounted) await _push(context, InviteScreen(team));
+  await openList(
+    context,
+    load: () => rust.findInvitable(teamId: team.id),
+    ready: () => core.invitable.containsKey(team.id),
+    builder: (_) => InviteScreen(team),
+  );
 }
 
 Future<void> _openSettings(BuildContext context, TeamTab team) async {
@@ -366,9 +365,12 @@ Future<void> _openSettings(BuildContext context, TeamTab team) async {
 Future<void> openJoinTeam(BuildContext context) async {
   final core = Core.read(context);
   core.joinable = null;
-  unawaited(rust.browseTeams());
-  await core.until(() => core.joinable != null, _patience);
-  if (context.mounted) await _push(context, const JoinTeamScreen());
+  await openList(
+    context,
+    load: rust.browseTeams,
+    ready: () => core.joinable != null,
+    builder: (_) => const JoinTeamScreen(),
+  );
 }
 
 /// What Home says to someone who is in no team.
@@ -678,7 +680,7 @@ class _TeamSettingsScreenState extends State<TeamSettingsScreen> with Waits, For
     );
     setState(() => _saving = true);
     bool there() => !identical(core.teamAbout[widget.team.id], before);
-    await core.refused(() => !mounted || there(), const Duration(seconds: 30));
+    await core.answered(() => !mounted || there(), const Duration(seconds: 30));
     if (!mounted) return;
     if (there()) return Navigator.pop(context);
     setState(() => _saving = false);
@@ -816,7 +818,7 @@ class _TeamSettingsScreenState extends State<TeamSettingsScreen> with Waits, For
                       leads: false,
                       onTap: () {
                         Clipboard.setData(ClipboardData(text: link));
-                        _say(context, 'Invite link copied');
+                        say(context, 'Invite link copied');
                       },
                     ),
                     SettingRow(
@@ -918,7 +920,7 @@ class _InviteScreenState extends State<InviteScreen> with Waits {
     _invited = Core.read(context).invited.stream.listen((done) {
       if (!mounted || !_adding) return;
       final added = done.sent == 1 ? '1 person added' : '${done.sent} people added';
-      _say(context, [if (done.sent > 0) added, ...done.refused].join('\n'));
+      say(context, [if (done.sent > 0) added, ...done.refused].join('\n'));
       // Also closes the screen for emails, if it was opened meanwhile.
       Navigator.of(context)
         ..popUntil((route) => route == ModalRoute.of(context))
@@ -966,7 +968,7 @@ class _InviteScreenState extends State<InviteScreen> with Waits {
                     leads: false,
                     onTap: () {
                       Clipboard.setData(ClipboardData(text: link));
-                      _say(context, 'Invite link copied');
+                      say(context, 'Invite link copied');
                     },
                   ),
                 if (found.byEmail)
@@ -1026,7 +1028,7 @@ class _InviteByEmailScreenState extends State<InviteByEmailScreen> with Waits, F
     _invited = Core.read(context).invited.stream.listen((done) {
       if (!mounted || !_sending) return;
       if (done.sent > 0) {
-        _say(context, done.sent == 1 ? 'Invite sent' : '${done.sent} invites sent');
+        say(context, done.sent == 1 ? 'Invite sent' : '${done.sent} invites sent');
       }
       if (done.refused.isEmpty) {
         Navigator.pop(context);

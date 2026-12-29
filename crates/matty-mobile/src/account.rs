@@ -52,11 +52,16 @@ pub fn info(account: &str) -> Option<AccountInfo> {
     let server = &account.server;
     Some(AccountInfo {
         key: matty_sync::account_key(client.base_url(), &account.user_id),
-        address: server.strip_prefix("https://").unwrap_or(server).to_owned(),
+        address: address(server).to_owned(),
         host: host(server).to_owned(),
         name: account.name,
         secret: account.secret,
     })
+}
+
+/// A server's address as lists show it: `http://` stays, as a warning.
+fn address(url: &str) -> &str {
+    url.strip_prefix("https://").unwrap_or(url)
 }
 
 pub fn with_secret(account: String, secret: String) -> String {
@@ -282,6 +287,7 @@ fn server_info(url: String, secret: String, found: &ServerCapabilities) -> Serve
     .collect();
     ServerInfo {
         host: host(&url).to_owned(),
+        address: address(&url).to_owned(),
         password: own,
         ldap: found.ldap,
         browser,

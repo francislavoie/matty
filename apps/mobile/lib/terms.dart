@@ -19,10 +19,9 @@ class _TermsScreenState extends State<TermsScreen> {
   Future<void> _agree() async {
     final core = Core.read(context);
     setState(() => _busy = true);
-    final failed = core.failures.stream.first;
     rust.answerTerms(termsId: widget.terms.id, accepted: true);
     // Accepting them closes this.
-    await failed;
+    await core.answered(() => !mounted, const Duration(seconds: 30));
     if (mounted) setState(() => _busy = false);
   }
 

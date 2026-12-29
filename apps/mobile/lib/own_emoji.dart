@@ -134,7 +134,7 @@ class _NewEmojiScreenState extends State<NewEmojiScreen> with ForAccount {
     setState(() => _busy = true);
     await rust.addEmoji(account: account, name: name, bytes: picture.bytes, file: picture.name);
     bool there() => rust.ownEmoji().any((emoji) => emoji.name == name);
-    await core.refused(() => !mounted || there(), const Duration(seconds: 30));
+    await core.answered(() => !mounted || there(), const Duration(seconds: 30));
     if (!mounted) return;
     if (there()) return Navigator.pop(context);
     setState(() => _busy = false);
