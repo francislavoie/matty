@@ -9,6 +9,10 @@ Fixed, Removed.
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-30
+
+A link in a message can no longer add people to a channel, and a link to a reply opens its thread. Matty notices a network that stopped answering much sooner, so messages and files no longer hang on one, and you can copy links as `mattermost://` app links.
+
 ### Added
 
 - **Settings › Messages › Copy links as** can make the links you copy `mattermost://` links, which open in Matty or the Mattermost desktop app instead of the browser. It covers links to messages, threads and channels, and the copies that hold one, such as **Copy as quote**. Web link stays the default. A `mattermost://` address typed in a message is now a link too, as in the Mattermost web app.
@@ -34,6 +38,7 @@ Fixed, Removed.
 - When your computer leaves a network while another one is up already, such as when you unplug a cable, new messages come again within seconds. It could take a minute.
 - Before Matty has reached the server, a channel no longer says that it starts at the oldest message kept on this device.
 - After you move to another network, a message that was on its way goes again within about 10 seconds, where it could wait for 30.
+- On Windows, the buttons at the top of the image viewer (zoom, Close and the others) take clicks. Only Escape closed the viewer. Thanks to @crea7or.
 
 ## [1.5.0] - 2026-12-27
 
@@ -1626,7 +1631,8 @@ karyalabs organization.
 The beta 3 review fixes (#612). Earlier betas: see the
 [GitHub releases](https://github.com/karyalabs/matty/releases).
 
-[Unreleased]: https://github.com/karyalabs/matty/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/karyalabs/matty/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/karyalabs/matty/releases/tag/v1.6.0
 [1.5.0]: https://github.com/karyalabs/matty/releases/tag/v1.5.0
 [1.4.0]: https://github.com/karyalabs/matty/releases/tag/v1.4.0
 [1.3.2]: https://github.com/karyalabs/matty/releases/tag/v1.3.2

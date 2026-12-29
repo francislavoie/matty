@@ -7,7 +7,7 @@ resolver = "3"
 [workspace.package]
 # The version of the next or current release, pre-release suffix included;
 # a release PR bumps it (docs/releasing.md).
-version = "1.5.0"
+version = "1.6.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
