@@ -320,11 +320,12 @@ pub(crate) fn local_file_name(path: &str) -> String {
 }
 
 /// Whether a failed send should go again by itself: the server was not
-/// reached, was busy, or failed on its side. A refusal (4xx) needs the user.
+/// reached, was busy, or failed on its side, or the session is over and the
+/// user has to sign in first. Another refusal (4xx) needs the user.
 pub(crate) fn transient(error: &ApiError) -> bool {
     match error {
         ApiError::Network(_) | ApiError::Timeout | ApiError::RateLimited => true,
-        _ => server_fault(error),
+        _ => server_fault(error) || error.session_over(),
     }
 }
 

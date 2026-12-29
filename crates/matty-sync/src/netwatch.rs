@@ -10,6 +10,7 @@ use futures_util::{Stream, StreamExt as _};
 use if_watch::IfEvent;
 use tokio::sync::mpsc::WeakUnboundedSender;
 
+use crate::Command;
 use crate::engine::Message;
 
 /// Addresses listed while the watcher starts are the network as it is,
@@ -60,8 +61,16 @@ where
                     pending = true;
                 }
             }
-            // Losing an address alone leaves nothing to reconnect over.
-            Some(Ok(IfEvent::Down(_))) => {}
+            // A phone that leaves Wi-Fi is on mobile data already, which then
+            // is not a new address.
+            Some(Ok(IfEvent::Down(net))) => {
+                if tokio::time::Instant::now() >= settled && reaches_out(net.addr()) {
+                    let Some(engine) = messages.upgrade() else {
+                        return;
+                    };
+                    let _ = engine.send(Message::Command(Command::CheckConnection));
+                }
+            }
         }
     }
 }
@@ -79,7 +88,6 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
-    use crate::Command;
     use tokio::sync::mpsc;
 
     fn up(addr: &str) -> std::io::Result<IfEvent> {
@@ -117,11 +125,15 @@ mod tests {
 
         // Only loopback and link-local: nothing to reconnect over.
         events.send(up("fe80::2/64")).unwrap();
-        events
-            .send(Ok(IfEvent::Down("10.0.0.7/24".parse().unwrap())))
-            .unwrap();
         tokio::time::sleep(QUIET * 2).await;
         assert_eq!(reconnects(&mut out), 0);
+
+        // One that goes may have been the one in use.
+        let gone = IfEvent::Down("10.0.0.7/24".parse().unwrap());
+        events.send(Ok(gone)).unwrap();
+        tokio::time::sleep(QUIET * 2).await;
+        let asked = out.try_recv().unwrap();
+        assert!(matches!(asked, Message::Command(Command::CheckConnection)));
 
         drop(events);
         watcher.await.unwrap();

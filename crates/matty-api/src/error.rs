@@ -181,6 +181,12 @@ impl ApiError {
         }
     }
 
+    /// Whether the server refused the session, which ended or was revoked.
+    pub fn session_over(&self) -> bool {
+        matches!(self, ApiError::Server { status: 401, id, .. }
+            if id == crate::client::SESSION_EXPIRED)
+    }
+
     /// Maps a transport error, pulling out certificate problems.
     pub(crate) fn from_transport(error: reqwest::Error) -> Self {
         if error.is_timeout() {

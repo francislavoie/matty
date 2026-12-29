@@ -54,6 +54,8 @@ const QUIET: Duration = Duration::from_secs(5);
 /// and how long that answer may take. Slow networks take seconds.
 const SLOW_SEND: Duration = Duration::from_secs(4);
 const ANSWERS_WITHIN: Duration = Duration::from_secs(6);
+/// The same while a channel loads, which holds up the answer on a slow network.
+const ANSWERS_WHILE_LOADING: Duration = Duration::from_secs(10);
 /// How long an upload may stand still before the same check. Longer, as the
 /// system takes much of a file before the network does.
 const STILL_FOR: Duration = Duration::from_secs(10);
@@ -248,6 +250,10 @@ pub enum Command {
     /// requests on new connections: the offline banner's Retry now (#162),
     /// a network change and a wake.
     Reconnect,
+    /// Finds out soon whether the connection still works, and keeps it if it
+    /// does: the network may have changed, but often has not. Without a
+    /// connection it is the same as [`Command::Reconnect`].
+    CheckConnection,
     /// Sends a post: an optimistic row shows at once, the outbox keeps the
     /// send until the server has it, and a failure keeps the text for
     /// [`Command::Retry`] (#38).
@@ -873,6 +879,13 @@ struct Session {
 }
 
 impl Session {
+    /// Gives up the connection unless the server answers on it `within` a
+    /// while. False without one.
+    fn check(&self, within: Duration) -> bool {
+        let socket = self.socket.connection();
+        socket.inspect(|it| it.check(within)).is_some()
+    }
+
     /// Loads the account again now, if it failed to load and no load is
     /// running.
     fn load_again(&mut self, loaded: &mpsc::UnboundedSender<Loaded>) {
@@ -1622,7 +1635,12 @@ impl Engine {
                     }
                     dirty.resync = true;
                 }
-                Command::Reconnect => {
+                Command::CheckConnection
+                    if self
+                        .session
+                        .as_ref()
+                        .is_some_and(|s| s.check(ANSWERS_WITHIN)) => {}
+                Command::Reconnect | Command::CheckConnection => {
                     if let Some(session) = &mut self.session {
                         // Now, not once the open socket reports its drop: a
                         // message sent in between would wait on a dead
@@ -2481,6 +2499,11 @@ impl Engine {
             && let Some(session) = &self.session
         {
             session.socket.wanted();
+            // What opens needs one that works, and its request would hang on a
+            // network that was left.
+            if !to_fetch.is_empty() {
+                session.check(ANSWERS_WHILE_LOADING);
+            }
         }
         for channel_id in to_fetch {
             self.fetch_channel(&channel_id, true);
@@ -4828,9 +4851,8 @@ impl Engine {
             Loaded::SendIsSlow { pending_post_id } => {
                 if in_flight(&self.sending, &pending_post_id)
                     && let Some(session) = &self.session
-                    && let Some(socket) = session.socket.connection()
                 {
-                    socket.check(ANSWERS_WITHIN);
+                    session.check(ANSWERS_WITHIN);
                 }
             }
             Loaded::UploadIsSlow { upload_id } => {
@@ -4842,9 +4864,8 @@ impl Engine {
                     }
                     if upload.is_still()
                         && let Some(session) = &self.session
-                        && let Some(socket) = session.socket.connection()
                     {
-                        socket.check(ANSWERS_WITHIN);
+                        session.check(ANSWERS_WITHIN);
                     }
                     send_after(&self.loaded, again, Loaded::UploadIsSlow { upload_id });
                 }
@@ -6940,6 +6961,8 @@ mod tests {
         };
         send(&mut engine, [Command::ShowCache, left]);
         assert_eq!(dialed().await, 0);
+        send(&mut engine, [Command::CheckConnection]);
+        assert_eq!(dialed().await, 1, "there is none to check");
     }
 
     /// What the server answers for the user `me` with these preferences.

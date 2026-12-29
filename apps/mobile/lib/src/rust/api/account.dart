@@ -211,8 +211,10 @@ Stream<Elsewhere> watchAccount({
 void unwatchAccount({required String key}) =>
     RustLib.instance.api.crateApiAccountUnwatchAccount(key: key);
 
-/// The app is on screen again after a while: connects at once.
-Future<void> resumed() => RustLib.instance.api.crateApiAccountResumed();
+/// The app is on screen again. After a `long` while it connects again at once.
+/// Otherwise it makes sure that the connection still works.
+Future<void> resumed({required bool long}) =>
+    RustLib.instance.api.crateApiAccountResumed(long: long);
 
 /// An account someone signed in to, as a list of them shows it.
 class AccountInfo {

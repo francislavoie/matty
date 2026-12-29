@@ -22,6 +22,8 @@ Fixed, Removed.
 - On a network that takes everything and answers nothing, such as in a lift or behind a stuck VPN, Matty says it is offline about 15 seconds after you send a message. It took a minute.
 - A file that is being uploaded or downloaded when the network stops answering no longer hangs for up to 30 minutes. An upload says that it failed as soon as Matty is connected again, or after a minute and a half, and a download after 30 seconds. Either can be tried again.
 - A closed direct message that you open before Matty has connected stays in the sidebar. It used to close again.
+- A message you send after your session has ended goes once you have signed in again. It used to say **Not sent**.
+- When your computer leaves a network while another one is up already, such as when you unplug a cable, new messages come again within seconds. It could take a minute.
 - Before Matty has reached the server, a channel no longer says that it starts at the oldest message kept on this device.
 - After you move to another network, a message that was on its way goes again within about 10 seconds, where it could wait for 30.
 

@@ -448,7 +448,10 @@ class const _Mark(final IconData icon, final String label, {final bool late = fa
         spacing: 8,
         children: [
           LineIcon(icon, style: quiet),
-          Expanded(child: Text(label, style: quiet)),
+          // Its color says so to who sees it.
+          Expanded(
+            child: Text(label, semanticsLabel: late ? 'Late, $label' : null, style: quiet),
+          ),
         ],
       ),
     );

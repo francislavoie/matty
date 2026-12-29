@@ -849,7 +849,7 @@ abstract class RustLibApi extends BaseApi {
     required List<OwnLink> links,
   });
 
-  Future<void> crateApiAccountResumed();
+  Future<void> crateApiAccountResumed({required bool long});
 
   Future<void> crateApiActionsRetryMessage({required String postId});
 
@@ -7629,11 +7629,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<void> crateApiAccountResumed() {
+  Future<void> crateApiAccountResumed({required bool long}) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(long, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -7646,14 +7647,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: null,
         ),
         constMeta: kCrateApiAccountResumedConstMeta,
-        argValues: [],
+        argValues: [long],
         apiImpl: this,
       ),
     );
   }
 
   TaskConstMeta get kCrateApiAccountResumedConstMeta =>
-      const TaskConstMeta(debugName: "resumed", argNames: []);
+      const TaskConstMeta(debugName: "resumed", argNames: ["long"]);
 
   @override
   Future<void> crateApiActionsRetryMessage({required String postId}) {

@@ -271,7 +271,7 @@ pub struct Client {
 
 /// The error id Mattermost gives a request whose session was revoked or
 /// ran out.
-const SESSION_EXPIRED: &str = "api.context.session_expired.app_error";
+pub(crate) const SESSION_EXPIRED: &str = "api.context.session_expired.app_error";
 
 impl fmt::Debug for Client {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -447,14 +447,8 @@ impl Client {
     /// when the server refused the session.
     async fn checked_signed_in(&self, response: reqwest::Response) -> Result<reqwest::Response> {
         let result = Self::checked(response).await;
-        if let (
-            Some(hook),
-            Some(_),
-            Err(ApiError::Server {
-                status: 401, id, ..
-            }),
-        ) = (&self.expired, &self.token, &result)
-            && id == SESSION_EXPIRED
+        if let (Some(hook), Some(_), Err(error)) = (&self.expired, &self.token, &result)
+            && error.session_over()
         {
             hook();
         }

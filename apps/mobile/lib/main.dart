@@ -73,10 +73,10 @@ class _MattyAppState extends State<MattyApp> with WidgetsBindingObserver {
       },
       onShow: () {
         _core.visible = true;
-        // After a moment, such as picking a photo, they are still open, and
-        // connecting again would hold up what is sent next.
+        // After a moment, such as picking a photo, they are mostly still open,
+        // and connecting again would hold up what is sent next.
         final away = DateTime.now().difference(_hidden);
-        if (away.isNegative || away > const Duration(seconds: 5)) rust.resumed();
+        rust.resumed(long: away.isNegative || away > const Duration(seconds: 5));
         _notifications?.resumed();
         unawaited(_sharing.look());
       },

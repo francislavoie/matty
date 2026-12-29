@@ -653,3 +653,20 @@ async fn sends_in_the_same_millisecond_are_all_sent() {
     }
     assert!(common::until(async || sent(&server).await.len() == 20).await);
 }
+
+/// The user signs in again after their session has ended, and does not have to
+/// send again what they wrote meanwhile.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_send_that_met_an_ended_session_is_not_refused() {
+    let over = "api.context.session_expired.app_error";
+    let server = server().await;
+    request("POST", "posts")
+        .respond_with(refused(401, over, "Invalid or expired session."))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    on(&server, "POST", "posts").answer(created()).await;
+    let (sync, changes) = connected(&server).await;
+    sync.send(send());
+    next(&changes, |c| window(c) == ["server1"]).await;
+}

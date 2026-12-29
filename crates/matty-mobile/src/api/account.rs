@@ -312,8 +312,13 @@ pub fn unwatch_account(key: String) {
     watch::stop(&key);
 }
 
-/// The app is on screen again after a while: connects at once.
-pub fn resumed() {
-    watch::reconnect();
-    session::send(matty_sync::Command::Reconnect);
+/// The app is on screen again. After a `long` while it connects again at once.
+/// Otherwise it makes sure that the connection still works.
+pub fn resumed(long: bool) {
+    if long {
+        watch::reconnect();
+        session::send(matty_sync::Command::Reconnect);
+    } else {
+        session::send(matty_sync::Command::CheckConnection);
+    }
 }
