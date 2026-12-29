@@ -12,7 +12,18 @@ use crate::right_pane::{RightPaneContent, RightPaneView};
 
 impl MainWindow {
     /// "Open in new window" on a sidebar row.
-    pub(super) fn pop_out_channel(&mut self, id: SharedString, cx: &mut Context<Self>) {
+    /// Where there are no windows (a browser tab), the channel opens beside
+    /// the one shown, so a middle click and the switcher's key still open
+    /// it without leaving this one.
+    pub(super) fn pop_out_channel(
+        &mut self,
+        id: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !crate::popout::available() {
+            return self.open_in_split(id, window, cx);
+        }
         crate::popout::open(self.live.as_ref(), Target::Channel(id), cx);
     }
 
@@ -115,6 +126,9 @@ impl MainWindow {
     /// listing when focus is in the right pane, the second channel when its
     /// split pane has focus, else the open channel (#2160).
     pub(super) fn open_in_new_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !crate::popout::available() {
+            return;
+        }
         let pane = self.right_pane.clone();
         if self.right_pane_open && pane.focus_handle(cx).contains_focused(window, cx) {
             let content = pane.read(cx).content();
@@ -138,11 +152,11 @@ impl MainWindow {
                 .shown_split()
                 .map(|pane| pane.read(cx).channel_id().clone());
             if let Some(id) = second {
-                return self.pop_out_channel(id, cx);
+                return self.pop_out_channel(id, window, cx);
             }
         }
         if let Some(id) = self.shown_channel(cx) {
-            self.pop_out_channel(id, cx);
+            self.pop_out_channel(id, window, cx);
         }
     }
 

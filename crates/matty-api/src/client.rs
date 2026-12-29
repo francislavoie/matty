@@ -706,6 +706,23 @@ impl Client {
         })
     }
 
+    /// [`Client::get_bytes`] for a file of any size, which gets
+    /// [`UPLOAD_TIMEOUT`] where other requests get half a minute for the
+    /// whole answer: in a browser that limit covers the body too, so a file
+    /// that took longer to arrive failed as "something Matty couldn't read".
+    pub async fn get_bytes_long(&self, path: &str) -> Result<Fetched> {
+        crate::rt::assert_off_ui_thread("fetching a file");
+        let response = self.send_once(self.http().get(self.api_url(path)?)).await?;
+        let etag = text(response.headers(), "etag");
+        let content_type = text(response.headers(), "content-type");
+        let bytes = read_capped(response, u64::MAX, "response too large").await?;
+        Ok(Fetched::Fresh {
+            bytes,
+            etag,
+            content_type,
+        })
+    }
+
     /// `GET url` on an outside host, for an image the server does not
     /// proxy: no session token, only `http` and `https`, an `image/*`,
     /// untyped or octet-stream answer of at most [`MAX_OUTSIDE_IMAGE`]

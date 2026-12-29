@@ -948,8 +948,8 @@ impl<H: PostHost> Builder<'_, H> {
     /// The thread in a window of its own and, in it, what concerns the
     /// whole thread and not the one message.
     fn thread(&self) -> Vec<Row> {
-        // A phone has one window.
-        let window = (!gpui_kit::is_mobile() && !self.place.own_window)
+        // A phone has one window, and so has a browser tab.
+        let window = (crate::popout::available() && !self.place.own_window)
             .then(|| self.act("thread-window", t!("chan-thread-window"), Act::ThreadWindow))
             .flatten();
         let this = (self.place.at == At::Thread)

@@ -3339,7 +3339,7 @@ impl RightPaneView {
         // A thread or a listing can move to its own window, unless it is
         // in one (#222).
         let pop_out = match &self.content {
-            _ if self.popped_out || gpui_kit::is_mobile() => None,
+            _ if self.popped_out || !crate::popout::available() => None,
             Some(RightPaneContent::Thread(thread)) => Some((
                 "right-pane.pop-out",
                 actions::tooltip_text(&t!("pane-open-in-window"), "Open in new window"),

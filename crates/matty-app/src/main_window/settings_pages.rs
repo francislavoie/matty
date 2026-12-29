@@ -4760,6 +4760,10 @@ fn keyboard(settings: &Settings, cx: &App) -> Vec<Group> {
         if actions::browser_keeps(binding.keys(platform)) {
             continue;
         }
+        // Nor does a tab open windows.
+        if actions::opens_a_window(binding.label) && !crate::popout::available() {
+            continue;
+        }
         let keys = binding.keys(platform);
         // A sequence of keys (`g t`) gets a cap for each.
         let caps = kbd_group(keys.split(' ').map(Kbd::shortcut), cx);
@@ -4787,6 +4791,9 @@ fn keyboard(settings: &Settings, cx: &App) -> Vec<Group> {
     }
     let mut selected = Group::new("preferences.keys.selected", t!("prefs-keys-selected"));
     for (key, label) in actions::MESSAGE_KEYS {
+        if actions::opens_a_window(label) && !crate::popout::available() {
+            continue;
+        }
         selected = selected
             .row(Row::new(label, actions::message_key_name(label)).shortcut(key, Kbd::new(key)));
     }

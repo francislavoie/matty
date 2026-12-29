@@ -189,7 +189,7 @@ endpoints! {
     /// `GET files/{file_id}` in memory whatever its size, for the browser,
     /// which saves files from memory: nothing the user asks to save is
     /// refused for being large.
-    whole_file(file_id: &str) -> Fetched = get_bytes("files/{file_id}", None);
+    whole_file(file_id: &str) -> Fetched = get_bytes_long("files/{file_id}");
 
     /// `GET files/{file_id}/thumbnail`: a small JPEG of an image.
     file_thumbnail(file_id: &str, etag: Option<&str>) -> Fetched

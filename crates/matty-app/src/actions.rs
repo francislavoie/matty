@@ -529,6 +529,16 @@ pub fn browser_keeps(keys: &str) -> bool {
     }
 }
 
+/// Whether the shortcut labelled `label` opens a window of its own, which
+/// a browser tab and a phone cannot ([`crate::popout::available`]).
+pub fn opens_a_window(label: &str) -> bool {
+    // i18n-ignore: keymap labels
+    matches!(
+        label,
+        "Open in new window" | "Open result in new window" | "Open thread in new window"
+    )
+}
+
 /// The keys browsers keep in a tab: Cmd or Ctrl with W, N, T, Shift+N,
 /// Shift+T, Shift+W, or a digit 1 to 9, and Ctrl+Tab or Ctrl+Shift+Tab.
 #[cfg_attr(not(target_family = "wasm"), allow(dead_code))]

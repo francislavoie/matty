@@ -1402,11 +1402,13 @@ impl SidebarView {
                 t!("sidebar-open-split"),
                 SidebarEvent::OpenInSplit(row.id.clone()),
             ));
-            items.push(emit(
-                "sidebar.row.pop-out",
-                t!("sidebar-open-window"),
-                SidebarEvent::PopOut(row.id.clone()),
-            ));
+            if crate::popout::available() {
+                items.push(emit(
+                    "sidebar.row.pop-out",
+                    t!("sidebar-open-window"),
+                    SidebarEvent::PopOut(row.id.clone()),
+                ));
+            }
         }
         if direct {
             items.push(MenuItem::separator());

@@ -1881,7 +1881,7 @@ impl MainWindow {
             SidebarEvent::Unmute(id) => self.set_muted(id.clone(), false, cx),
             SidebarEvent::MuteFor { id, choice } => self.mute_for(id.clone(), *choice, cx),
             SidebarEvent::Leave(id) => self.leave_channel(id.clone(), window, cx),
-            SidebarEvent::PopOut(id) => self.pop_out_channel(id.clone(), cx),
+            SidebarEvent::PopOut(id) => self.pop_out_channel(id.clone(), window, cx),
             SidebarEvent::CopyLink(id) => self.copy_channel_link(id, cx),
             SidebarEvent::CopyChannelList(rows) => self.copy_channel_list(rows, cx),
             SidebarEvent::SearchCategory(ids) => self.search_category(ids, window, cx),

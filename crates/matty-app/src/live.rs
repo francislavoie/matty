@@ -6347,11 +6347,42 @@ fn server_error(url: &str, error: &ApiError) -> String {
 fn unreachable_server(url: &str, page: Option<&str>) -> String {
     let server = url_host(url);
     match page {
+        Some(page) if blocked_as_mixed(url, page) => {
+            crate::t!("login-http-from-https", server = server).to_string()
+        }
         Some(page) if origin_of(url).as_deref() != Some(page) => {
             crate::t!("login-unreachable-web", server = server, origin = page).to_string()
         }
         _ => format!("Can't reach {server}. Check the address and your connection."),
     }
+}
+
+/// The sentence for a sign-in the server accepted without showing its
+/// session. A browser hides the `Token` header from a page at another
+/// address unless the server exposes it, so there the admin has a setting
+/// to change; the sign-in itself was fine.
+fn session_not_shown(url: &str, page: Option<&str>) -> String {
+    let server = url_host(url);
+    match page {
+        Some(page) if origin_of(url).as_deref() != Some(page) => {
+            crate::t!("login-session-hidden-web", server = server).to_string()
+        }
+        _ => crate::t!("login-session-hidden", server = server).to_string(),
+    }
+}
+
+/// Whether a page at `page` asks for a server over plain http that the
+/// browser will not let an https page talk to. This computer's own
+/// addresses are exempt, as browsers exempt them.
+fn blocked_as_mixed(url: &str, page: &str) -> bool {
+    let Ok(url) = url::Url::parse(url) else {
+        return false;
+    };
+    let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
+        || url
+            .host_str()
+            .is_some_and(|host| host.ends_with(".localhost"));
+    page.starts_with("https://") && url.scheme() == "http" && !local
 }
 
 /// `https://chat.example.com` from `https://chat.example.com/mattermost`.
@@ -6423,6 +6454,9 @@ fn sign_in_error(url: &str, with: SignInWith, error: &ApiError) -> SignInFailure
         }
         (ApiError::Server { .. }, None) => {
             t!("login-refused", server = url_host(url)).to_string()
+        }
+        (ApiError::Decode(what), _) if what == matty_api::NO_SESSION_TOKEN => {
+            session_not_shown(url, crate::site::origin().as_deref())
         }
         (error, _) => error.user_reason(),
     };
@@ -7027,6 +7061,16 @@ pub(crate) mod tests {
             unreachable_server("https://chat.example.com/mattermost", Some(url)),
             "Can't reach chat.example.com. Check the address and your connection."
         );
+        // A browser keeps an https page from a plain http server, which is
+        // not the server's to allow; this computer's own are exempt.
+        let plain = unreachable_server("http://chat.example.com", Some("https://karyalabs.dev"));
+        assert!(plain.contains("https:// address"), "{plain}");
+        let own = unreachable_server("http://localhost:8065", Some("https://karyalabs.dev"));
+        assert!(own.contains("admin has to allow"), "{own}");
+        // A sign-in the server took, whose session the page may not read.
+        let hidden = session_not_shown(url, Some("https://matty.example.com"));
+        assert!(hidden.contains("CORS exposed headers"), "{hidden}");
+        assert!(!session_not_shown(url, None).contains("CORS"));
         assert!(
             say(ProbeError::Ping(ApiError::Timeout)).starts_with("chat.example.com did not answer")
         );

@@ -1297,8 +1297,8 @@ impl ThreadsView {
         let open = ThreadsEvent::OpenInChannel { channel, root };
         let icon = LucideIcon::MessageSquareShare;
         items.push(emit("open-in-channel", label, icon, open));
-        // A phone has one window.
-        if !gpui_kit::is_mobile() {
+        // A phone has one window, and so has a browser tab.
+        if crate::popout::available() {
             let (label, (channel, root)) = (t!("threads-open-in-window"), place());
             let open = ThreadsEvent::OpenInWindow { channel, root };
             items.push(emit("open-in-window", label, LucideIcon::AppWindow, open));

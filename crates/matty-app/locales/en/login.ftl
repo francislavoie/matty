@@ -13,6 +13,12 @@ login-refused = { $server } didn't accept the sign-in. Check the address and try
 login-unreachable = Can't reach { $server }. Check your connection and try again.
 # In a browser: { $origin } is the address of the page Matty runs on.
 login-unreachable-web = Can't reach { $server } from this page. Check the address and your connection. If both are fine, the server's admin has to allow { $origin }.
+# In a browser, on an https page, for a server address that starts with http://.
+login-http-from-https = A browser won't let this page talk to { $server } over http. Enter the server's https:// address.
+# The server accepted the name and password but the answer had no session.
+login-session-hidden = { $server } accepted the sign-in but sent no session. Try again, or ask the server's admin.
+# In a browser: "Token" and "CORS exposed headers" are the setting's names in Mattermost's System Console.
+login-session-hidden-web = { $server } accepted the sign-in, but this page isn't allowed to read the session. The server's admin has to add Token to the CORS exposed headers (System Console › Integrations › CORS) and restart the server.
 login-address-empty = Enter your server's address, like chat.example.com.
 login-address-invalid = That does not look like a server address.
 login-address-scheme = The address has to start with https://.

@@ -157,6 +157,11 @@ endpoints! {
         = post_ok("users/{user_id}/sessions/revoke", &json!({ "session_id": session_id }));
 }
 
+/// What [`ApiError::Decode`] holds when the sign-in was accepted but its
+/// answer had no `Token` header. In a browser that is a server which allows
+/// the page but does not expose the header to it (`CorsExposedHeaders`).
+pub const NO_SESSION_TOKEN: &str = "the server did not return a session token";
+
 impl Client {
     /// `POST users/login`. The session token comes back in the `Token` header.
     /// Returns [`ApiError::MfaRequired`] when the account needs an MFA code
@@ -203,7 +208,7 @@ impl Client {
             .and_then(|value| value.to_str().ok())
             .filter(|value| !value.is_empty())
             .map(str::to_string)
-            .ok_or_else(|| ApiError::Decode("the server did not return a session token".into()))?;
+            .ok_or_else(|| ApiError::Decode(NO_SESSION_TOKEN.into()))?;
         let user: User = decode(response).await?;
         Ok(SignedIn {
             client: self.with_token(token),

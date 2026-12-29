@@ -35,6 +35,7 @@ pub use endpoints::posts::{Direction, NewPost, PostPatch, PostsQuery, ThreadQuer
 pub use endpoints::push::PushDevice;
 pub use endpoints::system::ProbeError;
 pub use endpoints::teams::{InviteError, InviteOutcome, TeamPatch};
+pub use endpoints::users::NO_SESSION_TOKEN;
 pub use endpoints::users::{
     AccessToken, Credentials, MFA_BAD_CODE_ID, MFA_REQUIRED_ID, MfaSecret, SignedIn,
 };

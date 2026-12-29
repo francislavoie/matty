@@ -186,9 +186,20 @@ fn key_hints(theme: &UiTheme) -> impl IntoElement {
     let split = "Open result in split view"; // i18n-ignore: a keymap label
     let window = "Open result in new window"; // i18n-ignore: a keymap label
     let hints = [
-        Some(("↵".into(), t!("switcher-hint-open"))), // i18n-ignore
+        // The browser build's font has no Enter arrow, which drew as an
+        // empty box there.
+        Some((
+            if cfg!(target_family = "wasm") {
+                "Enter".into() // i18n-ignore: a key's name
+            } else {
+                "↵".into() // i18n-ignore
+            },
+            t!("switcher-hint-open"),
+        )),
         crate::actions::shortcut_for(split).map(|keys| (keys, t!("switcher-hint-split"))),
-        crate::actions::shortcut_for(window).map(|keys| (keys, t!("switcher-hint-window"))),
+        crate::actions::shortcut_for(window)
+            .filter(|_| crate::popout::available())
+            .map(|keys| (keys, t!("switcher-hint-window"))),
         Some((t!("switcher-hint-send-keys"), t!("switcher-hint-send"))),
     ];
     h_flex()

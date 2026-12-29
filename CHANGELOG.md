@@ -15,6 +15,12 @@ Fixed, Removed.
 
 ### Fixed
 
+- In a browser, Matty no longer asks for permission to send notifications at your first click, which met visitors to the demo and people at the sign-in card. The welcome card and **Settings › Notifications** ask, when you choose **Allow notifications**.
+- In a browser, a connection that died without a word, as after the laptop slept or moved to another network, is found out within about 7 seconds of the tab being shown again or the browser saying the network changed. New messages could wait for most of a minute.
+- In a browser, what opens a window of its own is no longer offered, since a tab has none and it did nothing: the thread's **Open in new window** button, the same in the message, Threads and sidebar menus, and its shortcuts. A middle click on a channel and Ctrl+Enter in the quick switcher open the channel in split view there.
+- In a browser, the quick switcher's hint for Enter shows the word, where it drew an empty box.
+- In a browser, signing in to a server that accepts the page but doesn't let it read the session says what the server's admin has to change. It said the server sent something Matty couldn't read. An `http://` address typed on an https page says to use the `https://` one.
+- In a browser, saving a file that takes more than half a minute to arrive no longer fails.
 - In a browser, **Ctrl+V** (**Cmd+V** on a Mac) pastes a screenshot or copied picture into the message as an attachment, where it did nothing. Pasting text no longer makes the browser ask for permission to read the clipboard, or show a Paste button first in Firefox, and a web address pasted over selected words links them as in the desktop app. **Paste as plain text** (Ctrl+Shift+V) and Shift+Insert work there too.
 - A link in a message can no longer add people to a channel when you click it. Only the server's own offer, under its notice that somebody you mentioned isn't in the channel, does that. Thanks to @jdpanderson.
 - A link to a reply opens its thread, at the reply, as the Mattermost web app does. It used to open only the channel, which doesn't show replies. **Jump** on a quoted reply does the same.

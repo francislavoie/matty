@@ -427,6 +427,13 @@ fn activate(server: &str, target: &Target, cx: &mut App) -> bool {
         .is_ok()
 }
 
+/// Whether Matty can open a second window here. A phone has one window, and
+/// so has a browser tab: what offers one is left out there, since asking
+/// for it did nothing.
+pub fn available() -> bool {
+    !cfg!(target_family = "wasm") && !gpui_kit::is_mobile()
+}
+
 /// Opens `target` in a window of its own, or brings forward the one that
 /// already shows it. `live` is the main window's sync; without one only
 /// the preview's fixtures can pop out.

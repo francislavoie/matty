@@ -97,6 +97,9 @@ fn start(
     demo: bool,
 ) -> io::Result<SyncHandle> {
     let (messages, inbox) = mpsc::unbounded_channel();
+    if !demo {
+        crate::web::watch_network(messages.downgrade());
+    }
     matty_api::rt::run_local(async move {
         Engine::new(open())
             .with_media(media)
