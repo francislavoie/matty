@@ -63,10 +63,13 @@ YOURS
 
 GOOD TO KNOW
 • You need an account on a Mattermost server. No server yet? Try the demo from the first screen.
-• To be notified while the app is closed, your server needs Matty's plugin.
+• Matty notifies you while it is running. It can't yet while your phone has it closed.
 
 Matty is made by Karya Labs. It is an independent app, not made or endorsed by Mattermost, Inc. Mattermost is a trademark of Mattermost, Inc.
 ```
+
+Change the line about notifications once Karya Labs sends them to the App Store's app
+([notifications.md](notifications.md)): until then no server's plugin can reach it.
 
 **Promotional text, Apple** (170):
 
@@ -116,7 +119,7 @@ ACCOUNTS
 An account is made by the server's administrator, or on the server's own web page. You > Security > Deactivate account closes it, where the server allows it.
 
 PERMISSIONS
-Camera and photos: to attach pictures. Local network: many servers are on an office network. Face ID: only when the server's administrator asks for it. Notifications: messages and mentions.
+Camera and photos: to attach pictures and videos. Microphone, on the iPhone: the sound of those videos. Local network: many servers are on an office network. Face ID: only when the server's administrator asks for it. Notifications: messages and mentions, while the app runs.
 
 Matty is open source: https://github.com/karyalabs/matty
 Mattermost is a trademark of Mattermost, Inc. Matty is independent of it.
@@ -181,9 +184,10 @@ it is for work; that also keeps it out of Google's rules for families. Advertisi
 | Google | Icon | 512 × 512 |
 | Google | Feature graphic | 1024 × 500 |
 
-The app is for the iPhone only at first (`TARGETED_DEVICE_FAMILY` in the Xcode project). It opens on
-an iPad too, at the size of a phone. Its own layout for the iPad can come later with its own pictures,
-but an app that was once offered for the iPad
+The App Store gets it for the iPhone only at first (`TARGETED_DEVICE_FAMILY` in the Xcode project). It
+opens on an iPad too, at the size of a phone. The app has a layout for tablets, which Android tablets
+get, but nobody has tried it on a real iPad. Offering it there also takes pictures of 2064 × 2752, and
+an app that was once offered for the iPad
 [has to keep running there](https://developer.apple.com/library/archive/qa/qa1623/_index.html).
 
 They show the demo's made-up workspace, never a real one, and are not kept in this repository. To
