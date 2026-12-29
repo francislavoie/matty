@@ -5227,8 +5227,12 @@ dependencies = [
  "serde",
  "serde_json",
  "syntect",
+ "tempfile",
+ "tokio",
+ "tracing-subscriber",
  "two-face",
  "url",
+ "wiremock",
 ]
 
 [[package]]

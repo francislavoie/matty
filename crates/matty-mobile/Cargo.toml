@@ -41,3 +41,9 @@ url.workspace = true
 # The version rustls-platform-verifier takes.
 jni = { version = "0.22", default-features = false }
 rustls-platform-verifier.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread"] }
+tracing-subscriber.workspace = true
+wiremock.workspace = true

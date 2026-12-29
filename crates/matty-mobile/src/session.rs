@@ -91,6 +91,8 @@ pub use choices::color_tags;
 mod mentions;
 mod search;
 mod suggest;
+#[cfg(test)]
+mod testing;
 
 use mentions::Mentioned;
 use search::Found;

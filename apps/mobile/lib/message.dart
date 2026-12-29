@@ -276,15 +276,20 @@ class const Message(
                           ],
                         ),
                       if (post.private)
-                        Row(
-                          spacing: 8,
-                          children: [
-                            Expanded(child: Text('Only visible to you', style: quiet)),
-                            TextButton(
-                              onPressed: () => rust.dismiss(postId: post.id),
-                              child: const Text('Dismiss'),
-                            ),
-                          ],
+                        SizedBox(
+                          width: .infinity,
+                          child: Wrap(
+                            spacing: 8,
+                            alignment: .spaceBetween,
+                            crossAxisAlignment: .center,
+                            children: [
+                              Text('Only visible to you', style: quiet),
+                              TextButton(
+                                onPressed: () => rust.dismiss(postId: post.id),
+                                child: const Text('Dismiss'),
+                              ),
+                            ],
+                          ),
                         ),
                       // The first message of an open thread offers one, as in Slack.
                       if (post.reactions.isNotEmpty ||

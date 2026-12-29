@@ -785,14 +785,18 @@ Future<void> showSheet(
 class const Copied(final String what, final String text, {super.key, required final Widget child})
     extends StatelessWidget {
   @override
-  Widget build(BuildContext context) => GestureDetector(
-    behavior: .opaque,
-    onLongPress: () {
-      HapticFeedback.mediumImpact();
-      final screen = lasting(context);
-      showActions(screen, what, [copyAction(screen, what, text)]);
-    },
-    child: child,
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    label: what,
+    child: GestureDetector(
+      behavior: .opaque,
+      onLongPress: () {
+        HapticFeedback.mediumImpact();
+        final screen = lasting(context);
+        showActions(screen, what, [copyAction(screen, what, text)]);
+      },
+      child: child,
+    ),
   );
 }
 

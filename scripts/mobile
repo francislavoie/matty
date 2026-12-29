@@ -8,6 +8,7 @@
 #   scripts/mobile bridge [--watch]  write the Dart code again after a change
 #                                    in crates/matty-mobile/src/api
 #   scripts/mobile check             the generated code, format, sizes and lints
+#   scripts/mobile test [arguments]  the tests (arguments go to `flutter test`)
 #   scripts/mobile build android     check that the Android app builds
 #   scripts/mobile build iphone      check that the iPhone app builds (on a Mac)
 #   scripts/mobile size              what the Android app's release is made of
@@ -72,7 +73,7 @@ check() {
 		echo "pubspec.yaml and lib/about.dart name different versions." >&2
 		exit 1
 	fi
-	dart format --output=none --set-exit-if-changed lib/*.dart hook tool
+	dart format --output=none --set-exit-if-changed lib/*.dart hook test tool
 	"$root/scripts/mobile-sizes.py"
 	flutter analyze
 }
@@ -183,6 +184,11 @@ run)
 	;;
 bridge) bridge "$@" ;;
 check) check "$@" ;;
+test)
+	prepare
+	cd "$app"
+	exec flutter test "$@"
+	;;
 build) build "$@" ;;
 size) size ;;
 release) release "$@" ;;

@@ -150,3 +150,64 @@ pub fn reconnect() {
         }
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use matty_model::sidebar::{SidebarChannel, Unreads};
+
+    use super::*;
+
+    #[test]
+    fn mentions_in_threads_count_and_direct_messages_count_once() {
+        let team = |id: &str, mentions, wide_mentions| TeamWithUnreads {
+            id: id.into(),
+            name: id.into(),
+            display_name: id.into(),
+            has_unreads: true,
+            mentions,
+            wide_mentions,
+            icon: 0,
+            group_constrained: false,
+        };
+        let channel = |id: &str, kind: &str, mentions, wide_mentions| SidebarChannel {
+            id: id.into(),
+            kind: kind.into(),
+            name: id.into(),
+            display_name: id.into(),
+            dm_user_id: None,
+            dm_user: None,
+            unreads: Unreads {
+                messages: mentions,
+                mentions,
+                urgent_mentions: 0,
+                wide_mentions,
+            },
+            muted: wide_mentions > 0,
+            last_post_at: 0,
+            active_at: 0,
+            last_viewed_at: 0,
+            shared: false,
+            purpose: String::new(),
+        };
+        let sidebar = |channels| SidebarSection {
+            id: String::new(),
+            kind: "channels".into(),
+            display_name: String::new(),
+            sorting: String::new(),
+            collapsed: false,
+            muted: false,
+            channels,
+        };
+        let direct = || channel("dm", "D", 4, 0);
+        let sections = [
+            // One is @channel in a muted channel.
+            sidebar(vec![channel("design", "O", 3, 1), direct()]),
+            sidebar(vec![channel("bench", "P", 0, 0), direct()]),
+        ];
+        // The first team has one more in a thread, and the second two.
+        let teams = [team("team", 4, 1), team("lab", 2, 0)];
+        assert_eq!(count(&teams, sections.iter()), (3 + 2 + 4, true));
+        assert_eq!(count(&teams[1..], sections[1..].iter()), (2 + 4, true));
+        assert_eq!(count(&[], [].iter()), (0, false));
+    }
+}

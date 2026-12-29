@@ -331,12 +331,17 @@ says what is in it. Look before and after adding a package or a file.
 `Check` runs the Rust side's lints with every other crate's. On a pull request
 that touches the app or its bridge, the `Mobile` workflow runs `scripts/mobile
 check`: the generated code is up to date, formatting, sizes and `flutter
-analyze`.
+analyze`. Beside it, `scripts/mobile test` runs the app's tests.
 
-The phone app has no tests of its own for now (Arya's decision, 25 December
-2026). They come back together once the app is in good shape, so do not add any
-before that: try a change on the simulator instead. Rules it shares with the
-desktop are in `matty-model` and tested there.
+The tests in `apps/mobile/test` drive the real screens over the real Rust
+library, against `apps/mobile/tool/server.dart`, a small stand-in for a
+Mattermost server. Each one goes through a feature as a person would. Add to the
+one that covers the feature you change, and write a new one for a bug that a
+person would notice, not for how a widget is built. `flutter test
+test/reading_test.dart` runs one file. The Rust side's tests are in
+`crates/matty-mobile/src/tests`; the one named `a_real_server` signs in to the
+server in `MATTY_TEST_SERVER`. Rules shared with the desktop are in
+`matty-model` and tested there.
 
 After a merge the same workflow builds both apps, each on a machine of its own:
 `scripts/mobile build android` on Linux and `scripts/mobile build iphone` on a

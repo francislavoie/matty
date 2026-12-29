@@ -1,7 +1,7 @@
 name: Mobile
 
 # The phone app's Dart side (docs/mobile.md): the generated bridge code is up
-# to date, formatting and lints. Both apps are built after a merge. The Rust
+# to date, formatting, lints and the tests. Both apps are built after a merge. The Rust
 # side is a workspace crate, so check.yml covers the rest of it.
 
 on:
@@ -71,6 +71,21 @@ jobs:
           path: target/mobile-tools/bin
           key: ${{ steps.tools.outputs.cache-primary-key }}
       - run: scripts/mobile check
+
+  # A machine of its own, since the tests build the Rust library another way.
+  test:
+    if: ${{ !inputs.release && !inputs.pictures }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - *flutter
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: mobile-test
+          workspaces: . -> apps/mobile/.dart_tool/rust
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      - run: scripts/mobile test
 
   # Builds the two apps, unsigned, after a merge. GitHub's Macs are often short,
   # and the job is given up when none is free in about 15 minutes. It is not a

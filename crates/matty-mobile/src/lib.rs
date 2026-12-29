@@ -29,6 +29,9 @@ mod text;
 mod told;
 mod watch;
 
+#[cfg(test)]
+mod tests;
+
 // Written by `scripts/mobile bridge`, never by hand.
 #[allow(clippy::all, clippy::unwrap_used, missing_docs, unsafe_code)]
 #[rustfmt::skip]
