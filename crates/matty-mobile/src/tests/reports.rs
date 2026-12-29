@@ -129,6 +129,33 @@ fn replies_show_in_their_channel_without_collapsed_threads() {
 }
 
 #[test]
+fn messages_for_a_channel_that_closed_are_left_alone() {
+    let _app = settled();
+    let posts = || ChangeSet::Posts {
+        channel_id: "c1".into(),
+        posts: Arc::new([Post {
+            id: "late".into(),
+            channel_id: "c1".into(),
+            create_at: 1,
+            ..Post::default()
+        }]),
+    };
+    session().apply(posts());
+    session().close_channel("c1".into());
+    // The engine had this on its way when it was told to stop.
+    let events = session().take_late(posts());
+    assert!(events.is_empty(), "{events:?}");
+    // Nothing of the channel is kept either, to be drawn at every change.
+    let events = session().apply(ChangeSet::Presence(Vec::new().into()));
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, CoreEvent::Channel { .. })),
+        "{events:?}"
+    );
+}
+
+#[test]
 fn sections_and_direct_messages_are_in_the_desktops_order() {
     let _app = settled();
     let team_id = session().team();

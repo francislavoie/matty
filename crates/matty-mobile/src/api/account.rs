@@ -245,7 +245,12 @@ pub fn open_account(
         changes.add(event).is_ok()
     });
     if opened.is_ok() {
-        session::with_session(|session| session.know_channel_words(channel_words));
+        // Only this account: another one may have opened in its place meanwhile.
+        if let Some(info) = crate::account::info(&account) {
+            session::act_on(&info.key, |session| {
+                session.know_channel_words(channel_words)
+            });
+        }
     } else {
         let _ = events.add(CoreEvent::SignedOut { expired: true });
     }

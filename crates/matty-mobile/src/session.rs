@@ -402,6 +402,7 @@ fn open(
             users: HashMap::new(),
             names: Names::kept_at(files.as_ref().map(|files| files.media.join("names"))),
             posts: HashMap::new(),
+            opened: HashSet::new(),
             threads: HashMap::new(),
             older_replies: HashMap::new(),
             read_until: HashMap::new(),
@@ -653,6 +654,7 @@ impl Session {
                 .map_or(ALL_READ, |channel| channel.last_viewed_at);
             state.read_until.insert(channel_id.clone(), read_until);
             state.read_to.insert(channel_id.clone(), newest);
+            state.opened.insert(channel_id.clone());
             mine
         };
         self.send(Command::OpenChannel {
@@ -676,6 +678,10 @@ impl Session {
 
     pub fn close_channel(&self, channel_id: String) {
         let mut state = lock(&self.state);
+        state.opened.remove(&channel_id);
+        // What was typed there asks for no more suggestions.
+        state.typed.remove(&(channel_id.clone(), String::new()));
+        state.read_until.remove(&channel_id);
         state.posts.remove(&channel_id);
         state.forget_sent(&channel_id);
         state.reply_roots.remove(&channel_id);
@@ -695,7 +701,10 @@ impl Session {
     }
 
     pub fn open_thread(&self, root_id: String) {
-        lock(&self.state).read_to.remove(&root_id);
+        let mut state = lock(&self.state);
+        state.read_to.remove(&root_id);
+        state.opened.insert(root_id.clone());
+        drop(state);
         self.send(Command::OpenThread { root_id });
     }
 
@@ -709,6 +718,9 @@ impl Session {
 
     pub fn close_thread(&self, root_id: String) {
         let mut state = lock(&self.state);
+        state.opened.remove(&root_id);
+        state.typed.retain(|(_, root), _| *root != root_id);
+        state.older_replies.remove(&root_id);
         state.threads.remove(&root_id);
         state.forget_sent(&root_id);
         state.shown_threads.remove(&root_id);
@@ -1852,6 +1864,10 @@ struct State {
     told: Told,
     /// Open channels' messages by channel id.
     posts: HashMap<String, Arc<[Post]>>,
+    /// The channels and threads that a conversation shows, by the id it was
+    /// opened with. The engine can still send what it had on its way for one
+    /// that closed meanwhile, which nobody would ever take away again.
+    opened: HashSet<String>,
     /// Open threads' messages by their first message's id.
     threads: HashMap<String, Arc<[Post]>>,
     /// Open threads with older replies to load, and whether that failed.
@@ -2876,6 +2892,10 @@ impl State {
                     self.display.threads = Some(on);
                     display = true;
                 }
+                ChangeSet::ReplyRoots { channel_id, .. } | ChangeSet::Posts { channel_id, .. }
+                    if !self.opened.contains(&channel_id) => {}
+                ChangeSet::History { channel_id, .. } if !self.opened.contains(&channel_id) => {}
+                ChangeSet::Thread { root_id, .. } if !self.opened.contains(&root_id) => {}
                 ChangeSet::ReplyRoots { channel_id, roots } => {
                     self.reply_roots.insert(channel_id, roots);
                 }

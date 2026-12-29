@@ -14,9 +14,25 @@ impl Session {
 
     /// The same for changes that came at once.
     pub fn take(&self, burst: Vec<ChangeSet>) -> Vec<CoreEvent> {
-        let events = lock(&self.state).apply(burst);
+        let mut state = lock(&self.state);
+        // The engine only reports the messages of what was opened.
+        for change in &burst {
+            match change {
+                ChangeSet::Posts { channel_id, .. } => state.opened.insert(channel_id.clone()),
+                ChangeSet::Thread { root_id, .. } => state.opened.insert(root_id.clone()),
+                _ => false,
+            };
+        }
+        let events = state.apply(burst);
+        drop(state);
         events.iter().for_each(crate::tests::keep);
         events
+    }
+
+    /// The same for what the engine still had on its way for a conversation
+    /// that is not open any more.
+    pub fn take_late(&self, change: ChangeSet) -> Vec<CoreEvent> {
+        lock(&self.state).apply(vec![change])
     }
 
     /// What the engine reports from now on.
