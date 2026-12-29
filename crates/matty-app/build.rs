@@ -15,7 +15,7 @@ fn main() {
     build_info();
 }
 
-/// Sets `pdf` where Blood PDF comes ready-built, the targets that depend on
+/// Sets `pdf` where PDFs open in Matty, the targets that depend on
 /// `blood-pdf-gpui` in Cargo.toml.
 fn pdf_viewer() {
     println!("cargo:rustc-check-cfg=cfg(pdf)");

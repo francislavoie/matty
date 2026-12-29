@@ -23,9 +23,9 @@ gpui-kit = { version = "=1.1.0", default-features = false, features = ["gpui-pre
 embed-resource = "=3.0.12"
 gpui_platform = { version = "=0.3.0", features = ["font-kit"] }
 gpui-icons = "=0.11.0"
-# Shows PDF attachments. Ready-built, see docs/PINS.md. Left out: form
+# Shows PDF attachments, see docs/PINS.md. Left out: form
 # scripts and reading text in scans, which the read-only viewer has no use for.
-blood-pdf-gpui = { path = "vendor/blood-pdf/rust/gpui", default-features = false, features = ["jpeg2000", "jbig2", "brotli", "east-asian"] }
+blood-pdf-gpui = { path = "vendor/blood-pdf/rust/gpui", default-features = false, features = ["rust-engine", "jpeg2000", "jbig2", "brotli", "east-asian"] }
 web-time = "1.1"
 fluent-bundle = "0.16"
 unic-langid = "0.9"
@@ -186,6 +186,19 @@ cosmic-text = { opt-level = 3 }
 # Coloring code has a time limit, set for a release build.
 syntect = { opt-level = 1 }
 onig_sys = { opt-level = 1 }
+# Pages of a PDF, which the viewer gives up on after 10 seconds.
+blood-pdf-native = { opt-level = 1 }
+hayro-interpret = { opt-level = 1 }
+hayro-syntax = { opt-level = 1 }
+hayro-font = { opt-level = 1 }
+hayro-jpeg2000 = { opt-level = 1 }
+hayro-jbig2 = { opt-level = 1 }
+hayro-ccitt = { opt-level = 1 }
+kurbo = { opt-level = 1 }
+zlib-rs = { opt-level = 1 }
+miniz_oxide = { opt-level = 1 }
+zune-jpeg = { opt-level = 1 }
+fearless_simd = { opt-level = 1 }
 
 [profile.release]
 opt-level = "s"
@@ -215,6 +228,23 @@ read-fonts = { opt-level = 3 }
 gpui-base = { opt-level = 3 }
 gpui-component = { opt-level = 3 }
 gpuicn = { opt-level = 3 }
+# What draws a PDF's pages.
+blood-pdf-native = { opt-level = 3 }
+hayro-interpret = { opt-level = 3 }
+hayro-syntax = { opt-level = 3 }
+hayro-font = { opt-level = 3 }
+hayro-jpeg2000 = { opt-level = 3 }
+hayro-jbig2 = { opt-level = 3 }
+hayro-ccitt = { opt-level = 3 }
+kurbo = { opt-level = 3 }
+zlib-rs = { opt-level = 3 }
+miniz_oxide = { opt-level = 3 }
+zune-jpeg = { opt-level = 3 }
+fearless_simd = { opt-level = 3 }
+# Only starts the app, but thin LTO finishes all other crates at the level of
+# this one: with "s" here a PDF's pages took 1.3 to 1.7 times as long, though
+# their crates are built for speed. It adds 0.25 MB.
+matty = { opt-level = 3 }
 # The largest crate by far, and the whole build waits for it: as one unit, a
 # single core optimizes it at the end of every release build. 16 units cut that
 # wait by a third on 4 cores, for a 3% larger binary.
@@ -246,6 +276,8 @@ read-fonts = { opt-level = "s" }
 gpui-base = { opt-level = "s" }
 gpui-component = { opt-level = "s" }
 gpuicn = { opt-level = "s" }
+kurbo = { opt-level = "s" }
+miniz_oxide = { opt-level = "s" }
 # The largest crate, and everything waits for it: 16 units build in a third
 # of the time on 4 cores.
 matty-app = { codegen-units = 16 }

@@ -9,8 +9,8 @@
 //!
 //! It prints through the system's `lp`, so not on Windows yet.
 //!
-//! Blood PDF comes ready-built for the desktops (`build.rs` sets `pdf`
-//! there). The web and iOS builds open PDFs as they always have.
+//! Only the desktops have it (`build.rs` sets `pdf` there). The web and iOS
+//! builds open PDFs as they always have.
 
 #[cfg(pdf)]
 mod view;
