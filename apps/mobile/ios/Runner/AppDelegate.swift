@@ -6,6 +6,7 @@ import UIKit
   private let notifications = Notifications()
   private let shareIn = ShareIn()
   private let guardian = Guard()
+  private let sound = Sound()
 
   override func application(
     _ application: UIApplication,
@@ -34,6 +35,7 @@ import UIKit
     }
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "Guard") {
       guardian.connect(registrar.messenger())
+      sound.connect(registrar.messenger())
     }
   }
 

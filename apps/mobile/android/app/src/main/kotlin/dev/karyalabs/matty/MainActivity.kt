@@ -10,6 +10,7 @@ import io.flutter.embedding.engine.FlutterEngine
 class MainActivity : FlutterActivity() {
     private var shareIn: ShareIn? = null
     private var guard: Guard? = null
+    private var sound: Sound? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         System.loadLibrary("matty_mobile")
@@ -31,6 +32,12 @@ class MainActivity : FlutterActivity() {
         shareIn = ShareIn(applicationContext, engine.dartExecutor.binaryMessenger)
             .apply { arrived(intent) }
         guard = Guard(this, engine.dartExecutor.binaryMessenger)
+        sound = Sound(this, engine.dartExecutor.binaryMessenger)
+    }
+
+    override fun cleanUpFlutterEngine(engine: FlutterEngine) {
+        sound?.close()
+        super.cleanUpFlutterEngine(engine)
     }
 
     override fun onPause() {

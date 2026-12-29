@@ -236,14 +236,27 @@ String _nameFor(String name, List<String> others) {
   return taken == 0 ? '$what.$kind' : '$what ${taken + 1}.$kind';
 }
 
+/// Whether the server lets phones have files. Says so when it does not.
+bool _mayFetch(MattyCore core) {
+  final account = core.accounts.current;
+  if (account?.rules?.downloads ?? true) return true;
+  core.failures.add('${account!.name} does not let phones download files.');
+  return false;
+}
+
+/// Fetches a file and gives its place on the phone, unless the server does not
+/// let phones have files.
+Future<String?> fetchFile(BuildContext context, String id, String name) async {
+  final core = Core.read(context);
+  return _mayFetch(core) ? core.download(id, name) : null;
+}
+
 /// Opens a file after fetching it: text here, and anything else in the phone's
 /// own viewer, unless the server keeps files inside the app.
 Future<void> openFile(BuildContext context, String id, String name) async {
   final core = Core.read(context);
   final account = core.accounts.current;
-  if (!(account?.rules?.downloads ?? true)) {
-    return core.failures.add('${account!.name} does not let phones download files.');
-  }
+  if (!_mayFetch(core)) return;
   final inside = account?.rules?.viewOnly ?? false;
   void refuse() => core.failures.add(
     'Matty cannot show this kind of file, and ${account!.name} keeps files inside the app.',
@@ -536,6 +549,27 @@ class _RenameScreenState extends State<_RenameScreen> {
 /// A file under a message. A tap opens it.
 class const AttachedFile(final FileRow file, {super.key}) extends StatelessWidget {
   @override
+  Widget build(BuildContext context) =>
+      FileCard(file, icon: fileIcon(file.name), onTap: () => openFile(context, file.id, file.name));
+}
+
+/// How a file looks under a message.
+class const FileCard(
+  final FileRow file, {
+  super.key,
+  required final IconData icon,
+  required final VoidCallback onTap,
+
+  /// What a tap does, for a screen reader, when it does not open the file.
+  final String? action,
+
+  /// Shows between its name and what is said about it.
+  final Widget? below,
+
+  /// What is said in place of its size.
+  final String? about,
+}) extends StatelessWidget {
+  @override
   Widget build(BuildContext context) {
     final colors = ColorScheme.of(context);
     final text = TextTheme.of(context);
@@ -547,7 +581,7 @@ class const AttachedFile(final FileRow file, {super.key}) extends StatelessWidge
         button: true,
         child: InkWell(
           customBorder: _box,
-          onTap: () => openFile(context, file.id, file.name),
+          onTap: onTap,
           child: Ink(
             decoration: ShapeDecoration(
               shape: _box.copyWith(side: BorderSide(color: colors.outlineVariant)),
@@ -556,15 +590,20 @@ class const AttachedFile(final FileRow file, {super.key}) extends StatelessWidge
             child: Row(
               spacing: 12,
               children: [
-                Icon(fileIcon(file.name), color: colors.onSurfaceVariant),
+                Icon(
+                  icon,
+                  color: action == null ? colors.onSurfaceVariant : colors.primary,
+                  semanticLabel: action,
+                ),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: .start,
                     children: [
                       Text(file.name, maxLines: 2, overflow: .ellipsis, style: text.labelLarge),
-                      if (file.size > 0)
+                      ?below,
+                      if (about != null || file.size > 0)
                         Text(
-                          fileSize(file.size),
+                          about ?? fileSize(file.size),
                           style: text.bodySmall!.copyWith(color: colors.onSurfaceVariant),
                         ),
                     ],

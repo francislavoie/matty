@@ -8,6 +8,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'activity.dart';
+import 'audio.dart';
 import 'burn.dart';
 import 'channels.dart';
 import 'code.dart';
@@ -220,7 +221,8 @@ class const Message(
                           ),
                         ),
                       if (post.images.isNotEmpty) AttachedImages(post.images, by: post.author),
-                      for (final file in post.files) AttachedFile(file),
+                      for (final file in post.files)
+                        isAudio(file.name) ? AudioFile(file) : AttachedFile(file),
                       for (final card in post.cards) IntegrationCard(card, post: post),
                       if (post.meeting case Meeting(:final service, :final url))
                         Padding(
