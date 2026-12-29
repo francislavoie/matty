@@ -1,7 +1,8 @@
 //! Commands the views send (#39), against a mock server.
 
 use crate::common::{ME, connected, get, next, ok, on, refused, request, server, until, wait_for};
-use matty_sync::{ChangeSet, Command, CommandError, Connection};
+use matty_api::models::CustomStatus;
+use matty_sync::{ChangeSet, Command, CommandError, Connection, Request};
 use serde_json::json;
 use wiremock::ResponseTemplate;
 
@@ -175,6 +176,66 @@ async fn a_posts_edits_reach_the_server_in_the_order_they_were_made() {
         "Undo went {:?} after the edit, before its answer",
         arrived[1].1.duration_since(arrived[0].1)
     );
+}
+
+/// Notes when each write arrived, and answers it late.
+struct SlowWrites(std::sync::Arc<std::sync::Mutex<Vec<std::time::Instant>>>);
+
+impl wiremock::Respond for SlowWrites {
+    fn respond(&self, _: &wiremock::Request) -> ResponseTemplate {
+        self.0.lock().unwrap().push(std::time::Instant::now());
+        ok(json!({"status": "OK"})).set_delay(SLOW)
+    }
+}
+
+/// Two quick taps that undo each other reach the server in the order they were
+/// made, or the first one would be what stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_changes_the_same_thing_reaches_the_server_in_order() {
+    let save = |saved| Command::SetSaved {
+        post_id: "p1".into(),
+        saved,
+    };
+    let pin = |pinned| {
+        Command::Request(Request::SetPinned {
+            post_id: "p1".into(),
+            pinned,
+        })
+    };
+    let status = |status| Command::Request(Request::SetCustomStatus { status });
+    let away = CustomStatus {
+        text: "Away".into(),
+        ..CustomStatus::default()
+    };
+    for (what, commands) in [
+        ("save", [save(true), save(false)]),
+        ("pin", [pin(true), pin(false)]),
+        ("status", [status(Some(away)), status(None)]),
+    ] {
+        let server = server().await;
+        let arrived = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        for verb in ["PUT", "POST", "DELETE"] {
+            wiremock::Mock::given(wiremock::matchers::method(verb))
+                .and(wiremock::matchers::path_regex(
+                    "preferences(/delete)?$|/(un)?pin$|status/custom$",
+                ))
+                .respond_with(SlowWrites(arrived.clone()))
+                .with_priority(1)
+                .mount(&server)
+                .await;
+        }
+        let (sync, _changes) = connected(&server).await;
+        for command in commands {
+            sync.send(command);
+        }
+        assert!(
+            until(async || arrived.lock().unwrap().len() == 2).await,
+            "{what}"
+        );
+        let arrived = arrived.lock().unwrap().clone();
+        let apart = arrived[1].duration_since(arrived[0]);
+        assert!(apart >= SLOW, "{what}: {apart:?} apart");
+    }
 }
 
 /// A channel whose posts the server didn't give says so; opening it again

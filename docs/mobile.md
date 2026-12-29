@@ -272,6 +272,9 @@ Rules:
   closes, so a function that sends text or files takes the account's key and
   goes through `session::act_on`, which refuses when another is open. The
   screen says so with `MattyCore.moved`.
+- **What takes long is `async`.** The others run one after another on one
+  thread, so that two quick taps count in the order they were made. Reading a
+  file there would hold up everything the user does next.
 - **Only public types and functions go in `api/`.** The generator tries to
   bridge anything it finds there.
 - **Commit the generated files**, and never edit them. CI fails when they don't

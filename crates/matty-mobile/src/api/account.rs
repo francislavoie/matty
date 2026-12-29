@@ -204,14 +204,14 @@ pub async fn end_session(account: String) -> bool {
 
 /// Closes an account that is not open, and deletes what the phone has of it.
 /// Its session is left as it is.
-pub fn leave_account(key: String, files: String, cache: String) -> bool {
+pub async fn leave_account(key: String, files: String, cache: String) -> bool {
     watch::close(&key);
-    forget_account(key, files, cache)
+    forget_account(key, files, cache).await
 }
 
 /// Deletes what the phone has of the account with this `key`. False when some
 /// of it is still there.
-pub fn forget_account(key: String, files: String, cache: String) -> bool {
+pub async fn forget_account(key: String, files: String, cache: String) -> bool {
     // It names files to delete, so it has to be one of Matty's own.
     matty_sync::is_account_key(&key) && session::Files::new(&key, &files, &cache).forget()
 }

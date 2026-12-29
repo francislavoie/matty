@@ -944,11 +944,12 @@ pub(crate) struct Engine {
     deleting: BTreeSet<String>,
     /// Scheduled rows stay visible until the server confirms cancellation.
     cancelling: BTreeSet<String>,
-    /// The newest edit of each post still on its way: it closes when that
-    /// edit's request is done. Each write runs as its own task, so two
-    /// edits of one post (an edit and its Undo) could otherwise reach the
-    /// server in either order; each waits for the one before it instead.
-    editing: HashMap<String, async_channel::Receiver<()>>,
+    /// The newest write to each thing ([`Write::changes`]) still on its way: it
+    /// closes when that write's request is done. Each write runs as its own
+    /// task, so two of them (an edit and its Undo, a reaction and its removal)
+    /// could otherwise reach the server in either order; each waits for the one
+    /// before it instead.
+    writing: HashMap<String, async_channel::Receiver<()>>,
     /// Uploads still sending, by the caller's id; aborting one cancels it.
     uploads: HashMap<String, JoinHandle<()>>,
     /// Where images are kept between runs; without it they are fetched
@@ -1033,7 +1034,7 @@ impl Engine {
             holds: HashMap::new(),
             deleting: BTreeSet::new(),
             cancelling: BTreeSet::new(),
-            editing: HashMap::new(),
+            writing: HashMap::new(),
             uploads: HashMap::new(),
             media: None,
             touched_media: Vec::new(),
@@ -3307,15 +3308,15 @@ impl Engine {
             });
             return;
         };
-        // A post's edits go to the server one after another, in the order
-        // they were made.
-        let (before, done) = match &write {
-            Write::Edit { post_id, .. } => {
-                self.editing.retain(|_, done| !done.is_closed());
+        // What changes the same thing goes to the server one after another, in
+        // the order it was asked for.
+        let (before, done) = match write.changes() {
+            Some(what) => {
+                self.writing.retain(|_, done| !done.is_closed());
                 let (done, finished) = async_channel::bounded::<()>(1);
-                (self.editing.insert(post_id.clone(), finished), Some(done))
+                (self.writing.insert(what, finished), Some(done))
             }
-            _ => (None, None),
+            None => (None, None),
         };
         let run = commands::run(
             session.client.clone(),
@@ -3325,7 +3326,7 @@ impl Engine {
         );
         matty_api::rt::spawn(async move {
             if let Some(before) = before {
-                // Closed once the previous edit's request is done.
+                // Closed once the previous write's request is done.
                 let _ = before.recv().await;
             }
             run.await;

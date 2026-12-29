@@ -78,18 +78,18 @@ pub fn change_zone(zone: Option<String>) {
 }
 
 /// Every time zone there is to pick, sorted.
-pub fn zones() -> Vec<String> {
+pub async fn zones() -> Vec<String> {
     matty_model::presence::zones()
 }
 
 /// How many bytes the pictures and files take that the phone keeps of the open
 /// account. All of them can be loaded again.
-pub fn storage_used() -> i64 {
+pub async fn storage_used() -> i64 {
     session().storage_used()
 }
 
 /// Deletes those.
-pub fn free_storage() {
+pub async fn free_storage() {
     session().free_storage();
 }
 

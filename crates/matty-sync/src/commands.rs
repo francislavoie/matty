@@ -183,6 +183,43 @@ impl Write {
         }
     }
 
+    /// What it changes on the server. Writes with the same answer go there one
+    /// after another, since the last one made is the one that should stay:
+    /// Save and Remove from Saved, or a draft and the end of it once the
+    /// message is sent. `None` when nothing else changes the same.
+    pub(crate) fn changes(&self) -> Option<String> {
+        Some(match self {
+            Self::Edit { post_id, .. } | Self::Delete { post_id } => format!("post {post_id}"),
+            Self::View { .. } | Self::Unread { .. } | Self::UnreadChannel { .. } => "read".into(),
+            Self::React { reaction, .. } => {
+                format!("reaction {} {}", reaction.post_id, reaction.emoji_name)
+            }
+            Self::SaveDraft(draft) => format!("draft {} {}", draft.channel_id, draft.root_id),
+            Self::DeleteDraft {
+                channel_id,
+                root_id,
+            } => format!("draft {channel_id} {root_id}"),
+            Self::Preferences(_) | Self::DeletePreferences(_) => "preferences".into(),
+            Self::ReadThread { .. } | Self::ReadAllThreads { .. } | Self::Follow { .. } => {
+                "threads".into()
+            }
+            Self::CreateCategory { .. }
+            | Self::UpdateCategory { .. }
+            | Self::CategoryOrder { .. }
+            | Self::DeleteCategory { .. } => "categories".into(),
+            Self::Acknowledge { post_id, .. } => format!("acknowledgement {post_id}"),
+            Self::Schedule(post) if post.id.is_empty() => return None,
+            Self::Schedule(post) => format!("scheduled {}", post.id),
+            Self::DeleteScheduled { id } => format!("scheduled {id}"),
+            Self::Asked(request) => return request.changes(),
+            Self::Browse { .. }
+            | Self::People { .. }
+            | Self::Search { .. }
+            | Self::Listing(_)
+            | Self::Resolve(_) => return None,
+        })
+    }
+
     /// The post, channel or user it was about.
     fn target(&self, user_id: &str) -> String {
         match self {

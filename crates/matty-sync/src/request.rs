@@ -890,6 +890,28 @@ impl std::fmt::Debug for Request {
 }
 
 impl Request {
+    /// What it changes that a later request can change again, as
+    /// [`Write::changes`](crate::commands::Write::changes) has it.
+    pub(crate) fn changes(&self) -> Option<String> {
+        Some(match self {
+            Self::SetStatus { .. } => "status".into(),
+            Self::SetCustomStatus { .. }
+            | Self::SetNotifyProps { .. }
+            | Self::UpdateProfile { .. }
+            | Self::SetUserProp { .. } => "user".into(),
+            Self::SetPicture { .. } => "picture".into(),
+            Self::JoinChannel { channel_id, .. }
+            | Self::LeaveChannel { channel_id, .. }
+            | Self::ArchiveChannel { channel_id, .. }
+            | Self::UnarchiveChannel { channel_id, .. }
+            | Self::PatchChannel { channel_id, .. }
+            | Self::SetChannelPrivacy { channel_id, .. }
+            | Self::SetChannelNotifications { channel_id, .. } => format!("channel {channel_id}"),
+            Self::SetPinned { post_id, .. } => format!("pin {post_id}"),
+            _ => return None,
+        })
+    }
+
     /// What the user asked, for [`CommandError::Server`](crate::CommandError::Server).
     pub(crate) fn action(&self) -> &'static str {
         match self {

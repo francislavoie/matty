@@ -32,6 +32,6 @@ pub struct CodePiece {
 
 /// `code` in pieces to color. None when nobody knows its `language`: what
 /// follows the three backticks, or a file's extension.
-pub fn color_code(language: String, code: String) -> Option<Vec<CodePiece>> {
+pub async fn color_code(language: String, code: String) -> Option<Vec<CodePiece>> {
     crate::code::pieces(&language, &code)
 }

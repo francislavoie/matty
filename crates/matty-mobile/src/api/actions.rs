@@ -15,13 +15,18 @@ use super::rows::{
     ForwardPlace, LinkStep, Moves, NotifyChange, PersonRow, SendPriority,
 };
 use crate::demo;
-use crate::frb_generated::StreamSink;
+use crate::frb_generated::{FLUTTER_RUST_BRIDGE_HANDLER, StreamSink};
 use crate::session::{self, session};
 
 /// Runs once, when Dart calls `RustLib.init()`.
 #[frb(init)]
 pub fn init_app() {
     flutter_rust_bridge::setup_default_user_utils();
+    // The bridge would run what Dart calls on as many threads as there are
+    // cores, and on a busy phone the last tap could then count as the first.
+    // One thread keeps the order. What takes long is `async` instead.
+    let mut threads = FLUTTER_RUST_BRIDGE_HANDLER.thread_pool().0.clone();
+    threads.set_num_threads(1);
 }
 
 /// Gets the made-up demo workspace from the internet, into the app's `cache`
