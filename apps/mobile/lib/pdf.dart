@@ -16,9 +16,19 @@ Future<List<double>?> pdfPages(String path) async {
 }
 
 /// Opens a file of Matty's in the iPhone's own preview, or on Android in the
-/// app that is for its kind. Whether there is one.
+/// app that is for its kind, after its own player for videos. Whether there is one.
 Future<bool> openElsewhere(String path) async =>
     await _channel.invokeMethod<bool>('view', {'path': path}) ?? false;
+
+/// Puts a file of Matty's where an Android phone keeps the user's own: `saved`,
+/// `canceled` or `failed`.
+Future<String> saveOnPhone(String path) async {
+  try {
+    return await _channel.invokeMethod<String>('save', {'path': path}) ?? 'failed';
+  } on PlatformException {
+    return 'failed';
+  }
+}
 
 /// A PDF to read without leaving Matty, for servers that keep files inside.
 class const PdfScreen(

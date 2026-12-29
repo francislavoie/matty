@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Android 12 draws the launch screen itself. -->
-    <style name="LaunchTheme" parent="@android:style/Theme.Light.NoTitleBar">
+    <style name="LaunchTheme" parent="LaunchBars">
         <item name="android:windowBackground">@color/splash</item>
         <item name="android:windowSplashScreenBackground">@color/splash</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_mark</item>

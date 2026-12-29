@@ -510,7 +510,7 @@ packages:
     source: hosted
     version: "1.2.4"
   image_picker_android:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: image_picker_android
       sha256: a66f212eb1513e09e90dacb52fb9c6bc58c66ede42005f71f4fb1324a6b11d49
@@ -550,7 +550,7 @@ packages:
     source: hosted
     version: "0.2.2+1"
   image_picker_platform_interface:
-    dependency: "direct dev"
+    dependency: "direct main"
     description:
       name: image_picker_platform_interface
       sha256: "2dee4b4e3be429db71472c9c559c981498070a61af1ba82e0e4986fc5dadc042"

@@ -17,6 +17,15 @@ on:
     paths: *paths
   workflow_dispatch:
     inputs:
+      phones:
+        description: Go through the Android app on these emulators instead (all, or names from the list in the walk job)
+        default: ''
+      walks:
+        description: Which walks of scripts/android-walk, or all without any
+        default: ''
+      app_from:
+        description: Take the app from this earlier run instead of building it
+        default: ''
       release:
         description: Make the builds for the app stores instead (docs/mobile-release.md). Uploads nothing to them
         type: boolean
@@ -31,7 +40,7 @@ permissions:
 
 concurrency:
   # What is run by hand does not wait for the rest.
-  group: mobile-${{ github.ref }}-${{ inputs.release }}-${{ inputs.pictures }}
+  group: mobile-${{ github.ref }}-${{ inputs.release }}-${{ inputs.pictures }}-${{ inputs.phones && github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -92,7 +101,7 @@ jobs:
   # required check, and it stays off our own Mac, which the required one needs.
   build:
     name: build (${{ matrix.app }})
-    if: github.event_name != 'pull_request' && !inputs.release && !inputs.pictures
+    if: github.event_name != 'pull_request' && !inputs.release && !inputs.pictures && !inputs.phones
     runs-on: ${{ matrix.machine }}
     timeout-minutes: 40
     strategy:
@@ -111,7 +120,7 @@ jobs:
       # a developer's computer.
       - &ndk
         name: Android NDK
-        if: matrix.app == 'android'
+        if: matrix.app != 'iphone'
         run: |
           version=$(sed -n 's/.*val ndkVersion.*"\(.*\)"/\1/p' \
             "$RUNNER_TEMP/flutter/packages/flutter_tools/gradle/src/main/kotlin/FlutterExtension.kt")
@@ -239,3 +248,112 @@ jobs:
           name: shots-${{ matrix.app }}
           path: ${{ runner.temp }}/shots
           retention-days: 14
+
+  # Started by hand only (docs/mobile.md): the release build on emulators, with
+  # a picture of every step to look at. It says nothing about a pull request.
+  walk-app:
+    if: inputs.phones != '' && inputs.app_from == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - *flutter
+      - *ndk
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: mobile-walk
+          workspaces: . -> apps/mobile/.dart_tool/rust
+      - run: scripts/mobile build walk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: apps/mobile/build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 7
+
+  walk:
+    needs: walk-app
+    if: ${{ !cancelled() && !failure() && inputs.phones != '' }}
+    name: walk (${{ matrix.phone.name }}, ${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # The newest Android, one from before many changes, the oldest that
+        # Matty runs on with a small screen, and a tablet.
+        phone:
+          - { name: new, android: 36, kind: google_apis, screen: 1080x2400, density: 420 }
+          - { name: older, android: 30, kind: google_apis, screen: 1080x1920, density: 420 }
+          - { name: oldest, android: 24, kind: google_apis, screen: 720x1280, density: 320 }
+          - { name: tablet, android: 35, kind: google_apis, screen: 2560x1600, density: 320 }
+        # Each phone's walks are shared out, to have them sooner.
+        part: [1, 2, 3]
+    env:
+      WANTED: ${{ inputs.phones == 'all' || contains(format(' {0} ', inputs.phones), format(' {0} ', matrix.phone.name)) }}
+      WALKS: ${{ inputs.walks }}
+    steps:
+      - if: env.WANTED == 'true'
+        uses: actions/checkout@v4
+      - if: env.WANTED == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: app
+          run-id: ${{ inputs.app_from || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Server
+        if: env.WANTED == 'true'
+        run: |
+          scripts/dev-server up
+          python3 scripts/seed.py --users 40 --posts 1500 | tail -3
+      - name: Emulator
+        if: env.WANTED == 'true'
+        env:
+          IMAGE: system-images;android-${{ matrix.phone.android }};${{ matrix.phone.kind }};x86_64
+          SCREEN: ${{ matrix.phone.screen }}
+          DENSITY: ${{ matrix.phone.density }}
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          # avdmanager and the emulator don't look in the same folder on these machines.
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          { yes || true; } | "$tools/sdkmanager" --install emulator platform-tools "$IMAGE" >/dev/null
+          echo no | "$tools/avdmanager" create avd --name phone --package "$IMAGE" --device pixel_6
+          config="$ANDROID_AVD_HOME/phone.avd/config.ini"
+          sed -i -E "/^(hw.lcd|hw.ramSize|hw.cpu.ncore|skin|disk.dataPartition.size|hw.keyboard)/d" "$config"
+          cat >>"$config" <<END
+          hw.lcd.width=${SCREEN%x*}
+          hw.lcd.height=${SCREEN#*x}
+          hw.lcd.density=$DENSITY
+          hw.ramSize=3072
+          hw.cpu.ncore=3
+          hw.keyboard=no
+          disk.dataPartition.size=4G
+          END
+          echo "$ANDROID_HOME/platform-tools" >>"$GITHUB_PATH"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio \
+            -no-boot-anim -no-snapshot -gpu swiftshader_indirect >emulator.log 2>&1 &
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          timeout 420 bash -c 'adb wait-for-device
+            until [[ "$(adb shell getprop sys.boot_completed)" == 1 ]]; do sleep 2; done'
+          adb shell wm density "$DENSITY"
+          adb shell settings put global hide_error_dialogs 1
+          adb shell svc power stayon true
+          adb install app-release.apk
+      - name: Walk
+        if: env.WANTED == 'true'
+        run: scripts/android-walk --part ${{ matrix.part }}/3 walk $WALKS
+      - if: always() && env.WANTED == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: walk-${{ matrix.phone.name }}-${{ matrix.part }}
+          path: |
+            walk
+            emulator.log
+          retention-days: 7

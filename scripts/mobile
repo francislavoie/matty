@@ -11,6 +11,7 @@
 #   scripts/mobile test [arguments]  the tests (arguments go to `flutter test`)
 #   scripts/mobile build android     check that the Android app builds
 #   scripts/mobile build iphone      check that the iPhone app builds (on a Mac)
+#   scripts/mobile build walk        the release scripts/android-walk goes through
 #   scripts/mobile size              what the Android app's release is made of
 #   scripts/mobile release android   the app bundle for Google Play
 #   scripts/mobile release iphone    the app for App Store Connect (on a Mac)
@@ -85,8 +86,10 @@ build() {
 	case "${1:-}" in
 	android) set -- apk --debug --target-platform android-arm64 ;;
 	iphone) set -- ios --debug --simulator ;;
+	# The release, for an emulator on a computer that is not an ARM one.
+	walk) set -- apk --release --target-platform android-x64 ;;
 	*)
-		echo "scripts/mobile build takes android or iphone" >&2
+		echo "scripts/mobile build takes android, iphone or walk" >&2
 		exit 1
 		;;
 	esac

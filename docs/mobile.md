@@ -355,6 +355,24 @@ not cover what only a release does, such as shrinking the Android app or
 signing. The builds for the app stores do
 ([mobile-release.md](mobile-release.md)).
 
+### On Android phones, without having one
+
+`scripts/android-walk` goes through the app on an emulator as a user would and
+keeps a picture and a list of what is on screen at every step. The `Mobile`
+workflow runs it on GitHub's machines, against a test server with made-up data,
+on four phones: `new` (Android 16), `older` (11), `oldest` (7, small screen)
+and `tablet` (15). For any branch:
+
+```sh
+gh workflow run mobile.yml --ref my-branch -f phones=all
+gh workflow run mobile.yml --ref my-branch -f phones=new -f walks="channel files"
+```
+
+It takes about half an hour, and the pictures are in the run's `walk-*`
+artifacts. `-f app_from=<run>` takes the app an earlier run built, for when only
+the walks changed. A walk is a function in that script. It is no test: nothing
+runs it on its own, and somebody has to look at the pictures.
+
 ## Licenses
 
 The license page under About Matty lists every Rust crate in the app beside

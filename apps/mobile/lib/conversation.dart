@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, listEquals;
 import 'package:flutter/rendering.dart'
     show
         CustomSemanticsAction,
@@ -1150,19 +1150,26 @@ class _ConversationState extends State<Conversation> with ForAccount {
             ])
           else if (writes)
             if (_editing case final editing?)
-              Composer(
-                key: ValueKey(editing.id),
-                draft: editing.source,
-                hint: 'Message',
-                longest: core.longestMessage,
-                onLeave: (_) {},
-                onChanged: _suggestions.typed,
-                onSend: _saveEdit,
-                onCancelEdit: () => setState(_stopEditing),
-                files: _keeps,
-                onDetach: (file) =>
-                    setState(() => _keeps = [..._keeps.where((kept) => kept != file)]),
-                busy: _saving,
+              // Android's back gives up the change before it leaves.
+              PopScope(
+                canPop: defaultTargetPlatform == .iOS,
+                onPopInvokedWithResult: (popped, _) {
+                  if (!popped) setState(_stopEditing);
+                },
+                child: Composer(
+                  key: ValueKey(editing.id),
+                  draft: editing.source,
+                  hint: 'Message',
+                  longest: core.longestMessage,
+                  onLeave: (_) {},
+                  onChanged: _suggestions.typed,
+                  onSend: _saveEdit,
+                  onCancelEdit: () => setState(_stopEditing),
+                  files: _keeps,
+                  onDetach: (file) =>
+                      setState(() => _keeps = [..._keeps.where((kept) => kept != file)]),
+                  busy: _saving,
+                ),
               )
             else
               Composer(

@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matty/commands.dart';
@@ -366,12 +367,19 @@ void main() {
     expect(minutesUntil(), inInclusiveRange(58, 60));
     server.reminder = null;
     await remind('Another time');
-    await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
-    await tester.tap(find.text('Done'));
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
+      await tester.tap(find.text('Done'));
+    } else {
+      // Android asks for the day, then the time.
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+    }
     await waitFor(tester, () => server.reminder != null);
     expect(minutesUntil(), inInclusiveRange(0, 60));
     await stop(tester);
-  });
+  }, variant: const TargetPlatformVariant({.iOS, .android}));
 
   testWidgets('slash commands are listed, run and refused', (tester) async {
     await begin(tester);

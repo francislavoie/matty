@@ -1,0 +1,801 @@
+#!/usr/bin/env python3
+"""Goes through the phone app on an Android emulator, as a user would.
+
+    scripts/android-walk OUT [walk ...]      every walk, or only those named
+    scripts/android-walk --part 1/3 OUT      the first of every three of them
+
+It wants one emulator that adb sees, with the app on it, and the development
+server with its test data (scripts/dev-server up, scripts/seed.py). OUT gets a
+picture and a list of what is on screen for every step, and the phone's log.
+The Mobile workflow runs it on several phones: see docs/mobile.md.
+
+A walk is a function below whose name starts with `walk_`. They go in order and
+each starts on Home.
+"""
+
+import re
+import subprocess
+import sys
+import time
+import traceback
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+from mattermost_api import Api
+
+APP = "dev.karyalabs.matty"
+PART, PARTS = 1, 1
+if sys.argv[1:2] == ["--part"]:
+    PART, PARTS = map(int, sys.argv[2].split("/"))
+    del sys.argv[1:3]
+OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "walk")
+
+
+def adb(*args, check=False, timeout=60):
+    done = subprocess.run(["adb", *args], capture_output=True, timeout=timeout)
+    if check and done.returncode:
+        raise RuntimeError(done.stderr.decode())
+    return done.stdout
+
+
+def sh(command, timeout=60):
+    return adb("shell", command, timeout=timeout).decode(errors="replace")
+
+
+class Node:
+    def __init__(self, element):
+        said = [element.get("text"), element.get("content-desc"), element.get("hint")]
+        self.says = " ".join(part for part in said if part).strip()
+        self.kind = element.get("class", "").rsplit(".", 1)[-1]
+        self.app = element.get("package", "")
+        self.left, self.top, self.right, self.bottom = map(
+            int, re.findall(r"-?\d+", element.get("bounds", "[0,0][0,0]"))
+        )
+        self.taps = element.get("clickable") == "true"
+        self.focused = element.get("focused") == "true"
+
+    @property
+    def middle(self):
+        return (self.left + self.right) // 2, (self.top + self.bottom) // 2
+
+    def __str__(self):
+        marks = ("*" if self.taps else " ") + (">" if self.focused else " ")
+        place = f"{self.left},{self.top} {self.right - self.left}x{self.bottom - self.top}"
+        return f"{marks} {self.kind:12} {place:22} {self.says!r}"
+
+
+def screen():
+    """What is on screen, as a screen reader has it."""
+    for _ in range(4):
+        text = adb("exec-out", "uiautomator dump /dev/tty").decode(errors="replace")
+        start, end = text.find("<?xml"), text.rfind("</hierarchy>")
+        if start >= 0 and end > 0:
+            nodes = [Node(e) for e in ET.fromstring(text[start:end + 12]).iter("node")]
+            return [node for node in nodes if node.says or node.taps or node.kind == "EditText"]
+        time.sleep(1)
+    return []
+
+
+count = 0
+
+
+def shot(name, wait=0.8):
+    """Keeps a picture of the screen and a list of what is on it."""
+    global count
+    time.sleep(wait)
+    count += 1
+    place = OUT / f"{count:03}-{name}"
+    place.with_suffix(".png").write_bytes(adb("exec-out", "screencap -p"))
+    nodes = screen()
+    place.with_suffix(".txt").write_text("\n".join(map(str, nodes)) + "\n")
+    return nodes
+
+
+def find(what, wait=6, kind=None, last=False):
+    """The thing that says [what], or that matches it when it is a pattern."""
+    pattern = what if isinstance(what, re.Pattern) else None
+    until = time.time() + wait
+    while True:
+        nodes = [n for n in screen() if kind is None or n.kind == kind]
+        if pattern:
+            found = [n for n in nodes if pattern.search(n.says)]
+        else:
+            found = [n for n in nodes if n.says == what] or [
+                n for n in nodes if n.says.startswith(what)
+            ] or [n for n in nodes if what in n.says]
+        if found:
+            return found[-1 if last else 0]
+        if time.time() > until:
+            return None
+        time.sleep(0.5)
+
+
+class Missing(Exception):
+    pass
+
+
+def need(what, **how):
+    node = find(what, **how)
+    if node is None:
+        shot("missing")
+        raise Missing(f"{what!r} is not on screen")
+    return node
+
+
+def tap(what, **how):
+    node = what if isinstance(what, Node) else need(what, **how)
+    sh("input tap {} {}".format(*node.middle))
+    time.sleep(0.6)
+
+
+def hold(what, **how):
+    x, y = need(what, **how).middle
+    sh(f"input swipe {x} {y} {x} {y} 900")
+    time.sleep(0.6)
+
+
+def write(text):
+    quoted = text.replace(" ", "%s").replace("'", "'\\''")
+    sh(f"input text '{quoted}'")
+    time.sleep(0.4)
+
+
+def key(name):
+    sh(f"input keyevent KEYCODE_{name}")
+    time.sleep(0.7)
+
+
+def back():
+    key("BACK")
+
+
+def size():
+    """Of the screen as it is turned now."""
+    return tuple(map(int, re.search(r" cur=(\d+)x(\d+)", sh("dumpsys window displays")).groups()))
+
+
+def swipe(x1, y1, x2, y2, ms=300):
+    """Between places given as parts of the screen."""
+    w, h = size()
+    sh(f"input swipe {int(x1 * w)} {int(y1 * h)} {int(x2 * w)} {int(y2 * h)} {ms}")
+    time.sleep(0.8)
+
+
+def in_front():
+    return re.findall(r"mCurrentFocus=.*? (\S+)}", sh("dumpsys window"))[-1:] or [""]
+
+
+def tab(name):
+    tap(re.compile(rf"(^|, ){name}, Tab "))
+
+
+def is_home():
+    return find(re.compile(r"(^|, )Home, Tab "), wait=1.5) is not None
+
+
+def row(name):
+    """The row of a channel in the list on Home, further down if need be."""
+    said = re.compile(rf"(^|, ){name}$", re.I | re.M)
+    _, h = size()
+    for _ in range(6):
+        node = find(said, wait=1)
+        if node and node.bottom - node.top > 60 and node.bottom < h * 0.88:
+            return node
+        # Slowly, so that it stops where the finger does.
+        swipe(0.15, 0.7, 0.15, 0.4, 1200)
+    return need(said)
+
+
+def box():
+    """The box to write in. Older phones don't list what it says when empty."""
+    return need(re.compile(""), kind="EditText", last=True)
+
+
+def put_keyboard_away():
+    """Older phones close it by themselves after a tap from adb."""
+    if "mInputShown=true" in sh("dumpsys input_method"):
+        back()
+
+
+def launch(*more):
+    sh(f"am start -W -n {APP}/.MainActivity " + " ".join(more))
+
+
+def home():
+    """Back to the first screen, from anywhere."""
+    for _ in range(8):
+        if APP not in in_front()[0]:
+            launch()
+            time.sleep(1.5)
+        if is_home():
+            # The second tap goes to the top.
+            tab("Home")
+            tab("Home")
+            return
+        back()
+    sh(f"am force-stop {APP}")
+    launch()
+    need(re.compile("Activity, Tab "), wait=20)
+
+
+SERVER = "http://localhost:8065"
+
+
+def walk_sign_in():
+    adb("reverse", "tcp:8065", "tcp:8065")
+    sh(f"pm clear {APP}")
+    launch()
+    shot("first")
+    fields = [n for n in screen() if n.kind == "EditText"]
+    if not fields:
+        raise Missing("the box for the server's address")
+    tap(fields[0])
+    shot("server-keyboard")
+    write(SERVER)
+    key("ENTER")
+    need(re.compile("assword"), wait=20)
+    shot("password")
+    fields = [n for n in screen() if n.kind == "EditText"]
+    tap(fields[0])
+    write("tester")
+    fields = [n for n in screen() if n.kind == "EditText"]
+    tap(fields[1])
+    write("Password1!")
+    shot("password-filled")
+    key("ENTER")
+    # Newer Androids ask about notifications once the first screen is there.
+    need(re.compile("^Allow$|Activity, Tab "), wait=40)
+    if find("Allow", wait=5, kind="Button"):
+        shot("may-it-notify")
+        tap("Allow", kind="Button")
+    need(re.compile("Activity, Tab "), wait=40)
+    shot("home", wait=3)
+
+
+def walk_tabs():
+    for name in "Messages", "Activity", "You":
+        tab(name)
+        shot(f"tab-{name.lower()}")
+    # Back goes Home first, and then out of the app.
+    back()
+    shot("back-to-home")
+    back()
+    time.sleep(1)
+    print("after back on Home:", in_front())
+    shot("back-out")
+    launch()
+    shot("came-back")
+
+
+def walk_channel():
+    swipe(0.15, 0.8, 0.15, 0.3)
+    shot("home-lower")
+    home()
+    tap(row("Town Square"))
+    shot("channel")
+    tap(box())
+    shot("channel-keyboard")
+    write("Hello from Android")
+    shot("channel-written")
+    tap("Send")
+    shot("channel-sent")
+    put_keyboard_away()
+    shot("back-from-keyboard")
+    hold("Hello from Android", last=True)
+    shot("message-menu")
+    back()
+    shot("menu-closed")
+    back()
+    shot("channel-left")
+
+
+def as_user(name):
+    api = Api(SERVER)
+    return api, api.login(name, "Password1!")
+
+
+def channel(api, name, team="dev"):
+    return api.get(f"/teams/name/{team}/channels/name/{name}")
+
+
+def tiny_pdf():
+    """One page that says something, with the offsets left for readers to mend."""
+    text = b"BT /F1 24 Tf 72 700 Td (A page to read) Tj ET"
+    parts = [
+        b"<</Type/Catalog/Pages 2 0 R>>",
+        b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+        b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R"
+        b"/Resources<</Font<</F1 5 0 R>>>>>>",
+        b"<</Length %d>>stream\n%s\nendstream" % (len(text), text),
+        b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+    ]
+    out, places = b"%PDF-1.4\n", []
+    for number, part in enumerate(parts, 1):
+        places.append(len(out))
+        out += b"%d 0 obj%s endobj\n" % (number, part)
+    table = b"".join(b"%010d 00000 n \n" % place for place in places)
+    return out + b"xref\n0 6\n0000000000 65535 f \n%strailer<</Size 6/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % (
+        table, len(out))
+
+
+def send_files(where):
+    """Someone else sends a picture, a PDF, a text, a video and an odd file."""
+    api, _ = as_user("admin")
+    sh("screenrecord --time-limit 3 --size 720x1280 /sdcard/clip.mp4")
+    clip = adb("exec-out", "cat /sdcard/clip.mp4")
+    sh("rm /sdcard/clip.mp4")
+    picture = adb("exec-out", "screencap -p")
+    place = channel(api, where)["id"]
+    for name, data, kind in [
+        ("Plan.pdf", tiny_pdf(), "application/pdf"),
+        ("notes.md", b"# Notes\n\nSome **words** to read.\n", "text/markdown"),
+        ("clip.mp4", clip, "video/mp4"),
+        ("data.odd", b"nothing knows this", "application/octet-stream"),
+        ("screen.png", picture, "image/png"),
+    ]:
+        made = api.upload("/files", {"channel_id": place}, [("files", name, data, kind)])
+        ids = [info["id"] for info in made["file_infos"]]
+        api.post("/posts", {"channel_id": place, "message": "", "file_ids": ids})
+
+
+def walk_files():
+    send_files("announcements")
+    tap(row("Announcements"))
+    if find("Newest messages", wait=2):
+        tap("Newest messages")
+    shot("files")
+    tap("More for data.odd")
+    shot("file-menu")
+    tap("Save to phone")
+    shot("file-saved", wait=2)
+    print("downloads:", sh("ls -la /sdcard/Download"))
+    if int(sh("getprop ro.build.version.sdk")) < 29:
+        back()
+    for name in "data.odd", "Plan.pdf", "clip.mp4", "notes.md":
+        tap(name)
+        time.sleep(3)
+        print(name, "opened", in_front())
+        shot(f"opened-{name}")
+        # Still there when nothing opens it.
+        if APP not in in_front()[0] or not find("Newest messages", wait=0) and not find("More for", wait=0):
+            back()
+        if APP not in in_front()[0]:
+            launch()
+    tap(re.compile("screen.png"))
+    shot("picture", wait=2)
+    tap("Save to phone")
+    shot("picture-saved", wait=2)
+    if APP not in in_front()[0]:
+        back()
+    tap("Share")
+    shot("share-sheet", wait=3)
+    print("sharing", in_front())
+    back()
+    print("downloads:", sh("ls -la /sdcard/Download"))
+
+
+def walk_attach():
+    tap(row("Off-Topic"))
+    tap("Add to message")
+    shot("add-menu")
+    for what in "Photos and videos", "Take a photo", "Files":
+        if not find(what, wait=1):
+            tap("Add to message")
+        tap(what)
+        time.sleep(3)
+        print(what, in_front())
+        shot(f"picker-{what.split()[0].lower()}")
+        for _ in range(3):
+            if APP in in_front()[0]:
+                break
+            back()
+        shot(f"after-{what.split()[0].lower()}")
+
+
+def walk_dates():
+    tap(row("Off-Topic"))
+    tap(box())
+    write("Remember this")
+    tap("Send")
+    put_keyboard_away()
+    hold("Remember this", last=True)
+    tap("Remind me")
+    shot("remind")
+    tap("Another time")
+    shot("calendar")
+    tap("OK")
+    shot("clock")
+    tap("OK")
+    shot("reminded")
+
+
+def walk_share_in():
+    sh(f"am start -a android.intent.action.SEND -t text/plain "
+       f"--es android.intent.extra.TEXT 'Shared\\ words' -n {APP}/.ShareActivity")
+    shot("share-in", wait=3)
+    tap(row("Off-Topic"))
+    shot("share-in-place", wait=2)
+    back()
+    back()
+
+
+def a_photo():
+    """Puts a picture among the phone's photos, and says its address."""
+    sh("mkdir -p /sdcard/Pictures; screencap -p /sdcard/Pictures/walk.png")
+    sh("am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE "
+       "-d file:///sdcard/Pictures/walk.png")
+    sh("content call --uri content://media --method scan_file --arg /sdcard/Pictures/walk.png")
+    time.sleep(2)
+    photos = "content://media/external/images/media"
+    ids = re.findall(r"_id=(\d+)", sh(f"content query --uri {photos} --projection _id"))
+    return f"{photos}/{ids[-1]}"
+
+
+def walk_share_photo():
+    photo = a_photo()
+    sh(f"am start -a android.intent.action.SEND -t image/png --eu android.intent.extra.STREAM "
+       f"{photo} --grant-read-uri-permission -n {APP}/.ShareActivity")
+    time.sleep(3)
+    tap(row("Off-Topic"))
+    shot("share-photo", wait=2)
+    tap("Send")
+    shot("share-photo-sent", wait=3)
+
+
+def walk_photo():
+    a_photo()
+    tap(row("Random"))
+    tap("Add to message")
+    tap("Photos and videos")
+    shot("photos", wait=3)
+    tap(re.compile(r"^(Photo taken|Image|Media|walk\.png)", re.I), last=True)
+    shot("photo-chosen", wait=2)
+    done = find(re.compile(r"^(Add|Done|Select|Open)\b", re.I), wait=1)
+    if done and APP not in in_front()[0]:
+        tap(done)
+    shot("photo-attached", wait=3)
+    tap("Send")
+    shot("photo-sent", wait=3)
+
+
+def walk_edit():
+    """Back gives up a change, and then leaves the channel."""
+    tap(row("Random"))
+    tap(box())
+    write("A mstake")
+    tap("Send")
+    put_keyboard_away()
+    hold("A mstake", last=True)
+    tap("Edit message")
+    shot("editing")
+    back()
+    shot("editing-keyboard-gone")
+    back()
+    shot("editing-given-up")
+    back()
+    shot("editing-left")
+
+
+def shade(name, wait=2):
+    """What the phone's notifications say, with a picture of them."""
+    sh("cmd statusbar expand-notifications")
+    time.sleep(wait)
+    # A folded one says only what is newest. Android's own are under "Silent".
+    for _ in range(6):
+        nodes = screen()
+        end = min((n.top for n in nodes if n.says == "Silent"), default=size()[1])
+        folded = [n for n in nodes if n.says == "Expand" and n.bottom < end]
+        if not folded:
+            break
+        tap(folded[0])
+    nodes = shot(name)
+    return " | ".join(n.says for n in nodes if n.says)
+
+
+def expect(what, said, there=True):
+    if (what in said) != there:
+        raise Missing(f"{what!r} should {'' if there else 'not '}be in the notifications: {said}")
+
+
+def walk_notifications():
+    """Someone writes while the user is elsewhere, who answers from there."""
+    # Newer phones hold back several in a short time, and say so.
+    sh("settings put system notification_cooldown_enabled 0")
+    api, me = as_user("admin")
+    tester = api.get("/users/username/tester")["id"]
+    direct = api.post("/channels/direct", [me["id"], tester])["id"]
+    town = channel(api, "off-topic")["id"]
+
+    def say(where, words):
+        api.post("/posts", {"channel_id": where, "message": words})
+        time.sleep(3)
+
+    def said():
+        posts = api.get(f"/channels/{direct}/posts?per_page=10")
+        return [posts["posts"][i]["message"] for i in posts["order"]]
+
+    def reply(words):
+        tap("Reply", kind="Button")
+        time.sleep(1)
+        write(words)
+        shot("replying")
+        tap(re.compile("^Send"))
+        time.sleep(4)
+
+    # While Matty is on screen, over it.
+    say(direct, "Are you there?")
+    shot("over-the-app", wait=0)
+    key("HOME")
+    say(direct, "The build is ready")
+    say(town, "@tester please have a look")
+    text = shade("shade")
+    for words in "Are you there?", "The build is ready", "please have a look":
+        expect(words, text)
+    # The conversation that is on screen stays quiet, and takes its own away.
+    tap(re.compile("please have a look"))
+    shot("opened-from-shade", wait=4)
+    say(town, "@tester and this")
+    text = shade("shade-while-reading")
+    expect("and this", text, there=False)
+    expect("please have a look", text, there=False)
+    expect("The build is ready", text)
+    reply("On my way")
+    # Android itself keeps an answered one, with the answer, until this closes.
+    shot("answered")
+    sh("cmd statusbar collapse")
+    time.sleep(1)
+    text = shade("shade-after-reply")
+    expect("The build is ready", text, there=False)
+    print("said:", said()[:3])
+    if "On my way" not in said():
+        raise Missing("the reply did not arrive")
+    sh("cmd statusbar collapse")
+    key("HOME")
+    say(direct, "One more thing")
+    expect("One more thing", shade("shade-to-read"))
+    tap("Mark as read")
+    time.sleep(3)
+    expect("One more thing", shade("shade-read"), there=False)
+    # Android has closed Matty meanwhile.
+    sh("cmd statusbar collapse")
+    say(direct, "Lunch?")
+    sh(f"am kill {APP}")
+    time.sleep(1)
+    print("running:", sh(f"pidof {APP}"))
+    expect("Lunch?", shade("shade-closed"))
+    reply("Yes please")
+    expect("Open Matty to send your reply", shade("shade-reply-waits"))
+    tap("Open Matty to send your reply")
+    shot("reply-sent", wait=6)
+    if "Yes please" not in said():
+        raise Missing("the reply from before did not arrive")
+
+
+def walk_links():
+    api, _ = as_user("tester")
+    post = api.get(f"/channels/{channel(api, 'busy')['id']}/posts?per_page=60")["order"][-1]
+    sh(f"am start -a android.intent.action.VIEW -d mattermost://localhost:8065/dev/pl/{post} {APP}")
+    shot("link-to-message", wait=4)
+    print("link:", in_front())
+    # A sign-in that nobody waits for does nothing.
+    sh("am start -a android.intent.action.VIEW "
+       "-d 'mattermost://localhost:8065/login/desktop?client_token=a\\&server_token=b'")
+    shot("sign-in-link", wait=3)
+    print("sign-in link:", in_front())
+
+
+def walk_away():
+    """Android ends the app while it is away, and it comes back."""
+    tap(row("Off-Topic"))
+    tap(box())
+    write("A draft to keep")
+    key("HOME")
+    time.sleep(2)
+    print("ended:", sh(f"su 0 kill -9 $(pidof {APP})").strip() or "yes")
+    launch()
+    shot("came-back-new", wait=4)
+    home()
+    tap(row("Off-Topic"))
+    shot("draft-kept")
+    tap(box())
+    key("MOVE_END")
+    for _ in range(16):
+        sh("input keyevent KEYCODE_DEL")
+
+
+def rows():
+    """The rows of the screen in front that open something."""
+    w, h = size()
+    # On a tablet the lists are as wide as a phone.
+    wide = min(w * 0.6, 600)
+    return [n for n in screen() if n.taps and n.says and n.right - n.left > wide
+            and h * 0.1 < n.top and n.bottom < h * 0.9]
+
+
+def heading():
+    return next((n.says for n in screen() if n.says not in ("", "Back")), "")
+
+
+def every_row(name, skip="^$", deep=0):
+    """Opens each row of a screen, takes its picture and comes back by Back."""
+    seen, still, title = set(), 0, heading()
+    while still < 2:
+        fresh = [n for n in rows() if n.says not in seen and not re.search(skip, n.says)]
+        for node in fresh:
+            seen.add(node.says)
+            now = find(node.says, wait=1)
+            if now is None:
+                continue
+            before = {n.says for n in rows()}
+            tap(now)
+            short = re.sub(r"\W+", "-", node.says.lower())[:24].strip("-")
+            shot(f"{name}-{short}")
+            if deep:
+                every_row(f"{name}-{short}", skip, deep - 1)
+            if before != {n.says for n in rows()} or APP not in in_front()[0]:
+                back()
+            if APP not in in_front()[0]:
+                print("row", node.says, "left the app for", in_front())
+                launch()
+            # A step too many or too few, and the rest would be of another screen.
+            if heading() != title:
+                return
+        still = 0 if fresh else still + 1
+        swipe(0.15, 0.75, 0.15, 0.35)
+
+
+# Rows that change something for good, or that leave.
+KEEP = re.compile("sign out|leave|archive|delete|remove|deactivate|mute|favorite|hide|close", re.I)
+
+
+def walk_you():
+    tab("You")
+    every_row("you", KEEP, deep=1)
+
+
+def walk_details():
+    tap(row("Town Square"))
+    tap("Channel details")
+    shot("details")
+    every_row("details", KEEP)
+    back()
+
+
+def walk_message():
+    """The menu of someone else's message, and all that it opens."""
+    api, _ = as_user("admin")
+    api.post("/posts", {"channel_id": channel(api, "random")["id"], "message": "Lunch at noon?"})
+    tap(row("Random"))
+    hold("Lunch at noon?", last=True)
+    shot("menu")
+    swipe(0.5, 0.7, 0.5, 0.3)
+    shot("menu-lower")
+    back()
+    hold("Lunch at noon?", last=True)
+    tap("More emoji")
+    shot("emoji")
+    for node in screen():
+        if node.kind == "EditText":
+            tap(node)
+            write("tada")
+            shot("emoji-search")
+            break
+    home()
+    tap(row("Random"))
+    hold("Lunch at noon?", last=True)
+    tap("Forward")
+    shot("forward")
+    home()
+    tap(row("Random"))
+    hold("Lunch at noon?", last=True)
+    tap("Reply in thread")
+    shot("thread")
+    tap(box())
+    write("Yes")
+    shot("thread-writing")
+    tap("Send")
+    shot("thread-sent")
+    back()
+    back()
+    shot("thread-left")
+
+
+def walk_search():
+    tap(re.compile("^Search", re.I))
+    shot("search")
+    write("lunch")
+    key("ENTER")
+    shot("search-results", wait=2)
+    back()
+    shot("search-back")
+
+
+def walk_lists():
+    for what in "Threads", "Drafts", "Saved":
+        if find(what, wait=1):
+            tap(what)
+            shot(f"list-{what.lower()}")
+            home()
+    tab("Messages")
+    tap("New message")
+    shot("new-message")
+    home()
+    tap("Add")
+    shot("add")
+    for what in "Browse channels", "Create channel", "Invite people":
+        if not find(what, wait=1):
+            home()
+            tap("Add")
+        if find(what, wait=1):
+            tap(what)
+            shot(what.replace(" ", "-").lower())
+            home()
+
+
+def walk_looks():
+    """Every tab and a channel in the dark, on its side and with large text."""
+
+    def round_trip(name):
+        for place in "Home", "Messages", "Activity", "You":
+            tab(place)
+            shot(f"{name}-{place.lower()}")
+        tab("Home")
+        tap(row("Markdown"))
+        shot(f"{name}-channel", wait=2)
+        tap(box())
+        shot(f"{name}-writing")
+        back()
+        home()
+
+    sh("cmd uimode night yes")
+    round_trip("dark")
+    sh("cmd uimode night no")
+    sh("settings put system font_scale 1.8")
+    time.sleep(1)
+    try:
+        round_trip("large")
+    finally:
+        sh("settings put system font_scale 1.0")
+    sh("settings put system accelerometer_rotation 0")
+    sh("settings put system user_rotation 1")
+    time.sleep(1.5)
+    try:
+        round_trip("side")
+    finally:
+        sh("settings put system user_rotation 0")
+
+
+def main():
+    OUT.mkdir(parents=True, exist_ok=True)
+    named = [name.replace("-", "_") for name in sys.argv[2:]]
+    walks = {k[5:]: f for k, f in globals().items() if k.startswith("walk_")}
+    for name in named:
+        if name not in walks:
+            sys.exit(f"There is no walk {name}. There are: {', '.join(walks)}")
+    # Nothing works before signing in.
+    mine = [name for name in walks if name != "sign_in" and (not named or name in named)]
+    mine = ["sign_in", *mine[PART - 1 :: PARTS]]
+    adb("logcat", "-c")
+    failed = []
+    for name in mine:
+        walk = walks[name]
+        print(f"== {name}", flush=True)
+        try:
+            if name != "sign_in":
+                home()
+            walk()
+        except Exception:
+            traceback.print_exc()
+            failed.append(name)
+            if name == "sign_in":
+                break
+    log = adb("logcat", "-d", timeout=120).decode(errors="replace")
+    (OUT / "log.txt").write_text(log)
+    crashes = [line for line in log.splitlines() if "FATAL EXCEPTION" in line or "Fatal signal" in line]
+    print("\n".join(crashes))
+    print("Failed:", ", ".join(failed) or "none")
+    sys.exit(1 if failed or crashes else 0)
+
+
+if __name__ == "__main__":
+    main()

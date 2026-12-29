@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
 import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -11,9 +12,12 @@ import android.graphics.pdf.PdfRenderer
 import android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK
 import android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import android.hardware.biometrics.BiometricPrompt
+import android.net.Uri
 import android.os.Build
 import android.os.CancellationSignal
+import android.os.Environment
 import android.os.ParcelFileDescriptor
+import android.provider.MediaStore
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
@@ -22,8 +26,10 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.util.Locale
 import java.util.concurrent.Executors
+import kotlin.concurrent.thread
 
 /** A provider of its own, so that no plugin's can take its place. */
 class OpenedFiles : FileProvider()
@@ -35,6 +41,15 @@ class Guard(private val activity: Activity, messenger: BinaryMessenger) {
 
     /** Whether only the app switcher must not show the app, on Android 12 and older. */
     private var coversAway = false
+
+    /** Whether the screen may not be in pictures. */
+    private var hides = false
+
+    /** The video on screen. */
+    private var playing: File? = null
+
+    /** The file that waits for a place, on Android 9 and older. */
+    private var saving: Pair<File, MethodChannel.Result>? = null
     private val drawing = Executors.newSingleThreadExecutor()
 
     init {
@@ -47,6 +62,7 @@ class Guard(private val activity: Activity, messenger: BinaryMessenger) {
             "screen" -> {
                 val hide = call.argument<Boolean>("hide") == true
                 val cover = call.argument<Boolean>("cover") == true
+                hides = hide || cover
                 activity.window.setFlags(if (hide) FLAG_SECURE else 0, FLAG_SECURE)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     activity.setRecentsScreenshotEnabled(!hide && !cover)
@@ -59,6 +75,7 @@ class Guard(private val activity: Activity, messenger: BinaryMessenger) {
             "unlock" -> unlock(call.argument<String>("reason").orEmpty(), answer)
             "trusted" -> answer.success(!isRooted())
             "view" -> answer.success(view(File(path)))
+            "save" -> save(File(path), answer)
             "pages" -> draw(answer) { shapes(path) }
             "page" -> draw(answer) {
                 page(path, call.argument<Int>("index") ?: 0, call.argument<Double>("width") ?: 0.0)
@@ -122,7 +139,21 @@ class Guard(private val activity: Activity, messenger: BinaryMessenger) {
     }
 
     /** Whether the answer was for this. */
-    fun returned(request: Int, result: Int): Boolean {
+    fun returned(request: Int, result: Int, data: Intent?): Boolean {
+        if (request == PLAY) {
+            // Android cannot play it. Another app may.
+            if (result == Activity.RESULT_FIRST_USER) playing?.let(::viewElsewhere)
+            playing = null
+            return true
+        }
+        if (request == SAVE) {
+            val (file, answer) = saving ?: return true
+            saving = null
+            val place = data?.data
+            if (result != Activity.RESULT_OK || place == null) answer.success("canceled")
+            else copy(file, answer) { place }
+            return true
+        }
         if (request != REQUEST) return false
         asked?.success(if (result == Activity.RESULT_OK) "open" else "canceled")
         asked = null
@@ -140,10 +171,85 @@ class Guard(private val activity: Activity, messenger: BinaryMessenger) {
             folders.any { File(it, "su").exists() }
     }
 
-    /** Opens a file in the app that is for its kind. False when there is none. */
+    private fun kind(file: File): String? = MimeTypeMap.getSingleton()
+        .getMimeTypeFromExtension(file.extension.lowercase(Locale.ROOT))
+
+    /**
+     * Puts a file in the phone's Downloads: `saved`, `canceled` or `failed`.
+     * Android 9 and older would want a permission for that, and ask where
+     * instead.
+     */
+    private fun save(file: File, answer: MethodChannel.Result) {
+        val kind = kind(file) ?: "application/octet-stream"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val about = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
+                put(MediaStore.MediaColumns.MIME_TYPE, kind)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                // Out of sight until all of it is there.
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val files = activity.contentResolver
+            copy(file, answer) {
+                files.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, about)
+            }
+            return
+        }
+        val screen = Intent(Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType(kind)
+            .putExtra(Intent.EXTRA_TITLE, file.name)
+        saving?.second?.success("canceled")
+        saving = file to answer
+        try {
+            @Suppress("DEPRECATION")
+            activity.startActivityForResult(screen, SAVE)
+        } catch (_: ActivityNotFoundException) {
+            saving = null
+            answer.success("failed")
+        }
+    }
+
+    /** Copies a file to the place that [make] gives, and tells how it went. */
+    private fun copy(file: File, answer: MethodChannel.Result, make: () -> Uri?) = thread {
+        val files = activity.contentResolver
+        var place: Uri? = null
+        val isSaved = try {
+            place = make() ?: throw IOException("no place for it")
+            val output = files.openOutputStream(place) ?: throw IOException("no file")
+            output.use { to -> file.inputStream().use { it.copyTo(to) } }
+            if (place.authority == MediaStore.AUTHORITY) {
+                val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                files.update(place, done, null, null)
+            }
+            true
+        } catch (_: IOException) {
+            false
+        } catch (_: RuntimeException) {
+            // Such as a SecurityException, or whatever broke in the other app.
+            false
+        }
+        if (!isSaved && place?.authority == MediaStore.AUTHORITY) {
+            runCatching { files.delete(place, null, null) }
+        }
+        activity.runOnUiThread { answer.success(if (isSaved) "saved" else "failed") }
+    }
+
+    /** Plays a video here, and opens anything else in the app that is for its kind. */
     private fun view(file: File): Boolean {
-        val kind = MimeTypeMap.getSingleton()
-            .getMimeTypeFromExtension(file.extension.lowercase(Locale.ROOT)) ?: "*/*"
+        if (kind(file)?.startsWith("video/") != true) return viewElsewhere(file)
+        playing = file
+        val screen = Intent(activity, VideoActivity::class.java)
+            .putExtra(VideoActivity.PATH, file.path)
+            .putExtra(VideoActivity.SECRET, hides)
+        @Suppress("DEPRECATION")
+        activity.startActivityForResult(screen, PLAY)
+        return true
+    }
+
+    /** False when there is no app for it. */
+    private fun viewElsewhere(file: File): Boolean {
+        val kind = kind(file) ?: "*/*"
         val address =
             FileProvider.getUriForFile(activity, "${activity.packageName}.opened", file)
         val intent = Intent(Intent.ACTION_VIEW)
@@ -189,5 +295,7 @@ class Guard(private val activity: Activity, messenger: BinaryMessenger) {
 
     private companion object {
         const val REQUEST = 0x6d61
+        const val SAVE = 0x6d62
+        const val PLAY = 0x6d63
     }
 }

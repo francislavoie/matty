@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart' hide openFile;
 import 'package:file_selector/file_selector.dart' as selector show openFile;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -9,6 +11,7 @@ import 'package:material_ui/material_ui.dart' hide Card;
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'accounts.dart';
 import 'conversation.dart';
 import 'core.dart';
 import 'dates.dart';
@@ -76,7 +79,9 @@ Future<void> attachFiles(
     return;
   }
   if (source == .burn) return core.burn(channelId, true);
-  final picked = source == .priority ? null : await _pick(core, source, many: true);
+  final picked = source == .priority
+      ? null
+      : await Unpicked.during(core, channelId, rootId, () => _pick(core, source, many: true));
   if (picked != null && picked.isEmpty) return;
   // It is for the server it was picked for.
   if (core.workspace != workspace) return core.moved('Attach it again.');
@@ -88,6 +93,54 @@ Future<void> attachFiles(
       (path: file.path, name: file.name, size: _bytes(file.path), named: named),
   ]);
   if (note != null) core.failures.add(note);
+}
+
+/// Android may close Matty while its camera or photos are open, and hands over
+/// what was picked when Matty starts again. This remembers for what message.
+abstract final class Unpicked {
+  static Future<File> get _note async => File('${(await appFolders()).$2.path}/picking');
+
+  static Future<T> during<T>(
+    MattyCore core,
+    String channelId,
+    String rootId,
+    Future<T> Function() pick,
+  ) async {
+    if (!_isAndroid) return pick();
+    final note = await _note;
+    try {
+      await note.writeAsString(jsonEncode([core.accounts.open, channelId, rootId]));
+    } on FileSystemException {
+      // Without room on the phone, only this is lost.
+    }
+    try {
+      return await pick();
+    } finally {
+      if (note.existsSync()) note.deleteSync();
+    }
+  }
+
+  /// Puts what was picked with the message, once its account is open.
+  static Future<void> takeBack(MattyCore core) async {
+    if (!_isAndroid) return;
+    final note = await _note;
+    if (!note.existsSync()) return;
+    final [account, channelId, rootId] = [
+      ...(jsonDecode(note.readAsStringSync()) as List<Object?>).cast<String?>(),
+    ];
+    note.deleteSync();
+    final LostDataResponse(:files) = await ImagePicker().retrieveLostData();
+    if (files == null || files.isEmpty) return;
+    await core.until(() => core.loaded, const Duration(seconds: 30));
+    if (!core.loaded || core.accounts.open != account) return;
+    // Files of a draft stay with it only once they were asked for.
+    core.attached(channelId!, rootId!);
+    final problem = addFiles(core, channelId, rootId, [
+      for (final file in files)
+        (path: file.path, name: file.name, size: _bytes(file.path), named: isNamed(file.name)),
+    ]);
+    core.failures.add(problem ?? 'What you picked is with the message you were writing.');
+  }
 }
 
 /// Adds as many of [files] to the message being written as the server takes,
@@ -272,11 +325,7 @@ Future<void> openFile(BuildContext context, String id, String name) async {
     await Navigator.push(
       context,
       MaterialPageRoute<void>(
-        builder: (_) => TextFileScreen(
-          text,
-          name: name,
-          onShare: core.sharesFiles ? (at) => _share(at, id, name) : null,
-        ),
+        builder: (_) => TextFileScreen(text, name: name, buttons: FileButtons(id, name)),
       ),
     );
     return;
@@ -308,6 +357,74 @@ Future<void> _share(BuildContext context, String id, String name) async {
       sharePositionOrigin: button.localToGlobal(.zero) & button.size,
     ),
   );
+}
+
+/// Puts a file in an Android phone's Downloads, or on an older one where the
+/// user says. An iPhone does that from its share sheet.
+Future<void> _saveToPhone(BuildContext context, String id, String name) async {
+  final core = Core.read(context);
+  final messenger = ScaffoldMessenger.of(context);
+  final path = await core.download(id, name);
+  if (path == null) return;
+  switch (await saveOnPhone(path)) {
+    case 'saved':
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('$name is saved on your phone.')));
+    case 'failed':
+      core.failures.add('Your phone could not save $name.');
+  }
+}
+
+final bool _isAndroid = defaultTargetPlatform == .android;
+
+/// What can be done with a file besides opening it.
+List<(IconData, String, VoidCallback)> _fileActions(BuildContext screen, String id, String name) {
+  final core = Core.read(screen);
+  return [
+    if (core.sharesFiles && _isAndroid) ...[
+      (LucideIcons.download, 'Save to phone', () => _saveToPhone(screen, id, name)),
+      (LucideIcons.share2, 'Share', () => _share(screen, id, name)),
+    ] else if (core.sharesFiles)
+      (LucideIcons.share, 'Share or save', () => _share(screen, id, name)),
+    if (core.linksFiles) (LucideIcons.link, 'Copy public link', () => _copyPublicLink(screen, id)),
+  ];
+}
+
+/// Saves and shares what a screen shows, at the end of its bar. Empty where files
+/// may not leave the app.
+class const FileButtons(final String id, final String name, {super.key, final Color? color})
+    extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final core = Core.of(context);
+    if (!core.sharesFiles) return const SizedBox.shrink();
+    final moving = core.downloads[id] is Transfer_Moving;
+    Widget button(String label, IconData icon, Future<void> Function(BuildContext) act) => Builder(
+      builder: (context) => IconButton(
+        tooltip: label,
+        color: color,
+        onPressed: moving ? null : () => act(context),
+        icon: Icon(icon),
+      ),
+    );
+    return Row(
+      mainAxisSize: .min,
+      children: [
+        if (moving)
+          const SizedBox.square(
+            dimension: 44,
+            child: Center(child: _Progress(0, label: 'Downloading')),
+          ),
+        if (_isAndroid) ...[
+          if (!moving)
+            button('Save to phone', LucideIcons.download, (at) => _saveToPhone(at, id, name)),
+          button('Share', LucideIcons.share2, (at) => _share(at, id, name)),
+        ] else if (!moving)
+          button('Share or save', LucideIcons.share, (at) => _share(at, id, name)),
+      ],
+    );
+  }
 }
 
 /// Copies a link to a file that works without signing in.
@@ -574,6 +691,7 @@ class const FileCard(
     final colors = ColorScheme.of(context);
     final text = TextTheme.of(context);
     final state = Core.watch(context, #download, (core) => core.downloads[file.id]);
+    final leaves = Core.watch(context, #leaves, (core) => core.sharesFiles || core.linksFiles);
     return Padding(
       padding: const .only(top: 8, bottom: 4),
       child: Semantics(
@@ -610,7 +728,26 @@ class const FileCard(
                   ),
                 ),
                 if (state case Transfer_Moving(:final progress))
-                  _Progress(progress, label: 'Downloading'),
+                  _Progress(progress, label: 'Downloading')
+                else if (leaves)
+                  // As high as the words beside it.
+                  SizedBox(
+                    width: 24,
+                    height: 36,
+                    child: OverflowBox(
+                      maxWidth: 44,
+                      maxHeight: 44,
+                      child: IconButton(
+                        tooltip: 'More for ${file.name}',
+                        onPressed: () => showActions(
+                          lasting(context),
+                          file.name,
+                          _fileActions(lasting(context), file.id, file.name),
+                        ),
+                        icon: Icon(LucideIcons.ellipsis, size: 20, color: colors.onSurfaceVariant),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -745,7 +882,6 @@ class const _FileTile(
 }) extends StatelessWidget {
   /// What else can be done with it.
   Future<void> _more(BuildContext context) {
-    final core = Core.read(context);
     final screen = lasting(context);
     return showActions(screen, file.name, [
       (
@@ -753,10 +889,7 @@ class const _FileTile(
         'Go to message',
         () => openConversation(screen, file.channel, showing: file.postId),
       ),
-      if (core.sharesFiles)
-        (LucideIcons.share, 'Share or save', () => _share(screen, file.id, file.name)),
-      if (core.linksFiles)
-        (LucideIcons.link, 'Copy public link', () => _copyPublicLink(screen, file.id)),
+      ..._fileActions(screen, file.id, file.name),
     ]);
   }
 
@@ -1100,17 +1233,7 @@ class _ImageScreenState extends State<ImageScreen> {
                   onPressed: () => _copyPublicLink(context, image.fileId),
                   icon: const Icon(LucideIcons.link),
                 ),
-              if (core.sharesFiles)
-                Builder(
-                  builder: (context) => IconButton(
-                    tooltip: 'Share or save',
-                    color: Colors.white,
-                    onPressed: () => _share(context, image.fileId, image.name),
-                    icon: core.downloads[image.fileId] is Transfer_Moving
-                        ? const _Progress(0, label: 'Downloading')
-                        : const Icon(LucideIcons.share),
-                  ),
-                ),
+              FileButtons(image.fileId, image.name, color: Colors.white),
             ],
           ],
         ),

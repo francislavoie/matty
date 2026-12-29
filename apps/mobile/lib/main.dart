@@ -2,12 +2,15 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker_android/image_picker_android.dart';
+import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'about.dart';
 import 'core.dart';
 import 'display.dart';
+import 'files.dart';
 import 'guard.dart';
 import 'home.dart';
 import 'integrations.dart';
@@ -27,6 +30,10 @@ Future<void> main() async {
   LucideIcons.forceCompileTimeTreeShaking();
   WidgetsFlutterBinding.ensureInitialized();
   LicenseRegistry.addLicense(rustLicenses);
+  // Below Android 16 it would open the file browser for photos.
+  if (ImagePickerPlatform.instance case final ImagePickerAndroid photos) {
+    photos.useAndroidPhotoPicker = true;
+  }
   await RustLib.init();
   runApp(Core(core: MattyCore()..start(), child: const MattyApp()));
 }
@@ -79,6 +86,7 @@ class _MattyAppState extends State<MattyApp> with WidgetsBindingObserver {
     }
     _sharing = Sharing(_core, _navigator)..start();
     _core.guard.start();
+    unawaited(Unpicked.takeBack(_core));
     WidgetsBinding.instance.addObserver(this);
     // Android names the link that started the app here. The iPhone sends it
     // once the app is on screen.

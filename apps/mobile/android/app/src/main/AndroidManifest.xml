@@ -53,6 +53,22 @@
                 <data android:pathPattern="/.*/signup_user_complete/.*"/>
             </intent-filter>
         </activity>
+        <!-- Where a server's sign-in page ends, in browsers that do not hand
+             the address straight back (lib/sign_in.dart). -->
+        <activity
+            android:name="com.linusu.flutter_web_auth_2.CallbackActivity"
+            android:exported="true"
+            android:taskAffinity="">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="mattermost"/>
+                <data android:host="*"/>
+                <data android:path="/login/desktop"/>
+                <data android:pathPattern="/.*/login/desktop"/>
+            </intent-filter>
+        </activity>
         <!-- What other apps share. It goes on to MainActivity, as Android opens
              whatever the share sheet names a second time, beside the first. -->
         <activity
@@ -69,6 +85,12 @@
                 <data android:mimeType="*/*"/>
             </intent-filter>
         </activity>
+        <activity
+            android:name=".VideoActivity"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|density|uiMode"
+            android:exported="false"
+            android:label="Video"
+            android:theme="@android:style/Theme.Black.NoTitleBar"/>
         <!-- The buttons of a notification. -->
         <receiver android:name=".NotificationAnswers" android:exported="false"/>
         <!-- Lets another app read the one file the user opens in it. -->

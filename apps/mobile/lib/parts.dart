@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cupertino_ui/cupertino_ui.dart'
     show CupertinoDatePicker, CupertinoSlidingSegmentedControl;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -543,7 +544,8 @@ class const MentionBadge(
     label: mentionWords(count),
     excludeSemantics: true,
     child: small
-        ? Badge.count(count: count, maxCount: 99)
+        // The picture does not grow with the text either.
+        ? MediaQuery.withNoTextScaling(child: Badge.count(count: count, maxCount: 99))
         : Badge.count(
             count: count,
             largeSize: 20,
@@ -1132,30 +1134,23 @@ Future<DateTime?> pickMoment(
   return pickTime(context, title: title, start: start);
 }
 
-/// Asks for a moment that has not passed yet, on a sheet from the bottom. It
-/// begins at [start], or else at the next full hour.
+/// Asks for a moment that has not passed yet. It begins at [start], or else at
+/// the next full hour.
 Future<DateTime?> pickTime(BuildContext context, {required String title, DateTime? start}) {
   final now = DateTime.now();
-  var at = start != null && start.isAfter(now)
-      ? start
-      : DateTime(now.year, now.month, now.day, now.hour + 1);
-  return openSheet(
+  return pickDate(
     context,
-    (context) => PickerSheet(
-      title: title,
-      picker: CupertinoDatePicker(
-        initialDateTime: at,
-        minimumDate: now,
-        maximumDate: now.add(const Duration(days: 365)),
-        use24hFormat: MediaQuery.alwaysUse24HourFormatOf(context),
-        onDateTimeChanged: (value) => at = value,
-      ),
-      onDone: () => Navigator.pop(context, at),
-    ),
+    title: title,
+    withTime: true,
+    start: start != null && start.isAfter(now)
+        ? start
+        : DateTime(now.year, now.month, now.day, now.hour + 1),
+    first: now,
+    last: now.add(const Duration(days: 365)),
   );
 }
 
-/// Asks for a day up to today or [to], on a sheet from the bottom.
+/// Asks for a day up to today or [to].
 Future<DateTime?> pickDay(
   BuildContext context, {
   required String title,
@@ -1163,19 +1158,91 @@ Future<DateTime?> pickDay(
   DateTime? to,
 }) {
   final now = DateTime.now();
-  var day = DateTime(now.year, now.month, now.day);
+  return pickDate(
+    context,
+    title: title,
+    withTime: false,
+    start: DateTime(now.year, now.month, now.day),
+    first: from,
+    last: to ?? now,
+  );
+}
+
+/// Android's clock shows the half of the day in the color of the chosen hour,
+/// not in the one that marks a mention.
+Widget _clock(BuildContext context, Widget? clock) {
+  final colors = ColorScheme.of(context);
+  Color half(Set<WidgetState> states, Color chosen, Color other) =>
+      states.contains(WidgetState.selected) ? chosen : other;
+  return TimePickerTheme(
+    data: TimePickerThemeData(
+      dayPeriodColor: WidgetStateColor.resolveWith(
+        (states) => half(states, colors.primary, Colors.transparent),
+      ),
+      dayPeriodTextColor: WidgetStateColor.resolveWith(
+        (states) => half(states, colors.onPrimary, colors.onSurfaceVariant),
+      ),
+    ),
+    child: clock!,
+  );
+}
+
+/// Asks for a day, and a time on it, between [first] and [last]: with wheels on
+/// an iPhone, and a calendar and a clock on Android.
+Future<DateTime?> pickDate(
+  BuildContext context, {
+  required String title,
+  required bool withTime,
+  required DateTime start,
+  required DateTime? first,
+  required DateTime? last,
+}) async {
+  if (defaultTargetPlatform != .iOS) {
+    final day = await showDatePicker(
+      context: context,
+      helpText: title,
+      initialDate: start,
+      firstDate: first ?? DateTime(1900),
+      lastDate: last ?? DateTime(2200),
+    );
+    if (day == null || !withTime || !context.mounted) return day;
+    // The clock offers every hour, also those of the first day that are over.
+    var note = title;
+    var from = TimeOfDay.fromDateTime(start);
+    while (context.mounted) {
+      final time = await showTimePicker(
+        context: context,
+        helpText: note,
+        initialTime: from,
+        builder: _clock,
+      );
+      if (time == null) return null;
+      final at = DateTime(day.year, day.month, day.day, time.hour, time.minute);
+      if (first != null && at.isBefore(first)) {
+        note = 'That is too early. Pick a later time.';
+      } else if (last != null && at.isAfter(last)) {
+        note = 'That is too late. Pick an earlier time.';
+      } else {
+        return at;
+      }
+      from = time;
+    }
+    return null;
+  }
+  var at = start;
   return openSheet(
     context,
     (context) => PickerSheet(
       title: title,
       picker: CupertinoDatePicker(
-        mode: .date,
-        initialDateTime: day,
-        minimumDate: from,
-        maximumDate: to ?? now,
-        onDateTimeChanged: (value) => day = value,
+        mode: withTime ? .dateAndTime : .date,
+        initialDateTime: at,
+        minimumDate: first,
+        maximumDate: last,
+        use24hFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+        onDateTimeChanged: (value) => at = value,
       ),
-      onDone: () => Navigator.pop(context, day),
+      onDone: () => Navigator.pop(context, at),
     ),
   );
 }
