@@ -180,8 +180,12 @@ list of servers and the team menu say what is unread on them.
   phone's browser sheet. It uses the desktop app's way: the page opens
   `mattermost://…/login/desktop` with a token for this sign-in only. The sheet
   catches that address itself, so no other app can take the token. On Android
-  that needs a browser with Auth Tab (Chrome 137 or newer); do not register
-  the address in the manifest, where any app can claim it too.
+  only a browser with Auth Tab (Chrome 137 or newer) does that. For the others
+  the manifest registers the address for the sign-in plugin's own activity
+  (`CallbackActivity`), or signing in this way would not end there at all.
+  Another app on the phone can register the same address, and Android then
+  asks which one opens it, so keep that entry to this one path and register
+  nothing else under it.
 - A `matty://` or `mattermost://` link that another app opens leads to its
   message, channel or person, on whichever of the user's servers it is
   (`followFromOutside` in `lib/links.dart`, `arrive` in `src/account.rs`).

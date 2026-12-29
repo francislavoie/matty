@@ -301,7 +301,7 @@ class _ActivityTabState extends State<ActivityTab> {
             child: rows.isEmpty && more == null
                 ? core.loading
                       ? const Center(child: CircularProgressIndicator.adaptive())
-                      : EmptyNote(filter.none)
+                      : EmptyPull(filter.none)
                 : ActivityList(
                     rows,
                     // Each filter starts at its own top.

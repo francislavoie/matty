@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -266,23 +268,59 @@ class const EmojiGlyph({
   required final double size,
 }) extends StatelessWidget {
   @override
-  Widget build(BuildContext context) => switch (Core.watch(
-    context,
-    #picture,
-    (core) => core.customEmoji[name],
-  )) {
-    final picture? when emoji.isEmpty => Image.memory(
-      picture,
-      width: size,
-      height: size,
-      semanticLabel: name.replaceAll('_', ' '),
-    ),
-    _ => Text(
-      emoji.isEmpty ? ':$name:' : emoji,
-      textScaler: .noScaling,
-      style: TextStyle(fontFamily: emoji.isEmpty ? null : emojiFont, fontSize: size, height: 1.2),
-    ),
-  };
+  Widget build(BuildContext context) => emoji.isEmpty
+      ? EmojiPicture(name, size: size)
+      : Text(
+          emoji,
+          textScaler: .noScaling,
+          style: TextStyle(fontFamily: emojiFont, fontSize: size, height: 1.2),
+        );
+}
+
+/// A server's own emoji. Its picture can come a moment after what it is in, so
+/// its place is kept: nothing around it moves when it does. Its name shows
+/// only once the picture has not come for a while.
+class const EmojiPicture(
+  final String name, {
+  super.key,
+  required final double size,
+  final String? label,
+}) extends StatefulWidget {
+  @override
+  State<EmojiPicture> createState() => _EmojiPictureState();
+}
+
+class _EmojiPictureState extends State<EmojiPicture> {
+  static const _patience = Duration(seconds: 4);
+  Timer? _waiting;
+  bool _late = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!Core.read(context).customEmoji.containsKey(widget.name)) {
+      _waiting = Timer(_patience, () => setState(() => _late = true));
+    }
+  }
+
+  @override
+  void dispose() {
+    _waiting?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      switch (Core.watch(context, #picture, (core) => core.customEmoji[widget.name])) {
+        final picture? => Image.memory(
+          picture,
+          width: widget.size,
+          height: widget.size,
+          semanticLabel: widget.label ?? widget.name.replaceAll('_', ' '),
+        ),
+        null when _late => Text(':${widget.name}:'),
+        null => SizedBox.square(dimension: widget.size),
+      };
 }
 
 /// A name with the emoji of a custom status after it.

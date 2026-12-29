@@ -845,6 +845,21 @@ class const PullToCatchUp({
   );
 }
 
+/// What an empty list says, where the list could be pulled when it had rows:
+/// it still can, so that what is missing can be asked for.
+class const EmptyPull(final String text, {super.key, final Future<void> Function() ask = catchUp})
+    extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => PullToCatchUp(
+    ask: ask,
+    child: ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: .zero,
+      children: [EmptyNote(text)],
+    ),
+  );
+}
+
 /// What an empty screen says.
 class const EmptyNote(final String text, {super.key, final EdgeInsets padding = const .all(32)})
     extends StatelessWidget {

@@ -117,7 +117,10 @@ class _SideBySideState extends State<SideBySide> {
       Navigator.popUntil(context, (route) => route.isFirst);
       // The one before closes first, and leaves its draft.
       await WidgetsBinding.instance.endOfFrame;
-      if (mounted && channel != null) await openConversation(context, channel);
+      if (mounted && channel != null) {
+        // A thread opens as the thread it was.
+        await openConversation(context, channel, rootId: place.root);
+      }
     });
   }
 

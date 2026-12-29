@@ -27,104 +27,112 @@ class _DisplayScreenState extends State<DisplayScreen> {
         core.online ? (value) => rust.changeDisplay(change: to(value)) : null;
     return Screen(
       appBar: AppBar(titleSpacing: 0, title: const Text('Display'), bottom: const BarLine()),
-      body: ListView(
-        padding: rowsPadding(context),
+      body: Column(
         children: [
-          const ListHeading('Names and times'),
-          if (display.names case final names?)
-            _Choice(
-              LucideIcons.userRound,
-              'Show names as',
-              value: names,
-              choices: const [
-                (NameStyle.nickname, 'Nickname'),
-                (NameStyle.fullName, 'Full name'),
-                (NameStyle.username, 'Username'),
+          // Says why nothing here can be changed, while it cannot.
+          const OfflineNote(),
+          Expanded(
+            child: ListView(
+              padding: rowsPadding(context),
+              children: [
+                const ListHeading('Names and times'),
+                if (display.names case final names?)
+                  _Choice(
+                    LucideIcons.userRound,
+                    'Show names as',
+                    value: names,
+                    choices: const [
+                      (NameStyle.nickname, 'Nickname'),
+                      (NameStyle.fullName, 'Full name'),
+                      (NameStyle.username, 'Username'),
+                    ],
+                    onChanged: change(DisplayChange.names),
+                  ),
+                _Choice(
+                  LucideIcons.clock,
+                  'Clock',
+                  value: display.clock,
+                  choices: const [
+                    (Clock.phone, 'Same as phone'),
+                    (Clock.hours12, '12-hour'),
+                    (Clock.hours24, '24-hour'),
+                  ],
+                  onChanged: change(DisplayChange.clock),
+                ),
+                Kept(
+                  value: me.zone.picked,
+                  onChanged: (zone) => rust.changeZone(zone: zone),
+                  builder: (picked, change) => SettingRow(
+                    LucideIcons.globe,
+                    'Time zone',
+                    value: picked == null ? 'Same as phone' : zoneName(picked),
+                    onTap: !core.online
+                        ? null
+                        : () async {
+                            final zones = await rust.zones();
+                            if (!context.mounted) return;
+                            final chosen = await Navigator.push(
+                              context,
+                              MaterialPageRoute<(String?,)>(
+                                builder: (_) => ZoneScreen(zones, me.zone.phone, chosen: picked),
+                              ),
+                            );
+                            if (chosen case (final zone,)) change(zone);
+                          },
+                  ),
+                ),
+                const Divider(),
+                const ListHeading('Messages'),
+                if (display.mayChooseThreads)
+                  Setting(
+                    icon: LucideIcons.messagesSquare,
+                    title: 'Collapsed reply threads',
+                    about: 'Replies stay in their thread instead of the channel.',
+                    value: display.threads,
+                    onChanged: change(DisplayChange.threads),
+                  ),
+                if (display.linkPreviews case final previews?) ...[
+                  Setting(
+                    icon: LucideIcons.link,
+                    title: 'Website link previews',
+                    about: 'A card with the title and picture of a linked page.',
+                    value: previews,
+                    onChanged: change(DisplayChange.linkPreviews),
+                  ),
+                  Setting(
+                    icon: LucideIcons.chevronsDownUp,
+                    title: 'Collapse link previews',
+                    about: 'Previews start closed. A tap opens them.',
+                    value: display.collapsePreviews,
+                    // There is nothing to close without previews.
+                    onChanged: previews ? change(DisplayChange.collapsePreviews) : null,
+                  ),
+                ],
+                Setting(
+                  icon: LucideIcons.smile,
+                  title: 'Emoticons as emoji',
+                  about: 'Show :) as 🙂 and <3 as ❤️.',
+                  value: display.emoticons,
+                  onChanged: change(DisplayChange.emoticons),
+                ),
+                Setting(
+                  icon: LucideIcons.logIn,
+                  title: 'Join and leave messages',
+                  about: 'When people join or leave a channel. Yours always show.',
+                  value: display.joins,
+                  onChanged: change(DisplayChange.joins),
+                ),
+                const Divider(),
+                const ListHeading('Home'),
+                Setting(
+                  icon: LucideIcons.listFilter,
+                  title: 'Group unread channels',
+                  about: 'Unread channels gather at the top.',
+                  value: display.groupUnreads,
+                  onChanged: change(DisplayChange.groupUnreads),
+                ),
               ],
-              onChanged: change(DisplayChange.names),
             ),
-          _Choice(
-            LucideIcons.clock,
-            'Clock',
-            value: display.clock,
-            choices: const [
-              (Clock.phone, 'Same as phone'),
-              (Clock.hours12, '12-hour'),
-              (Clock.hours24, '24-hour'),
-            ],
-            onChanged: change(DisplayChange.clock),
-          ),
-          Kept(
-            value: me.zone.picked,
-            onChanged: (zone) => rust.changeZone(zone: zone),
-            builder: (picked, change) => SettingRow(
-              LucideIcons.globe,
-              'Time zone',
-              value: picked == null ? 'Same as phone' : zoneName(picked),
-              onTap: !core.online
-                  ? null
-                  : () async {
-                      final zones = await rust.zones();
-                      if (!context.mounted) return;
-                      final chosen = await Navigator.push(
-                        context,
-                        MaterialPageRoute<(String?,)>(
-                          builder: (_) => ZoneScreen(zones, me.zone.phone, chosen: picked),
-                        ),
-                      );
-                      if (chosen case (final zone,)) change(zone);
-                    },
-            ),
-          ),
-          const Divider(),
-          const ListHeading('Messages'),
-          if (display.mayChooseThreads)
-            Setting(
-              icon: LucideIcons.messagesSquare,
-              title: 'Collapsed reply threads',
-              about: 'Replies stay in their thread instead of the channel.',
-              value: display.threads,
-              onChanged: change(DisplayChange.threads),
-            ),
-          if (display.linkPreviews case final previews?) ...[
-            Setting(
-              icon: LucideIcons.link,
-              title: 'Website link previews',
-              about: 'A card with the title and picture of a linked page.',
-              value: previews,
-              onChanged: change(DisplayChange.linkPreviews),
-            ),
-            Setting(
-              icon: LucideIcons.chevronsDownUp,
-              title: 'Collapse link previews',
-              about: 'Previews start closed. A tap opens them.',
-              value: display.collapsePreviews,
-              // There is nothing to close without previews.
-              onChanged: previews ? change(DisplayChange.collapsePreviews) : null,
-            ),
-          ],
-          Setting(
-            icon: LucideIcons.smile,
-            title: 'Emoticons as emoji',
-            about: 'Show :) as 🙂 and <3 as ❤️.',
-            value: display.emoticons,
-            onChanged: change(DisplayChange.emoticons),
-          ),
-          Setting(
-            icon: LucideIcons.logIn,
-            title: 'Join and leave messages',
-            about: 'When people join or leave a channel. Yours always show.',
-            value: display.joins,
-            onChanged: change(DisplayChange.joins),
-          ),
-          const Divider(),
-          const ListHeading('Home'),
-          Setting(
-            icon: LucideIcons.listFilter,
-            title: 'Group unread channels',
-            about: 'Unread channels gather at the top.',
-            value: display.groupUnreads,
-            onChanged: change(DisplayChange.groupUnreads),
           ),
         ],
       ),

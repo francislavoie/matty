@@ -1826,46 +1826,59 @@ class _ComposerState extends State<Composer> {
         padding: .fromLTRB(6, 8, 4, 8),
         child: Column(
           children: [
-            ?widget.tag,
-            if (widget.onCancelEdit case final cancel?)
-              Row(
+            // What is above the text comes and goes with the box growing, not at once.
+            AnimatedSize(
+              duration: MediaQuery.reduceMotionOf(context) ? .zero : Durations.short4,
+              curve: Easing.standard,
+              alignment: .bottomCenter,
+              child: Column(
                 children: [
-                  const SizedBox(width: besideButton),
-                  Expanded(child: Text('Edit message', style: TextTheme.of(context).labelLarge)),
-                  IconButton(
-                    tooltip: 'Cancel',
-                    onPressed: cancel,
-                    icon: Icon(
-                      LucideIcons.x,
-                      size: 20,
-                      color: ColorScheme.of(context).onSurfaceVariant,
+                  const SizedBox(width: .infinity),
+                  ?widget.tag,
+                  if (widget.onCancelEdit case final cancel?)
+                    Row(
+                      children: [
+                        const SizedBox(width: besideButton),
+                        Expanded(
+                          child: Text('Edit message', style: TextTheme.of(context).labelLarge),
+                        ),
+                        IconButton(
+                          tooltip: 'Cancel',
+                          onPressed: cancel,
+                          icon: Icon(
+                            LucideIcons.x,
+                            size: 20,
+                            color: ColorScheme.of(context).onSurfaceVariant,
+                          ),
+                        ),
+                      ],
                     ),
+                  if (widget.files.isNotEmpty)
+                    AttachedFiles(
+                      widget.files,
+                      onRetry: widget.onRetry,
+                      onDetach: widget.onDetach!,
+                      onRename: widget.onRename,
+                    ),
+                  ValueListenableBuilder(
+                    valueListenable: _text,
+                    builder: (context, value, _) =>
+                        LengthCounter(length: messageLength(value.text), longest: widget.longest),
                   ),
+                  if (widget.problem case final problem?)
+                    Container(
+                      padding: const .fromLTRB(besideButton, 0, besideButton, 8),
+                      // The server can say a lot, and the box has to stay on screen.
+                      constraints: const BoxConstraints(maxHeight: 96),
+                      child: Align(
+                        alignment: .centerLeft,
+                        heightFactor: 1,
+                        child: SingleChildScrollView(child: Problem(problem)),
+                      ),
+                    ),
                 ],
               ),
-            if (widget.files.isNotEmpty)
-              AttachedFiles(
-                widget.files,
-                onRetry: widget.onRetry,
-                onDetach: widget.onDetach!,
-                onRename: widget.onRename,
-              ),
-            ValueListenableBuilder(
-              valueListenable: _text,
-              builder: (context, value, _) =>
-                  LengthCounter(length: messageLength(value.text), longest: widget.longest),
             ),
-            if (widget.problem case final problem?)
-              Container(
-                padding: const .fromLTRB(besideButton, 0, besideButton, 8),
-                // The server can say a lot, and the box has to stay on screen.
-                constraints: const BoxConstraints(maxHeight: 96),
-                child: Align(
-                  alignment: .centerLeft,
-                  heightFactor: 1,
-                  child: SingleChildScrollView(child: Problem(problem)),
-                ),
-              ),
             Row(
               crossAxisAlignment: .end,
               children: [

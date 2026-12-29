@@ -931,10 +931,6 @@ class _SpanTextState extends State<SpanText> {
     )..onTap = () => followLink(context, url, disguise: disguise),
   );
 
-  Uint8List? _picture(String? emoji) => emoji == null
-      ? null
-      : Core.watch(context, (#emoji, emoji), (core) => core.customEmoji[emoji]);
-
   @override
   Widget build(BuildContext context) {
     final colors = ColorScheme.of(context);
@@ -947,14 +943,14 @@ class _SpanTextState extends State<SpanText> {
       TextSpan(
         children: [
           for (final span in widget.spans)
-            if (_picture(span.customEmoji) case final picture?)
+            if (span.customEmoji case final emoji?)
               WidgetSpan(
                 alignment: .middle,
-                child: Image.memory(
-                  picture,
-                  width: base.fontSize! > 20 ? base.fontSize : 20,
-                  height: base.fontSize! > 20 ? base.fontSize : 20,
-                  semanticLabel: span.text,
+                child: EmojiPicture(
+                  emoji,
+                  key: ValueKey(emoji),
+                  size: base.fontSize! > 20 ? base.fontSize! : 20,
+                  label: span.text,
                 ),
               )
             else

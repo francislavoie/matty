@@ -619,7 +619,7 @@ class _MessagesTabState extends State<MessagesTab> {
                 ? const Center(child: CircularProgressIndicator.adaptive())
                 : rows.isEmpty && others.isEmpty
                 ? _filter.isEmpty
-                      ? const EmptyNote('No messages yet.')
+                      ? const EmptyPull('No messages yet.')
                       : core.people == null
                       ? const SizedBox.shrink()
                       : const EmptyNote('Nobody has that name.')

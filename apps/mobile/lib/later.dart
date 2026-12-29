@@ -176,46 +176,49 @@ class const ScheduledList({super.key}) extends StatelessWidget {
   Widget build(BuildContext context) {
     final rows = Core.of(context).scheduled;
     if (rows.isEmpty) {
-      return const EmptyNote(
+      return const EmptyPull(
         'To send a message later, write it and hold the send button. It waits here until then.',
       );
     }
     final colors = ColorScheme.of(context);
-    return ListView.separated(
-      padding: rowsPadding(context),
-      itemCount: rows.length,
-      separatorBuilder: (_, _) => const Divider(),
-      itemBuilder: (context, index) {
-        final row = rows[index];
-        final color = row.problem == null ? colors.onSurfaceVariant : colors.error;
-        return UnsentTile(
-          key: ValueKey(row.id),
-          place: _place(row),
-          text: row.text,
-          files: row.files,
-          marks: switch (row.priority) {
-            final priority? => PriorityTag.of(priority),
-            null => null,
-          },
-          onTap: () => _showActions(context, row),
-          note: Row(
-            spacing: 8,
-            children: [
-              Icon(
-                row.problem == null ? LucideIcons.calendarClock : LucideIcons.circleAlert,
-                size: 16,
-                color: color,
-              ),
-              Expanded(
-                child: Text(
-                  row.problem ?? 'Send ${Moment(row.at).coming(context)}',
-                  style: TextTheme.of(context).bodySmall!.copyWith(color: color),
+    return PullToCatchUp(
+      child: ListView.separated(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: rowsPadding(context),
+        itemCount: rows.length,
+        separatorBuilder: (_, _) => const Divider(),
+        itemBuilder: (context, index) {
+          final row = rows[index];
+          final color = row.problem == null ? colors.onSurfaceVariant : colors.error;
+          return UnsentTile(
+            key: ValueKey(row.id),
+            place: _place(row),
+            text: row.text,
+            files: row.files,
+            marks: switch (row.priority) {
+              final priority? => PriorityTag.of(priority),
+              null => null,
+            },
+            onTap: () => _showActions(context, row),
+            note: Row(
+              spacing: 8,
+              children: [
+                Icon(
+                  row.problem == null ? LucideIcons.calendarClock : LucideIcons.circleAlert,
+                  size: 16,
+                  color: color,
                 ),
-              ),
-            ],
-          ),
-        );
-      },
+                Expanded(
+                  child: Text(
+                    row.problem ?? 'Send ${Moment(row.at).coming(context)}',
+                    style: TextTheme.of(context).bodySmall!.copyWith(color: color),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 }
