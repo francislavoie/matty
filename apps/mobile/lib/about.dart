@@ -12,7 +12,10 @@ import 'form.dart';
 import 'parts.dart';
 
 /// The app's version, as in `pubspec.yaml`.
-const version = '0.1.0';
+const version = '1.0.0';
+
+/// What Matty does with people's data. Both app stores link to it as well.
+final privacyPolicy = Uri.parse('https://karyalabs.dev/matty/privacy#phone');
 
 /// The licenses of the Rust parts, for the page that has Flutter's own.
 /// `scripts/mobile-licenses.py` writes them.
@@ -56,6 +59,11 @@ class const AboutScreen({super.key}) extends StatelessWidget {
               applicationName: 'Matty',
               applicationVersion: version,
             ),
+          ),
+          SettingRow(
+            LucideIcons.shieldCheck,
+            'Privacy policy',
+            onTap: () => launchUrl(privacyPolicy, mode: .externalApplication),
           ),
           SettingRow(
             LucideIcons.bug,

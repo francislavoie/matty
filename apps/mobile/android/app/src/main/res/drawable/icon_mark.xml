@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The mark of packaging/icons, inside the circle that every phone keeps. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group android:scaleX=".70588" android:scaleY=".70588" android:translateX="18.706" android:translateY="18.706">
+        <path android:fillColor="#FF3D5AFE" android:pathData="M16,72V50a22,22 0 0 1 44,0v22z" />
+        <path android:fillColor="#FFFF4F7B" android:pathData="M40,72V50a22,22 0 0 1 44,0v22z" />
+        <path android:fillColor="#FF3D1C7A" android:pathData="M40,72V50A22,22 0 0 1 50,31.56A22,22 0 0 1 60,50V72z" />
+    </group>
+</vector>

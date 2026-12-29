@@ -327,7 +327,8 @@ Mac. Run the same commands to see on your computer what CI sees. They make
 debug builds, the iPhone's for the simulator: that compiles all the code and
 every plugin quickly and needs no signing. They do not open the app, and do
 not cover what only a release does, such as shrinking the Android app or
-signing.
+signing. The builds for the app stores do
+([mobile-release.md](mobile-release.md)).
 
 ## Licenses
 

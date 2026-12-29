@@ -1,7 +1,8 @@
 name: matty
 description: Matty on iPhone and Android.
 publish_to: none
-version: 0.1.0+1
+# `version` in lib/about.dart says the same. Releases count their own builds.
+version: 1.0.0+1
 
 environment:
   sdk: ^3.14.4

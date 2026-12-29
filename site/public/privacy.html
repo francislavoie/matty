@@ -15,13 +15,14 @@
 </div></header>
 <main class="page"><div class="wrap">
   <h1>Privacy</h1>
+  <p>Looking for the app on your phone? Go to <a href="#phone">The phone app</a>.</p>
   <p>This site sets no cookies, runs no analytics and loads nothing from anyone else, except that <a href="/matty/stats">the download stats page</a> asks GitHub for its download counts: the fonts and images come from this site. That includes the Product Hunt badge, which our server fetches, so Product Hunt doesn’t see your visit. It counts three things, and none of them knows who you are: downloads, openings of Matty on the web, and the app's daily usage count.</p>
   <h2>Downloads</h2>
   <p>The download buttons send you to the file on GitHub Releases. On the way, the site adds one to a counter for that day, file and Matty version, and notes whether the request looked automated (a link preview or a crawler), judged from the browser's name without keeping it. That is all it keeps: no IP address, no browser details, no referrer, nothing that tells one visitor from another. The counts are public on <a href="/matty/stats">the download stats page</a>.</p>
   <p>GitHub keeps its own count of how many times each release file is downloaded, which is public too.</p>
   <h2 id="web-opens">Matty on the web</h2>
   <p>When the <a href="https://karyalabs.dev/matty/app/">web app</a> or the <a href="https://demo.karyalabs.dev/matty/">demo</a> opens, the page sends this site one request that says only which of the two it was. The site adds one to that day's total, kept apart when the request looks automated, as for downloads. It counts openings, not people: there is no ID or cookie, and we don't keep your IP address or browser details. A browser that sends Global Privacy Control or Do Not Track isn't counted, and neither is one where you turned off the anonymous usage count below. The totals are public on <a href="/matty/stats#web">the stats page</a>.</p>
-  <h2>The app</h2>
+  <h2>The app on a computer</h2>
   <p>Matty talks to the Mattermost servers you sign in to, to GitHub to check for updates, to GIPHY while you browse its GIFs tab (only if your server turns GIFs on), and once a day to this site for an anonymous count (below). Your sign-in tokens stay on your computer, in the system keychain on macOS. Your messages, channels, teams and the people in them never leave Matty for anywhere but your own servers.</p>
   <h2 id="usage-count">The anonymous usage count</h2>
   <p>So that we know how many copies of Matty are in use, a running Matty sends this site one request a day, like this:</p>
@@ -34,6 +35,19 @@
   </ul>
   <p>That is all. There is no ID, no cookie and no body. The first and last day it counted stay on your computer, which is how it works out those three flags. The site adds each request to that day's totals for the platform and version and reads nothing else about it. We don't read or store your IP address or browser details, and keep no logs; Cloudflare, which carries the request, handles it under its own policy (below). The totals are public on <a href="/matty/stats#usage">the stats page</a>.</p>
   <p>Matty mentions it on its welcome screen, and the first count waits an hour after that. To turn it off, switch off <b>Settings › General › Privacy › Anonymous usage count</b>. To turn it off for a whole team, set <code>MATTY_NO_USAGE_COUNT=1</code> (or <code>DO_NOT_TRACK=1</code>) in Matty's environment. In a browser, Global Privacy Control or Do Not Track turns it off too. Development builds never send it. The details and the code are in <a href="https://github.com/karyalabs/matty/blob/master/docs/usage-count.md">docs/usage-count.md</a>.</p>
+  <h2 id="phone">The phone app</h2>
+  <p>This part is the privacy policy of Matty for iPhone and Android. Karya Labs makes the app and gets no data from it: no analytics, no crash reports, no ads, no tracking, and not the anonymous usage count that the computer apps send. There is no Matty account.</p>
+  <ul>
+    <li><b>Your Mattermost servers.</b> What you write, send, search and set goes to the servers you sign in to, and what you read comes from them. That is encrypted (HTTPS) unless you type an <code>http://</code> address yourself. Whoever runs a server decides what it keeps and for how long, and whom it passes data to. Ask them, or read their policy.</li>
+    <li><b>Your phone.</b> Matty keeps your sign-in in the phone's own secure storage, and your messages, drafts and pictures in the app's folder, so that it opens quickly and offline. Signing out deletes them for that server, and deleting the app deletes all of them from an Android phone. An iPhone may keep a sign-in after the app is deleted, so sign out first. Matty leaves its data out of the phone's backups.</li>
+    <li><b>GIPHY</b> gets what you search for while you look for a GIF, if your server offers GIFs.</li>
+    <li><b>Pictures from other websites</b> that somebody puts into a message load from there, unless your server fetches them for you. That website then sees your IP address.</li>
+    <li><b>The demo</b> downloads its made-up workspace from demo.karyalabs.dev, as a browser loads a page. What you do in it stays on the phone.</li>
+    <li><b>Notifications on the iPhone</b> while Matty is closed pass through Apple, if your server has been set up for them.</li>
+  </ul>
+  <p>Matty asks for the camera, your photos, your local network, Face ID or notifications when you first use something that needs them. It uses them for that only, and you can say no. A problem you report opens a public form on GitHub, where you see everything before you send it.</p>
+  <h2 id="delete">Deleting your account and data</h2>
+  <p>Your account belongs to the Mattermost server you use, not to Matty. Where the server allows it, you can deactivate the account in Matty under <b>You › Security › Deactivate account</b>. To have the account and what you wrote deleted from the server, ask its administrator. We have nothing of yours to delete.</p>
   <h2>Hosting</h2>
   <p>The site runs on Cloudflare, which handles requests on our behalf under <a href="https://www.cloudflare.com/privacypolicy/">its own privacy policy</a>.</p>
 </div></main>

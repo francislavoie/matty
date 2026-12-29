@@ -3,6 +3,7 @@
 # crates/matty-mobile. docs/mobile.md explains how they fit together.
 #
 #   scripts/mobile setup             get this computer ready; run it once
+#   scripts/mobile prepare           only what a build takes, as CI does
 #   scripts/mobile run [arguments]   run the app (arguments go to `flutter run`)
 #   scripts/mobile bridge [--watch]  write the Dart code again after a change
 #                                    in crates/matty-mobile/src/api
@@ -10,6 +11,8 @@
 #   scripts/mobile build android     check that the Android app builds
 #   scripts/mobile build iphone      check that the iPhone app builds (on a Mac)
 #   scripts/mobile size              what the Android app's release is made of
+#   scripts/mobile release android   the app bundle for Google Play
+#   scripts/mobile release iphone    the app for App Store Connect (on a Mac)
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -64,6 +67,11 @@ check() {
 		echo "The generated code was out of date: run scripts/mobile bridge and commit it." >&2
 		exit 1
 	fi
+	if [[ "$(sed -n 's/^version: \(.*\)+.*/\1/p' pubspec.yaml)" != \
+		"$(sed -n "s/^const version = '\(.*\)';/\1/p" lib/about.dart)" ]]; then
+		echo "pubspec.yaml and lib/about.dart name different versions." >&2
+		exit 1
+	fi
 	dart format --output=none --set-exit-if-changed lib/*.dart hook tool
 	"$root/scripts/mobile-sizes.py"
 	flutter analyze
@@ -96,10 +104,78 @@ size() {
 		--split-debug-info=build/symbols
 }
 
+# What the stores take (docs/mobile-release.md). It uploads nothing. Each upload
+# needs a higher MATTY_BUILD than the one before. The names in crashes go to
+# build/symbols, which has to be kept with the build.
+release() {
+	prepare
+	cd "$app"
+	set -- "${1:-}" --release --split-debug-info=build/symbols \
+		--build-number "${MATTY_BUILD:?a number, higher than that of the last upload}"
+	case "$1" in
+	android)
+		shift
+		[[ -n "${MATTY_UPLOAD_KEYSTORE:-}" ]] ||
+			echo "Signed for development: Google Play refuses it without MATTY_UPLOAD_KEYSTORE." >&2
+		flutter build appbundle "$@"
+		;;
+	iphone)
+		shift
+		flutter build ipa --no-codesign "$@"
+		export_iphone
+		;;
+	*)
+		echo "scripts/mobile release takes android or iphone" >&2
+		exit 1
+		;;
+	esac
+}
+
+# Signs the archive for the App Store with a key of App Store Connect, which
+# lets Xcode get the certificate and profiles itself. An archive built without
+# signing does not say what the app is entitled to, and the export takes that
+# from its signature, so it gets one that names no one first.
+export_iphone() {
+	local archive=build/ios/archive/Runner.xcarchive id=dev.karyalabs.matty
+	local bundle="$archive/Products/Applications/Runner.app" work library
+	work="$(mktemp -d)"
+	# Apple wants the file next to each library it is about, and Flutter makes
+	# this one's bundle.
+	library="$(find "$bundle/Frameworks" -maxdepth 1 -name 'matty_mobile*.framework')"
+	cp ios/Runner/PrivacyInfo.xcprivacy "$library/"
+	sed -e "s/\$(PRODUCT_BUNDLE_IDENTIFIER)/$id/" -e 's/>development</>production</' \
+		ios/Runner/Runner.entitlements >"$work/app.plist"
+	sed "s/\$(PRODUCT_BUNDLE_IDENTIFIER:base)/$id/" ios/Share/Share.entitlements >"$work/share.plist"
+	codesign --force --sign - "$bundle"/Frameworks/*
+	codesign --force --sign - --entitlements "$work/share.plist" "$bundle/PlugIns/Share.appex"
+	codesign --force --sign - --entitlements "$work/app.plist" "$bundle"
+	codesign --verify --deep --strict "$bundle"
+	if [[ -z "${APPLE_TEAM_ID:-}" || -z "${APPLE_KEY_PATH:-}" ]]; then
+		echo "Not signed: that takes APPLE_TEAM_ID and a key of App Store Connect." >&2
+		return
+	fi
+	cat >"$work/options.plist" <<-EOF
+		<?xml version="1.0" encoding="UTF-8"?>
+		<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+		<plist version="1.0"><dict>
+		<key>method</key><string>app-store-connect</string>
+		<key>destination</key><string>export</string>
+		<key>signingStyle</key><string>automatic</string>
+		<key>teamID</key><string>$APPLE_TEAM_ID</string>
+		<key>manageAppVersionAndBuildNumber</key><false/>
+		</dict></plist>
+	EOF
+	xcodebuild -exportArchive -archivePath "$archive" -exportPath build/ios/ipa \
+		-exportOptionsPlist "$work/options.plist" -allowProvisioningUpdates \
+		-authenticationKeyPath "$APPLE_KEY_PATH" -authenticationKeyID "$APPLE_KEY_ID" \
+		-authenticationKeyIssuerID "$APPLE_KEY_ISSUER"
+}
+
 command="${1:-}"
 [[ $# -gt 0 ]] && shift
 case "$command" in
 setup) setup ;;
+prepare) prepare ;;
 run)
 	need_flutter
 	cd "$app"
@@ -109,6 +185,7 @@ bridge) bridge "$@" ;;
 check) check "$@" ;;
 build) build "$@" ;;
 size) size ;;
+release) release "$@" ;;
 *)
 	sed -n '2,/^set /{/^set /d;s/^# \{0,1\}//;p;}' "$0"
 	exit 1

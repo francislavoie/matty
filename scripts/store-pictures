@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""Makes the pictures of the phone app for the App Store and Google Play.
+
+    scripts/store-pictures take iphone SHOTS     in the booted simulator, on a Mac
+    scripts/store-pictures take android SHOTS    on the running emulator
+    scripts/store-pictures frame SHOTS OUT       the pictures to upload
+
+`take` goes through the demo workspace, so nothing in them is real. The
+Mobile workflow does it for both phones when asked for pictures. Look at every
+picture before using it.
+
+`frame` needs Playwright's Chromium (`require('playwright')`).
+"""
+
+import argparse
+import base64
+import json
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+APP = ROOT / "apps/mobile"
+ID = "dev.karyalabs.matty"
+
+# What each picture is called, says, and how to get there from the first
+# screen. The one of Home is taken first, before anything on it is read.
+PICTURES = [
+    ("channel", "light", "Your team’s chat, fast", ["home", "tap:Home", "tap:Design"]),
+    ("home", "light", "Everything unread at a glance", ["home", "tap:Home"]),
+    ("activity", "light", "Mentions and replies in one list", ["home", "tap:Activity"]),
+    ("messages", "light", "Talk to one person or a few", ["home", "tap:Messages"]),
+    ("night", "dark", "Easy on the eyes at night", ["home", "tap:Home", "tap:Launch v2"]),
+    (
+        "search",
+        "light",
+        "Find what someone said",
+        ["home", "tap:Home", "tap:Search", "type:settings", "tap:Search messages for “settings”"],
+    ),
+]
+
+# What each store takes: the size of a picture, and the round of the corners of
+# the phone in it.
+STORES = {
+    "iphone": {"size": (1320, 2868), "corner": 0.125},
+    "android": {"size": (1440, 2560), "corner": 0.07},
+}
+
+
+def run(*args, **kwargs):
+    return subprocess.run(args, check=True, **kwargs)
+
+
+class Iphone:
+    def install(self):
+        run("flutter", "build", "ios", "--debug", "--simulator", "-t", "lib/shots.dart", cwd=APP)
+        run("xcrun", "simctl", "install", "booted", str(APP / "build/ios/iphonesimulator/Runner.app"))
+        run("xcrun", "simctl", "status_bar", "booted", "override", "--time", "9:41", "--batteryState",
+            "charged", "--batteryLevel", "100", "--cellularBars", "4", "--wifiBars", "3")  # fmt: skip
+        run("xcrun", "simctl", "launch", "--terminate-running-process", "booted", ID)
+
+    def theme(self, name):
+        run("xcrun", "simctl", "ui", "booted", "appearance", name)
+
+    def shot(self, path):
+        run("xcrun", "simctl", "io", "booted", "screenshot", str(path))
+
+
+class Android:
+    def install(self):
+        run("flutter", "build", "apk", "--debug", "--target-platform", "android-x64", "-t",
+            "lib/shots.dart", cwd=APP)  # fmt: skip
+        run("adb", "install", "-r", str(APP / "build/app/outputs/flutter-apk/app-debug.apk"))
+        demo = ("adb", "shell", "am", "broadcast", "-a", "com.android.systemui.demo", "-e", "command")
+        run("adb", "shell", "settings", "put", "global", "sysui_demo_allowed", "1")
+        run(*demo, "enter")
+        run(*demo, "clock", "-e", "hhmm", "0941")
+        run(*demo, "battery", "-e", "level", "100", "-e", "plugged", "false")
+        run(*demo, "network", "-e", "wifi", "show", "-e", "level", "4", "-e", "fully", "true")
+        run(*demo, "notifications", "-e", "visible", "false")
+        run("adb", "forward", "tcp:9099", "tcp:9099")
+        run("adb", "shell", "am", "start", "-n", f"{ID}/.MainActivity")
+
+    def theme(self, name):
+        run("adb", "shell", "cmd", "uimode", "night", "yes" if name == "dark" else "no")
+
+    def shot(self, path):
+        with open(path, "wb") as file:
+            run("adb", "exec-out", "screencap", "-p", stdout=file)
+
+
+def ask(path, **query):
+    url = f"http://127.0.0.1:9099/{path}?{urllib.parse.urlencode(query)}"
+    return urllib.request.urlopen(url, timeout=20).read().decode()
+
+
+def step(text, wait=40):
+    """Does one step, and tries again while the screen is not there yet."""
+    verb, _, value = text.partition(":")
+    until = time.monotonic() + wait
+    while True:
+        try:
+            answer = ask(verb, **({"t": value} if value else {}))
+        except (OSError, IndexError) as error:
+            answer = f"ERR {error}"
+        if not answer.startswith("ERR"):
+            break
+        if time.monotonic() > until:
+            sys.exit(f"{text}: {answer[4:]}")
+        time.sleep(1)
+    time.sleep(1.5)
+
+
+def take(phone, shots):
+    shots.mkdir(parents=True, exist_ok=True)
+    entry = APP / "lib/shots.dart"
+    shutil.copy(ROOT / "scripts/design-doc/phone/export.dart", entry)
+    try:
+        phone.install()
+    finally:
+        entry.unlink()
+    try:
+        phone.theme("light")
+        step("dump", wait=180)
+        step("tap:Try the demo")
+        for name, theme, _, steps in sorted(PICTURES, key=lambda each: each[0] != "home"):
+            phone.theme(theme)
+            for each in steps:
+                step(each)
+            if name == "search":
+                step("unfocus")
+            time.sleep(2)
+            phone.shot(shots / f"{name}.png")
+            print(name)
+    except BaseException:
+        phone.shot(shots / "failed.png")
+        raise
+
+
+PAGE = """<!doctype html><meta charset="utf-8"><style>
+@font-face {{ font-family: Plex; font-weight: 600; src: url(data:font/woff2;base64,{font}) }}
+* {{ margin: 0; box-sizing: border-box }}
+body {{ width: {w}px; height: {h}px; overflow: hidden; background: {back}; color: {ink};
+  display: flex; flex-direction: column; align-items: center }}
+h1 {{ font: 600 {text}px/1.12 Plex; letter-spacing: -.03em; text-align: center; text-wrap: balance;
+  height: {top}px; width: 86%; display: flex; align-items: center; justify-content: center }}
+img {{ width: {screen}px; border-radius: {round}px; outline: {edge}px solid {rim};
+  box-shadow: 0 {drop}px {blur}px rgba(20, 24, 60, .22) }}
+</style><h1>{says}</h1><img src="data:image/png;base64,{shot}">"""
+
+# Google Play's own two: the icon, which it rounds itself, and the banner on top.
+ICON = """<!doctype html><style>* {{ margin: 0 }} body {{ background: linear-gradient(#fff, #ededf0) }}
+img {{ display: block; width: 390px; margin: 61px }}</style><img src="data:image/svg+xml;base64,{mark}">"""
+
+BANNER = """<!doctype html><meta charset="utf-8"><style>
+@font-face {{ font-family: Plex; font-weight: 600; src: url(data:font/woff2;base64,{font}) }}
+* {{ margin: 0 }}
+body {{ height: 500px; display: flex; align-items: center; justify-content: center; gap: 44px;
+  background: linear-gradient(#e6eaff, #ffe9ef); color: #1b1c2b; font: 600 104px/1 Plex; letter-spacing: -.04em }}
+img {{ width: 216px }} p {{ font-size: 34px; letter-spacing: -.02em; margin-top: 20px; opacity: .75 }}
+</style><img src="data:image/svg+xml;base64,{mark}"><div>Matty<p>Fast chat on your own server</p></div>"""
+
+RENDER = """
+const {chromium} = require('playwright');
+(async () => {
+  const browser = await chromium.launch();
+  for (const job of JSON.parse(require('fs').readFileSync(0))) {
+    const page = await browser.newPage({viewport: {width: job.w, height: job.h}});
+    await page.setContent(job.html);
+    await page.evaluate(() => document.fonts.ready);
+    // JPEG has no alpha channel, which the stores refuse in pictures.
+    await page.screenshot({path: job.out, ...(job.out.endsWith('jpg') && {type: 'jpeg', quality: 95})});
+    await page.close();
+  }
+  await browser.close();
+})();
+"""
+
+
+def frame(shots, out):
+    out.mkdir(parents=True, exist_ok=True)
+    font = (ROOT / "site/public/fonts/ibm-plex-sans-latin-600-normal.woff2").read_bytes()
+    jobs = []
+    for kind, store in STORES.items():
+        w, h = store["size"]
+        for at, (name, theme, says, _) in enumerate(PICTURES, 1):
+            shot = shots / kind / f"{name}.png"
+            if not shot.exists():
+                continue
+            dark = theme == "dark"
+            # As wide as fits, with the whole phone in the picture.
+            head = struct.unpack(">II", shot.read_bytes()[16:24])
+            screen = round(min(w * 0.82, h * 0.8 * head[0] / head[1]))
+            html = PAGE.format(
+                w=w, h=h, says=says, screen=screen, top=round(h * 0.17), text=round(w * 0.082),
+                back="#15161b" if dark else "linear-gradient(#e6eaff, #ffe9ef)",
+                ink="#fff" if dark else "#1b1c2b", rim="#33353f" if dark else "#fff",
+                round=round(screen * store["corner"]), edge=round(w * 0.012),
+                drop=round(w * 0.02), blur=round(w * 0.06),
+                font=base64.b64encode(font).decode(), shot=base64.b64encode(shot.read_bytes()).decode(),
+            )  # fmt: skip
+            jobs.append({"w": w, "h": h, "html": html, "out": str(out / f"{kind}-{at}-{name}.jpg")})
+    if not jobs:
+        sys.exit(f"no pictures in {shots}/iphone or {shots}/android")
+    drawn = {
+        "font": base64.b64encode(font).decode(),
+        "mark": base64.b64encode((ROOT / "packaging/icons/matty-mark.svg").read_bytes()).decode(),
+    }
+    jobs += [
+        {"w": 512, "h": 512, "html": ICON.format(**drawn), "out": str(out / "android-icon.png")},
+        {"w": 1024, "h": 500, "html": BANNER.format(**drawn), "out": str(out / "android-banner.jpg")},
+    ]
+    run("node", "-e", RENDER, input=json.dumps(jobs).encode(), env=os.environ)
+    print(f"{len(jobs)} pictures in {out}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    commands = parser.add_subparsers(dest="command", required=True)
+    taking = commands.add_parser("take")
+    taking.add_argument("phone", choices=STORES)
+    taking.add_argument("shots", type=Path)
+    framing = commands.add_parser("frame")
+    framing.add_argument("shots", type=Path)
+    framing.add_argument("out", type=Path)
+    options = parser.parse_args()
+    if options.command == "frame":
+        return frame(options.shots, options.out)
+    phone = {"iphone": Iphone, "android": Android}[options.phone]()
+    take(phone, options.shots / options.phone)
+
+
+if __name__ == "__main__":
+    main()
