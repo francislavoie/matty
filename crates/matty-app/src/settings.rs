@@ -1760,6 +1760,8 @@ pub fn load(path: &Path) -> (Settings, Loaded) {
             return (Settings::before_1_1(), Loaded::Unreadable);
         }
     };
+    #[cfg(target_family = "wasm")]
+    web_pending::saw(String::from_utf8_lossy(&bytes).into_owned());
     match parse(&bytes) {
         Ok(settings) => (settings.sanitize(), Loaded::Read),
         Err(error) => {
@@ -1787,6 +1789,76 @@ pub fn load(path: &Path) -> (Settings, Loaded) {
             (Settings::before_1_1(), Loaded::Corrupt(aside))
         }
     }
+}
+
+/// Settings that say where one window is, not how Matty behaves. Two tabs
+/// of a browser each keep their own, and the last to save leaves its own
+/// for the next launch.
+#[cfg(any(target_family = "wasm", test))]
+const PLACES: [&str; 4] = ["window", "last_places", "popouts", "splits"];
+
+/// The settings to keep when two tabs of a browser both hold some, as
+/// JSON: `theirs` is what the other tab saved, `ours` what this tab has,
+/// and `base` what was saved when this tab last looked (`None`: nothing).
+/// A setting this tab changed since then stays, and every other one is the
+/// other tab's. A sign-in or sign-out in the other tab always stands: this
+/// tab's older list of servers must not undo it.
+///
+/// `None` when either side is not a JSON object.
+#[cfg(any(target_family = "wasm", test))]
+fn merged(base: Option<&str>, ours: &str, theirs: &str) -> Option<String> {
+    type Object = serde_json::Map<String, Value>;
+    let object = |text: &str| match serde_json::from_str(text) {
+        Ok(Value::Object(object)) => Some(object),
+        _ => None,
+    };
+    let account = |account: &Value| {
+        Some((
+            account.get("server")?.as_str()?.to_owned(),
+            account.get("user_id")?.as_str()?.to_owned(),
+        ))
+    };
+    let signed_in = |settings: &Object| {
+        let mut servers: Vec<_> = settings
+            .get("servers")
+            .and_then(Value::as_array)
+            .map(|servers| servers.iter().filter_map(account).collect())
+            .unwrap_or_default();
+        servers.sort();
+        servers
+    };
+    let ours = object(ours)?;
+    let theirs = object(theirs)?;
+    let base = match base {
+        Some(base) => object(base)?,
+        None => object(&serde_json::to_string(&Settings::default().sanitize()).ok()?)?,
+    };
+    let accounts_changed = signed_in(&base) != signed_in(&theirs);
+    let mut merged = Object::new();
+    for key in ours.keys().chain(theirs.keys()) {
+        if merged.contains_key(key) {
+            continue;
+        }
+        let mine = match key.as_str() {
+            "account" => true,
+            "servers" => !accounts_changed && ours.get(key) != base.get(key),
+            key if PLACES.contains(&key) => true,
+            _ => ours.get(key) != base.get(key),
+        };
+        let value = if mine { ours.get(key) } else { theirs.get(key) };
+        if let Some(value) = value {
+            merged.insert(key.clone(), value.clone());
+        }
+    }
+    // The server on screen is this tab's own, while it is still signed in.
+    let shown = merged.get("account").and_then(account);
+    if !shown.is_some_and(|shown| signed_in(&merged).contains(&shown)) {
+        match theirs.get("account") {
+            Some(account) => merged.insert("account".to_owned(), account.clone()),
+            None => merged.remove("account"),
+        };
+    }
+    serde_json::to_string_pretty(&Value::Object(merged)).ok()
 }
 
 /// Writes settings atomically: a temporary file in the same directory, then a rename.
@@ -1913,7 +1985,9 @@ impl SettingsStore {
         });
         let store = cx.new(|cx| {
             #[cfg(target_family = "wasm")]
-            let _ = cx;
+            if path.is_some() && kept_places.is_none() {
+                Self::follow_other_tabs(cx);
+            }
             #[cfg(not(target_family = "wasm"))]
             cx.on_app_quit(|store: &mut Self, _| {
                 store.flush_on_quit();
@@ -1969,6 +2043,8 @@ impl SettingsStore {
     /// Applies `change` and schedules the write; `false` when nothing
     /// changed.
     fn change(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Settings)) -> bool {
+        #[cfg(target_family = "wasm")]
+        self.adopt(cx);
         let mut next = self.settings.clone();
         change(&mut next);
         let next = next.sanitize();
@@ -1993,8 +2069,9 @@ impl SettingsStore {
                 web_pending::write();
                 None
             } else {
-                Some(cx.spawn(async move |_, cx| {
+                Some(cx.spawn(async move |store, cx| {
                     cx.background_executor().timer(SAVE_DELAY).await;
+                    let _ = store.update(cx, |store, cx| store.adopt(cx));
                     web_pending::write();
                 }))
             };
@@ -2019,6 +2096,91 @@ impl SettingsStore {
             }));
         }
         true
+    }
+
+    /// Takes in what another tab of this browser saved since this one last
+    /// looked: its changes become this tab's too, and this tab's own
+    /// unsaved ones stay. When the other tab signed in or out, the page
+    /// loads again, as that is the one way to a whole and honest window.
+    #[cfg(target_family = "wasm")]
+    fn adopt(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = self.path.clone() else {
+            return;
+        };
+        if self.kept_places.is_some() {
+            return;
+        }
+        let Ok(stored) = crate::web_storage::get(&path.to_string_lossy()) else {
+            return;
+        };
+        let synced = web_pending::synced();
+        if synced.as_deref() == Some(stored.as_str()) {
+            return;
+        }
+        let merged = serde_json::to_string(&self.settings)
+            .ok()
+            .and_then(|ours| merged(synced.as_deref(), &ours, &stored));
+        web_pending::saw(stored);
+        let Some(next) = merged.and_then(|merged| parse(merged.as_bytes()).ok()) else {
+            return;
+        };
+        let next = next.sanitize();
+        if next == self.settings {
+            return;
+        }
+        let signed_in = |settings: &Settings| {
+            let mut servers: Vec<_> = settings
+                .servers
+                .iter()
+                .map(|account| (account.server.clone(), account.user_id.clone()))
+                .collect();
+            servers.sort();
+            servers
+        };
+        let accounts_changed = signed_in(&next) != signed_in(&self.settings);
+        crate::clock::set_date_style(next.date_style);
+        self.settings = next;
+        web_pending::replace(path, self.disk_snapshot());
+        if accounts_changed {
+            if let Some(window) = web_sys::window() {
+                let _ = window.location().reload();
+            }
+            return;
+        }
+        cx.emit(SettingsChanged);
+        cx.notify();
+    }
+
+    /// Follows the browser's other tabs: each save of theirs reaches this
+    /// one as a `storage` event.
+    #[cfg(target_family = "wasm")]
+    fn follow_other_tabs(cx: &mut Context<Self>) {
+        use wasm_bindgen::{JsCast as _, closure::Closure};
+
+        let Some(window) = web_sys::window() else {
+            return;
+        };
+        let (sender, receiver) = async_channel::bounded::<()>(1);
+        let listener = Closure::<dyn Fn()>::new(move || {
+            // Full means a look is already on its way.
+            let _ = sender.try_send(());
+        });
+        if window
+            .add_event_listener_with_callback("storage", listener.as_ref().unchecked_ref())
+            .is_err()
+        {
+            return;
+        }
+        // The page keeps the listener for its life.
+        listener.forget();
+        cx.spawn(async move |store, cx| {
+            while receiver.recv().await.is_ok() {
+                if store.update(cx, |store, cx| store.adopt(cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
     }
 
     fn disk_snapshot(&self) -> Settings {
@@ -2058,6 +2220,9 @@ mod web_pending {
 
     thread_local! {
         static PENDING: RefCell<Option<(PathBuf, Settings)>> = const { RefCell::new(None) };
+        /// The settings in `localStorage` as this tab last read or wrote
+        /// them. Text that differs from it is another tab's save.
+        static SYNCED: RefCell<Option<String>> = const { RefCell::new(None) };
     }
 
     /// Makes `settings` the next write, replacing any older one.
@@ -2065,13 +2230,53 @@ mod web_pending {
         PENDING.with_borrow_mut(|pending| *pending = Some((path, settings)));
     }
 
-    /// Writes the pending settings, if any.
+    /// Makes `settings` the next write where one is waiting.
+    pub(super) fn replace(path: PathBuf, settings: Settings) {
+        PENDING.with_borrow_mut(|pending| {
+            if pending.is_some() {
+                *pending = Some((path, settings));
+            }
+        });
+    }
+
+    /// Notes `text` as what `localStorage` holds.
+    pub(super) fn saw(text: String) {
+        SYNCED.with_borrow_mut(|synced| *synced = Some(text));
+    }
+
+    pub(super) fn synced() -> Option<String> {
+        SYNCED.with_borrow(Clone::clone)
+    }
+
+    /// Writes the pending settings, if any. What another tab saved since
+    /// this one last looked stays, but for the settings this tab changed.
     pub(super) fn write() {
         let Some((path, settings)) = PENDING.with_borrow_mut(Option::take) else {
             return;
         };
-        if let Err(error) = super::save(&path, &settings) {
+        let key = path.to_string_lossy();
+        let ours = match serde_json::to_string_pretty(&settings) {
+            Ok(ours) => ours,
+            Err(error) => {
+                tracing::warn!(%error, "could not write settings as JSON");
+                return;
+            }
+        };
+        let synced = synced();
+        let theirs = crate::web_storage::get(&key)
+            .ok()
+            .filter(|stored| synced.as_ref() != Some(stored))
+            .and_then(|stored| super::merged(synced.as_deref(), &ours, &stored));
+        // After a merge the tab still has the other tab's changes to take
+        // in (`SettingsStore::adopt`), so what it last saw stays as it was.
+        let (text, seen) = match theirs {
+            Some(merged) => (merged, false),
+            None => (ours, true),
+        };
+        if let Err(error) = crate::web_storage::set(&key, &text) {
             tracing::warn!(path = %path.display(), %error, "could not save settings");
+        } else if seen {
+            saw(text);
         }
     }
 }
@@ -2141,6 +2346,75 @@ pub fn note_mentions(text: &str, cx: &mut gpui_kit::App) {
 
 #[cfg(test)]
 mod tests {
+
+    /// Two tabs of a browser share one `localStorage` (#2679).
+    mod two_tabs {
+        use serde_json::{Value, json};
+
+        fn merged(base: &Value, ours: &Value, theirs: &Value) -> Value {
+            let text = super::super::merged(
+                Some(&base.to_string()),
+                &ours.to_string(),
+                &theirs.to_string(),
+            )
+            .expect("objects merge");
+            serde_json::from_str(&text).expect("JSON")
+        }
+
+        #[test]
+        fn the_other_tabs_change_survives_this_tabs_save() {
+            let base = json!({"theme": "system", "zoom": 1.0, "last_places": {"a": "x"}});
+            let ours = json!({"theme": "system", "zoom": 1.0, "last_places": {"a": "y"}});
+            let theirs = json!({"theme": "dark", "zoom": 1.0, "last_places": {"a": "z"}});
+            assert_eq!(
+                merged(&base, &ours, &theirs),
+                json!({"theme": "dark", "zoom": 1.0, "last_places": {"a": "y"}}),
+                "their theme, and this tab's own place",
+            );
+        }
+
+        #[test]
+        fn what_this_tab_changed_stays() {
+            let base = json!({"theme": "system", "zoom": 1.0});
+            let ours = json!({"theme": "system", "zoom": 1.1});
+            let theirs = json!({"theme": "dark", "zoom": 1.0});
+            assert_eq!(
+                merged(&base, &ours, &theirs),
+                json!({"theme": "dark", "zoom": 1.1}),
+            );
+        }
+
+        #[test]
+        fn a_sign_out_in_the_other_tab_is_not_undone() {
+            let ada = json!({"server": "https://chat.example.com", "user_id": "ada"});
+            let base = json!({"account": ada, "servers": [ada], "theme": "system"});
+            // This tab renamed nothing but holds a changed copy all the same.
+            let mut renamed = ada.clone();
+            renamed["display_name"] = json!("Ada Lovelace");
+            let ours = json!({"account": renamed, "servers": [renamed], "theme": "dark"});
+            let theirs = json!({"account": null, "servers": [], "theme": "system"});
+            assert_eq!(
+                merged(&base, &ours, &theirs),
+                json!({"account": null, "servers": [], "theme": "dark"}),
+            );
+        }
+
+        #[test]
+        fn each_tab_keeps_the_server_it_shows() {
+            let ada = json!({"server": "https://chat.example.com", "user_id": "ada"});
+            let bob = json!({"server": "https://other.example.com", "user_id": "bob"});
+            let base = json!({"account": ada, "servers": [ada, bob]});
+            let ours = base.clone();
+            let theirs = json!({"account": bob, "servers": [ada, bob]});
+            assert_eq!(merged(&base, &ours, &theirs)["account"], ada);
+        }
+
+        #[test]
+        fn text_that_is_no_object_merges_with_nothing() {
+            assert_eq!(super::super::merged(None, "{}", "not json"), None);
+            assert_eq!(super::super::merged(None, "{}", "[]"), None);
+        }
+    }
     use super::*;
 
     #[test]
