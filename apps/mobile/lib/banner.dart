@@ -33,7 +33,7 @@ class _BannerLineState extends State<BannerLine> {
                 behavior: .opaque,
                 onTap: () => setState(() => _whole = !_whole),
                 child: Padding(
-                  padding: .fromLTRB(16, 10, widget.onClose == null ? 16 : 0, 10),
+                  padding: .fromLTRB(16, 12, widget.onClose == null ? 16 : 0, 12),
                   child: DefaultTextStyle.merge(
                     style: theme.textTheme.bodyMedium!.copyWith(color: words),
                     child: SpanText(spans, maxLines: _whole ? null : 2, underlined: true),

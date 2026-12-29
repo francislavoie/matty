@@ -154,7 +154,6 @@ class _SecurityScreenState extends State<SecurityScreen> with Waits, ForAccount 
           if (core.me?.canDeactivate ?? false) ...[
             const Divider(),
             ListTile(
-              minLeadingWidth: 20,
               leading: const Icon(LucideIcons.userX, size: 20),
               title: const Text('Deactivate account'),
               textColor: ColorScheme.of(context).error,

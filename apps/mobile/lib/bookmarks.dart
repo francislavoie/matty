@@ -112,7 +112,7 @@ class const BookmarksBar(final String channelId, {super.key}) extends StatelessW
                     padding: const .symmetric(horizontal: 8),
                     child: Row(
                       mainAxisSize: .min,
-                      spacing: 6,
+                      spacing: 8,
                       children: [
                         _BookmarkIcon(bookmark, size: 16),
                         Flexible(

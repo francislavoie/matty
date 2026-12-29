@@ -110,7 +110,7 @@ class const BotTag({super.key}) extends StatelessWidget {
   static final InlineSpan span = WidgetSpan(
     alignment: .middle,
     child: Padding(
-      padding: const .only(right: 6),
+      padding: const .only(right: 8),
       // It grows with the line it is in.
       child: MediaQuery.withNoTextScaling(child: const BotTag()),
     ),
@@ -136,7 +136,7 @@ class const _Tag(final String label, {required final String spoken}) extends Sta
         shape: const RoundedSuperellipseBorder(borderRadius: .all(.circular(4))),
       ),
       child: Padding(
-        padding: const .symmetric(horizontal: 5),
+        padding: const .symmetric(horizontal: 4),
         child: MediaQuery.withClampedTextScaling(
           maxScaleFactor: 1.34,
           child: Text(
@@ -157,7 +157,7 @@ class const PresenceAvatar({
   required final String userId,
   required final String name,
   required final Presence? presence,
-  final double size = 46,
+  final double size = 40,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -457,27 +457,41 @@ String initials(String name) =>
 String mentionWords(int count) => count == 1 ? '1 mention' : '$count mentions';
 
 /// How many messages mention the user.
-class const MentionBadge(final int count, {super.key}) extends StatelessWidget {
+class const MentionBadge(
+  final int count, {
+  super.key,
+
+  /// It sits on a picture.
+  final bool small = false,
+}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(
     label: mentionWords(count),
     excludeSemantics: true,
-    child: Badge.count(
-      count: count,
-      largeSize: 20,
-      padding: const .symmetric(horizontal: 6),
-      textStyle: const TextStyle(fontSize: 13, fontWeight: .w600),
-    ),
+    child: small
+        ? Badge.count(count: count, maxCount: 99)
+        : Badge.count(
+            count: count,
+            largeSize: 20,
+            padding: const .symmetric(horizontal: 6),
+            textStyle: const TextStyle(fontSize: 13, fontWeight: .w600),
+          ),
   );
 }
 
 /// Says that something is unread: how many mentions wait there, or else a dot.
 /// Nothing when all of it was read.
-class const UnreadMark({super.key, required final int mentions, required final bool unread})
-    extends StatelessWidget {
+class const UnreadMark({
+  super.key,
+  required final int mentions,
+  required final bool unread,
+
+  /// It sits on a picture.
+  final bool small = false,
+}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    if (mentions > 0) return MentionBadge(mentions);
+    if (mentions > 0) return MentionBadge(mentions, small: small);
     if (!unread) return const SizedBox.shrink();
     return Semantics(
       label: 'Unread',
@@ -533,7 +547,7 @@ class const SheetHandle({super.key}) extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     width: 36,
     height: 4,
-    margin: const .symmetric(vertical: 10),
+    margin: const .symmetric(vertical: 8),
     decoration: ShapeDecoration(
       color: ColorScheme.of(context).outlineVariant,
       shape: const StadiumBorder(),
@@ -558,7 +572,7 @@ class const SheetAction(
     final colors = ColorScheme.of(context);
     return ListTile(
       minTileHeight: 52,
-      leading: Icon(icon, size: 22, color: danger ? colors.error : colors.onSurfaceVariant),
+      leading: Icon(icon, size: 20, color: danger ? colors.error : colors.onSurfaceVariant),
       title: Text(
         label,
         semanticsLabel: strong ? 'Unread, $label' : null,
@@ -596,13 +610,13 @@ class const ActionBoxes(
                   child: InkWell(
                     onTap: onTap,
                     child: Padding(
-                      padding: const .symmetric(horizontal: 4, vertical: 10),
+                      padding: const .symmetric(horizontal: 4, vertical: 12),
                       child: Column(
-                        spacing: 6,
+                        spacing: 8,
                         children: [
                           Icon(
                             icon,
-                            size: 22,
+                            size: 20,
                             color: on ? colors.onPrimaryContainer : colors.onSurfaceVariant,
                           ),
                           Text(
@@ -646,15 +660,12 @@ Future<T?> openSheet<T>(BuildContext context, WidgetBuilder builder) => showModa
   isScrollControlled: true,
   useSafeArea: true,
   sheetAnimationStyle: MediaQuery.reduceMotionOf(context) ? .noAnimation : null,
-  builder: (context) => ListTileTheme.merge(
-    contentPadding: const .symmetric(horizontal: 20),
-    child: Column(
-      mainAxisSize: .min,
-      children: [
-        const SheetHandle(),
-        Flexible(child: Builder(builder: builder)),
-      ],
-    ),
+  builder: (context) => Column(
+    mainAxisSize: .min,
+    children: [
+      const SheetHandle(),
+      Flexible(child: Builder(builder: builder)),
+    ],
   ),
 );
 
@@ -731,6 +742,16 @@ class const BarButton(final String label, {super.key, required final VoidCallbac
   );
 }
 
+/// What a row starts with. All rows give it this width, so that their words
+/// begin below each other, whatever it is.
+class const Lead(final Widget child, {super.key}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 24,
+    child: Align(alignment: .centerStart, heightFactor: 1, child: child),
+  );
+}
+
 /// A line of settings: what it is, and how it is set.
 class const SettingRow(
   final IconData icon,
@@ -757,7 +778,7 @@ class const SettingRow(
           child: Row(
             spacing: 12,
             children: [
-              Icon(icon, size: 20, color: quiet),
+              Lead(Icon(icon, size: 20, color: quiet)),
               Expanded(
                 // The value goes below its label when both do not fit.
                 child: Wrap(
@@ -864,7 +885,7 @@ class const OfflineNote({super.key}) extends StatelessWidget {
                 child: Container(
                   width: .infinity,
                   constraints: const BoxConstraints(minHeight: 44),
-                  padding: const .symmetric(horizontal: 16, vertical: 6),
+                  padding: const .symmetric(horizontal: 16, vertical: 8),
                   alignment: .center,
                   child: Text.rich(
                     TextSpan(
@@ -883,7 +904,7 @@ class const OfflineNote({super.key}) extends StatelessWidget {
               )
             : Container(
                 width: .infinity,
-                padding: const .symmetric(horizontal: 16, vertical: 6),
+                padding: const .symmetric(horizontal: 16, vertical: 8),
                 child: Text('No connection. Trying again…', textAlign: .center, style: style),
               ),
       ),
@@ -898,7 +919,7 @@ class const SheetTitle(final String title, {super.key, final String about = ''})
   Widget build(BuildContext context) {
     final text = TextTheme.of(context);
     return Padding(
-      padding: const .fromLTRB(20, 2, 20, 8),
+      padding: const .fromLTRB(16, 4, 16, 8),
       child: Column(
         crossAxisAlignment: .start,
         children: [
@@ -1058,7 +1079,7 @@ class const SheetButton(final String label, {super.key, required final VoidCallb
     extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const .fromLTRB(20, 12, 20, 16),
+    padding: const .fromLTRB(16, 12, 16, 16),
     child: FilledButton(onPressed: onPressed, child: Text(label)),
   );
 }

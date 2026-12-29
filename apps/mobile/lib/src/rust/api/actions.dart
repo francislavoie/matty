@@ -97,6 +97,11 @@ Future<void> favoriteChannel({
 Future<void> showTeam({required String teamId}) =>
     RustLib.instance.api.crateApiActionsShowTeam(teamId: teamId);
 
+/// Closes what the server's admin tells everyone, until that says something
+/// else.
+Future<void> closeAnnouncement() =>
+    RustLib.instance.api.crateApiActionsCloseAnnouncement();
+
 /// Starts sending a channel's messages, and marks it read.
 Future<void> openChannel({required String channelId}) =>
     RustLib.instance.api.crateApiActionsOpenChannel(channelId: channelId);

@@ -73,7 +73,7 @@ class _SendTimesSheetState extends State<_SendTimesSheet> {
       const Divider(),
       ListTile(
         minTileHeight: 52,
-        horizontalTitleGap: 6,
+        horizontalTitleGap: 8,
         // The value goes below its label when both do not fit.
         title: Wrap(
           alignment: .spaceBetween,
@@ -140,7 +140,7 @@ class const ScheduledLine(final List<ScheduledRow> rows, {super.key, required fi
         ),
         child: Container(
           constraints: const BoxConstraints(minHeight: 44),
-          padding: const .symmetric(horizontal: 16, vertical: 6),
+          padding: const .symmetric(horizontal: 16, vertical: 8),
           decoration: BoxDecoration(border: Border(top: Divider.createBorderSide(context))),
           child: Row(
             spacing: 8,
@@ -198,7 +198,7 @@ class const ScheduledList({super.key}) extends StatelessWidget {
           },
           onTap: () => _showActions(context, row),
           note: Row(
-            spacing: 6,
+            spacing: 8,
             children: [
               Icon(
                 row.problem == null ? LucideIcons.calendarClock : LucideIcons.circleAlert,

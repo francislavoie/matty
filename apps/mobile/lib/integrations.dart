@@ -457,7 +457,7 @@ class _FormScreenState extends State<FormScreen> with ForAccount, FillsIn {
           padding: .fromLTRB(16, 16, 16, 16 + MediaQuery.paddingOf(context).bottom),
           child: Column(
             crossAxisAlignment: .stretch,
-            spacing: 20,
+            spacing: 16,
             children: [
               if (_form.introduction.isNotEmpty) Blocks(_form.introduction),
               fields(busy: busy),
@@ -548,7 +548,7 @@ mixin FillsIn<T extends StatefulWidget> on State<T> {
     absorbing: busy,
     child: Column(
       crossAxisAlignment: .stretch,
-      spacing: 20,
+      spacing: 16,
       children: [
         for (final (index, answer) in answers.indexed)
           KeyedSubtree(
@@ -593,7 +593,7 @@ mixin FillsIn<T extends StatefulWidget> on State<T> {
       ),
       FieldKind_Check() => Column(
         crossAxisAlignment: .stretch,
-        spacing: 6,
+        spacing: 8,
         children: [
           SwitchListTile.adaptive(
             contentPadding: .zero,

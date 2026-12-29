@@ -60,6 +60,8 @@ final class Guard {
       answer(nil)
     case "unlock":
       unlock(arguments["reason"] as? String ?? "", answer)
+    case "biometry":
+      answer(Self.biometry)
     case "trusted":
       answer(!Self.isJailbroken)
     case "pages":
@@ -84,6 +86,18 @@ final class Guard {
   }
 
   // MARK: Unlocking
+
+  /// What the phone knows its owner by, when it was set up.
+  private static var biometry: String? {
+    let context = LAContext()
+    guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+    else { return nil }
+    return switch context.biometryType {
+    case .faceID: "face"
+    case .touchID: "touch"
+    default: nil
+    }
+  }
 
   /// `open`, `failed`, `canceled`, or `unsecured` when the phone has no
   /// passcode.

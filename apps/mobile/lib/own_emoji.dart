@@ -190,7 +190,7 @@ class _NewEmojiScreenState extends State<NewEmojiScreen> with ForAccount {
                   ),
                 ],
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
               if (_pictureProblem case final problem?)
                 Problem(problem)
               else

@@ -3,11 +3,11 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'accounts.dart';
 import 'core.dart';
-import 'form.dart';
 import 'src/rust/api/rows.dart';
 import 'welcome.dart';
 
@@ -39,6 +39,13 @@ class Guard(final MattyCore _core) extends ChangeNotifier {
   /// Why it did not open when the user last tried.
   String? problem;
 
+  /// The phone was asked since [shut] and gave an answer.
+  bool answered = false;
+
+  /// What this iPhone knows the user by. Null on Android, which asks its own
+  /// way, and when there is only a passcode.
+  Biometry? biometry;
+
   /// The accounts opened since the app started, with when each was left. The
   /// one on screen is among them.
   final _opened = <String, DateTime>{};
@@ -63,8 +70,16 @@ class Guard(final MattyCore _core) extends ChangeNotifier {
 
   void start() {
     _core.addListener(_follow);
+    if (_isIPhone) unawaited(_ask<String>('biometry').then(_know));
     _lifecycle = AppLifecycleListener(onHide: _hide, onShow: _show, onResume: _resume);
     _follow();
+  }
+
+  void _know(String? name) {
+    final next = Biometry.values.asNameMap()[name];
+    if (next == biometry) return;
+    biometry = next;
+    notifyListeners();
   }
 
   @override
@@ -83,6 +98,7 @@ class Guard(final MattyCore _core) extends ChangeNotifier {
       if (_key case final left? when _opened.containsKey(left)) _opened[left] = now;
       _key = account?.key;
       problem = null;
+      answered = false;
       if (account != null) {
         if (_isLong(_opened[account.key])) _opened.remove(account.key);
         if (_admitted case (final address, final since)
@@ -121,6 +137,7 @@ class Guard(final MattyCore _core) extends ChangeNotifier {
     if (next == shut) return;
     final wasOpen = shut == null || shut == .checking;
     shut = next;
+    if (wasOpen) answered = false;
     notifyListeners();
     if (wasOpen && next != null) unawaited(_ask<void>('close'));
     if (wasOpen && next == .locked) {
@@ -151,6 +168,7 @@ class Guard(final MattyCore _core) extends ChangeNotifier {
       _opened.clear();
       _admitted = null;
     }
+    if (_isIPhone) unawaited(_ask<String>('biometry').then(_know));
     // It may have a passcode by now.
     if (shut == .unsecured) shut = .locked;
     // Android can ask on a screen of its own, which this comes back from.
@@ -176,6 +194,7 @@ class Guard(final MattyCore _core) extends ChangeNotifier {
       _opened[account.key] = .now();
       problem = null;
     } else if (account.key == _key) {
+      answered = true;
       shut = answer == .unsecured ? .unsecured : .locked;
       problem = answer == .failed ? 'That did not work. Try again.' : null;
     }
@@ -222,6 +241,8 @@ class Guard(final MattyCore _core) extends ChangeNotifier {
   static bool get _isIPhone => defaultTargetPlatform == .iOS;
 }
 
+enum Biometry { face, touch }
+
 enum _Answer { open, failed, canceled, unsecured }
 
 /// Keeps what is under it out of sight while [Guard] has it shut, and writes the
@@ -245,7 +266,19 @@ class const Guarded({super.key, required final Widget child}) extends StatelessW
             ),
             if (me != null && (accounts.current?.rules?.watermark ?? false))
               _Watermark('${me.username}  ${me.server}'),
-            if (shut != null) _Lock(shut),
+            // It covers at once, and goes softly.
+            AnimatedSwitcher(
+              duration: .zero,
+              reverseDuration: MediaQuery.reduceMotionOf(context) ? .zero : Durations.short4,
+              layoutBuilder: (current, previous) => Stack(
+                fit: .expand,
+                children: [
+                  for (final old in previous) IgnorePointer(key: old.key, child: old),
+                  ?current,
+                ],
+              ),
+              child: shut == null ? null : _Lock(shut, accounts.current),
+            ),
           ],
         );
       },
@@ -253,8 +286,9 @@ class const Guarded({super.key, required final Widget child}) extends StatelessW
   }
 }
 
-/// What shows in place of an account that is shut.
-class const _Lock(final Shut shut) extends StatefulWidget {
+/// What shows in place of an account that is shut: the splash, which stays
+/// where it was as the app starts, with what to do at the bottom.
+class const _Lock(final Shut shut, final SavedAccount? account) extends StatefulWidget {
   @override
   State<_Lock> createState() => _LockState();
 }
@@ -265,12 +299,10 @@ class _LockState extends State<_Lock> {
 
   @override
   Widget build(BuildContext context) {
-    final core = Core.of(context);
-    final guard = core.guard;
-    final text = TextTheme.of(context);
+    final guard = Core.of(context).guard;
     final colors = ColorScheme.of(context);
-    final account = core.accounts.current;
-    final site = account?.name ?? '';
+    final text = TextTheme.of(context);
+    final site = widget.account?.name ?? '';
     final (title, about) = switch (widget.shut) {
       _ when _leaving => (
         'Sign out?',
@@ -279,66 +311,114 @@ class _LockState extends State<_Lock> {
       .checking => ('', ''),
       .untrusted => ('This phone is not trusted', Guard._untrusted(site)),
       .unsecured => ('Your phone has no lock', Guard._unsecured(site)),
-      .locked => ('$site is locked', guard.problem ?? 'Unlock it the way you unlock your phone.'),
+      .locked => ('$site is locked', guard.problem ?? ''),
     };
-    final others = core.accounts.all.where((other) => other != account && !other.expired);
+    // The phone asks by itself first, over the splash alone.
+    final waits = widget.shut == .checking || widget.shut == .locked && !guard.answered;
     return AnnotatedRegion(
       value: AppBarTheme.of(context).systemOverlayStyle!,
       child: Material(
         color: colors.surface,
-        child: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const .all(24),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 400),
-                child: Column(
-                  mainAxisSize: .min,
-                  crossAxisAlignment: .stretch,
-                  children: [
-                    const Center(child: MattyMark(width: 56)),
-                    if (widget.shut != .checking) ...[
-                      const SizedBox(height: 20),
-                      Text(title, textAlign: .center, style: text.titleLarge),
-                      const SizedBox(height: 6),
-                      Text(
-                        about,
-                        textAlign: .center,
-                        style: text.bodyMedium!.copyWith(color: colors.onSurfaceVariant),
+        child: LayoutBuilder(
+          builder: (context, room) {
+            // On its side, or with large text, there is no room for both.
+            final below = room.maxHeight / 2 - Splash.height / 2 - 24;
+            final both = below >= MediaQuery.textScalerOf(context).scale(240);
+            return Stack(
+              children: [
+                if (both || waits) const Positioned.fill(child: Splash()),
+                Align(
+                  alignment: both ? .bottomCenter : .center,
+                  child: AnimatedOpacity(
+                    opacity: waits ? 0 : 1,
+                    duration: waits || MediaQuery.reduceMotionOf(context)
+                        ? .zero
+                        : Durations.short4,
+                    child: IgnorePointer(
+                      ignoring: waits,
+                      child: ExcludeSemantics(
+                        excluding: waits,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: 480,
+                            maxHeight: both ? below : .infinity,
+                          ),
+                          child: SafeArea(
+                            child: SingleChildScrollView(
+                              padding: const .fromLTRB(24, 16, 24, 16),
+                              child: Column(
+                                mainAxisSize: .min,
+                                crossAxisAlignment: .stretch,
+                                children: [
+                                  Semantics(
+                                    header: true,
+                                    child: Text(title, textAlign: .center, style: text.titleMedium),
+                                  ),
+                                  if (about.isNotEmpty) ...[
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      about,
+                                      textAlign: .center,
+                                      style: text.bodyMedium!.copyWith(
+                                        color: colors.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ],
+                                  const SizedBox(height: 16),
+                                  ..._buttons(context),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
-                      const SizedBox(height: 28),
-                      if (_leaving) ...[
-                        MainButton('Sign out', busy: false, onPressed: core.signOut),
-                        TextButton(
-                          onPressed: () => setState(() => _leaving = false),
-                          child: const Text('Cancel'),
-                        ),
-                      ] else ...[
-                        if (widget.shut != .untrusted)
-                          MainButton(
-                            widget.shut == .unsecured ? 'Try again' : 'Unlock',
-                            busy: false,
-                            onPressed: guard.unlock,
-                          ),
-                        for (final other in others)
-                          TextButton(
-                            onPressed: () => core.show(other),
-                            child: Text('Go to ${other.name}', textAlign: .center),
-                          ),
-                        TextButton(
-                          onPressed: () => setState(() => _leaving = true),
-                          child: const Text('Sign out'),
-                        ),
-                      ],
-                    ],
-                  ],
+                    ),
+                  ),
                 ),
-              ),
-            ),
-          ),
+              ],
+            );
+          },
         ),
       ),
     );
+  }
+
+  List<Widget> _buttons(BuildContext context) {
+    final core = Core.of(context);
+    final guard = core.guard;
+    if (_leaving) {
+      return [
+        FilledButton(onPressed: core.signOut, child: const Text('Sign out')),
+        const SizedBox(height: 4),
+        TextButton(onPressed: () => setState(() => _leaving = false), child: const Text('Cancel')),
+      ];
+    }
+    final others = core.accounts.all.where((other) => other != widget.account && !other.expired);
+    return [
+      if (widget.shut == .unsecured)
+        FilledButton(onPressed: guard.unlock, child: const Text('Try again'))
+      else if (widget.shut == .locked)
+        FilledButton.icon(
+          onPressed: guard.unlock,
+          icon: switch (guard.biometry) {
+            .face => const Icon(LucideIcons.scanFace, size: 20),
+            .touch => const Icon(LucideIcons.fingerprint, size: 20),
+            null => null,
+          },
+          label: Text(switch (guard.biometry) {
+            .face => 'Unlock with Face ID',
+            .touch => 'Unlock with Touch ID',
+            null => 'Unlock',
+          }),
+        ),
+      const SizedBox(height: 4),
+      for (final other in others)
+        TextButton(
+          onPressed: () => core.show(other),
+          child: Text('Go to ${other.name}', textAlign: .center),
+        ),
+      TextButton(onPressed: () => setState(() => _leaving = true), child: const Text('Sign out')),
+    ];
   }
 }
 

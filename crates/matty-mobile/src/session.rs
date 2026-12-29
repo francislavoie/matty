@@ -79,6 +79,7 @@ use crate::display::{self, Settings};
 use crate::interactive::{self, Answer, Interactive};
 use crate::notices::Notices;
 use crate::text;
+use crate::told::Told;
 use crate::watch;
 
 mod attach;
@@ -350,6 +351,7 @@ fn open(
         kept: files.as_ref().map(|files| files.media.join("display")),
         ..Settings::default()
     };
+    let told = Told::kept_at(files.as_ref().map(|files| files.media.join("announcement")));
     let session = Arc::new(Session {
         key,
         changes: changes.clone(),
@@ -369,7 +371,7 @@ fn open(
                 takes_files: true,
                 has_gifs: false,
                 has_own_emoji: false,
-                announcement: None,
+                announcement: told.shown(),
                 can_prioritize: files.is_none(),
                 can_ask_ack: files.is_none(),
                 server: account::host(&server).to_owned(),
@@ -378,6 +380,7 @@ fn open(
                 ..me
             },
             display,
+            told,
             server,
             demo: files.is_none(),
             online: true,
@@ -399,6 +402,7 @@ fn open(
             seen: None,
             mentions: Mentioned::default(),
             followed: Followed::default(),
+            left: HashMap::new(),
             custom_emoji: HashMap::new(),
             own_emoji: Arc::default(),
             saved: HashSet::new(),
@@ -606,6 +610,15 @@ impl Session {
 
     pub fn show_team(&self, team_id: String) {
         lock(&self.state).show_team(team_id);
+        self.send(Command::ShowCache);
+    }
+
+    pub fn close_announcement(&self) {
+        {
+            let mut state = lock(&self.state);
+            state.told.close();
+            state.me.announcement = state.told.shown();
+        }
         self.send(Command::ShowCache);
     }
 
@@ -1519,6 +1532,17 @@ struct Followed {
     failed: bool,
 }
 
+/// The messages kept of a team that is not the open one.
+fn kept_posts((mentions, followed): &(Mentioned, Followed)) -> impl Iterator<Item = &Post> {
+    [
+        &mentions.posts[..],
+        &followed.roots[..],
+        &followed.newest[..],
+    ]
+    .into_iter()
+    .flatten()
+}
+
 /// The link the user tapped last, until it is known where it goes.
 struct FollowedLink {
     url: String,
@@ -1670,6 +1694,7 @@ struct State {
     names: Names,
     /// Where `me.display` comes from.
     display: Settings,
+    told: Told,
     /// Open channels' messages by channel id.
     posts: HashMap<String, Arc<[Post]>>,
     /// Open threads' messages by their first message's id.
@@ -1686,6 +1711,8 @@ struct State {
     /// The open team's messages that mention the user, newest first.
     mentions: Mentioned,
     followed: Followed,
+    /// Both for the teams shown before, by team id.
+    left: HashMap<String, (Mentioned, Followed)>,
     /// Custom emoji names by id.
     custom_emoji: HashMap<String, String>,
     /// The same with who added each.
@@ -1913,12 +1940,18 @@ impl State {
     fn show_team(&mut self, team_id: String) {
         if !self.team.is_empty() {
             self.sync.send(Command::CloseThreadList {
-                team_id: std::mem::take(&mut self.team),
+                team_id: self.team.clone(),
             });
         }
-        self.mentions = Mentioned::default();
-        self.followed = Followed::default();
-        self.team = team_id;
+        // Shown again as they were until the server has answered.
+        let left = (
+            std::mem::take(&mut self.mentions),
+            std::mem::take(&mut self.followed),
+        );
+        self.left
+            .insert(std::mem::replace(&mut self.team, team_id), left);
+        (self.mentions, self.followed) = self.left.remove(&self.team).unwrap_or_default();
+        self.mentions.asked = false;
         // The names of its channels.
         self.drawn.take();
         self.sync.send(Command::OpenThreadList {
@@ -1951,6 +1984,7 @@ impl State {
                 .posts
                 .truncate(matty_sync::LISTING_PAGE as usize);
             self.mentions.asked = false;
+            self.left.clear();
             self.ask_mentions();
         }
     }
@@ -2224,7 +2258,8 @@ impl State {
                     self.me.rules = Some(server.phone_rules.into());
                     self.me.has_gifs = server.giphy_key.is_some();
                     self.me.has_own_emoji = server.custom_emoji;
-                    self.me.announcement = server.announcement.as_ref().map(announcement);
+                    self.told.know(server.announcement.clone());
+                    self.me.announcement = self.told.shown();
                     if self.channel_banners != server.channel_banners {
                         self.channel_banners = server.channel_banners;
                         about.extend(self.open.keys().cloned());
@@ -2278,6 +2313,10 @@ impl State {
                     home = true;
                 }
                 ChangeSet::PostChanged(post) => {
+                    // A team that has it is asked for anew, or what was
+                    // changed or deleted would come back with it.
+                    self.left
+                        .retain(|_, left| kept_posts(left).all(|kept| kept.id != post.id));
                     if let Some(posts) = patched(&self.mentions.posts, &post) {
                         self.mentions.posts = posts;
                         activity = true;
@@ -3396,6 +3435,7 @@ impl State {
             .chain(found)
             .chain(followed)
             .flatten()
+            .chain(self.left.values().flat_map(kept_posts))
             .chain(self.previews.values())
     }
 
@@ -5170,7 +5210,7 @@ fn file_kind(name: &str) -> FileKind {
 }
 
 /// What the server's admin tells everyone, in the colors they chose.
-fn announcement(told: &Announcement) -> AdminNote {
+pub fn announcement(told: &Announcement) -> AdminNote {
     AdminNote {
         spans: text::linked_line(text::document(&told.text)),
         color: colors::parse(&told.color).map_or(0xf2a93b, rgb),

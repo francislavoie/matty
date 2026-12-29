@@ -186,10 +186,12 @@ class const _OpenChannelTile(
             child: Row(
               spacing: 12,
               children: [
-                Icon(
-                  channel.kind == .private ? LucideIcons.lock : LucideIcons.hash,
-                  size: 20,
-                  color: colors.onSurfaceVariant,
+                Lead(
+                  Icon(
+                    channel.kind == .private ? LucideIcons.lock : LucideIcons.hash,
+                    size: 20,
+                    color: colors.onSurfaceVariant,
+                  ),
                 ),
                 Expanded(
                   child: Column(
@@ -680,7 +682,7 @@ class const PersonHead(final PersonRow person, {super.key}) extends StatelessWid
           if (notEnded(person.status) case final status?)
             Row(
               mainAxisSize: .min,
-              spacing: 6,
+              spacing: 8,
               children: [
                 EmojiGlyph(name: status.name, emoji: status.emoji, size: 16),
                 if (status.text.isNotEmpty) Flexible(child: Text(status.text)),
@@ -716,7 +718,7 @@ class const _More({
     return ListTile(
       // As tall as a setting, which has two lines too.
       minTileHeight: about == null ? 52 : 72,
-      leading: Icon(icon, size: 22),
+      leading: Icon(icon, size: 20),
       title: Text(title, style: text.bodyLarge),
       subtitle: about == null ? null : Text(about!),
       trailing: Row(
@@ -725,7 +727,7 @@ class const _More({
         children: [
           if (count > 0)
             Text('$count', style: text.bodySmall!.copyWith(color: colors.onSurfaceVariant)),
-          Icon(LucideIcons.chevronRight, size: 20, color: colors.onSurfaceVariant),
+          Icon(LucideIcons.chevronRight, size: 18, color: colors.onSurfaceVariant),
         ],
       ),
       onTap: onTap,
@@ -1225,7 +1227,7 @@ class _MembersScreenState extends State<MembersScreen> with Waits {
           IconButton(
             tooltip: 'Add people',
             onPressed: () => openAddPeople(context, widget.channel),
-            icon: const Icon(LucideIcons.userPlus, size: 22),
+            icon: const Icon(LucideIcons.userPlus, size: 24),
           ),
       ],
     ),
@@ -1430,7 +1432,7 @@ class const PersonTile(
       value: presenceWord(presence),
       child: ListTile(
         minTileHeight: large ? 72 : 60,
-        leading: PresenceAvatar(userId: id, name: name, presence: presence, size: large ? 46 : 40),
+        leading: PresenceAvatar(userId: id, name: name, presence: presence, size: 40),
         title: Text(name, style: TextTheme.of(context).bodyLarge),
         subtitle: Text('@$username'),
         trailing: switch (chosen) {

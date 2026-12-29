@@ -284,7 +284,7 @@ class const WithStatus(final StatusLine? status, final Widget name, {super.key})
   Widget build(BuildContext context) => switch (notEnded(status)) {
     null => name,
     final status => Row(
-      spacing: 6,
+      spacing: 8,
       children: [
         Flexible(child: name),
         EmojiGlyph(name: status.name, emoji: status.emoji, size: 14),

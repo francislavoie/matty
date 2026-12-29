@@ -81,10 +81,10 @@ class const Message(
       child: Opacity(
         opacity: post.sending ? .5 : 1,
         child: Padding(
-          padding: .fromLTRB(16, showsAuthor ? 14 : 2, 16, 2),
+          padding: .fromLTRB(16, showsAuthor ? 12 : 2, 16, 2),
           child: Row(
             crossAxisAlignment: .start,
-            spacing: 10,
+            spacing: 12,
             children: [
               if (post.system)
                 // Nobody wrote it, so nobody's picture is next to it.
@@ -151,7 +151,7 @@ class const Message(
                       InkWell(
                         onTap: () => rust.showHidden(postId: post.id),
                         child: Padding(
-                          padding: const .symmetric(vertical: 6),
+                          padding: const .symmetric(vertical: 8),
                           child: Text.rich(
                             TextSpan(
                               text: switch (why) {
@@ -176,7 +176,7 @@ class const Message(
                       if (post.priority case final priority?) PriorityTag(priority),
                       if (post.aiGenerated case final by?)
                         Row(
-                          spacing: 6,
+                          spacing: 8,
                           children: [
                             Icon(LucideIcons.sparkles, size: 14, color: colors.onSurfaceVariant),
                             Expanded(
@@ -345,7 +345,7 @@ class const _Replies(final PostRow post, {required final VoidCallback onTap})
           onTap: onTap,
           child: Container(
             constraints: const BoxConstraints(minHeight: 40),
-            padding: const .symmetric(horizontal: 10, vertical: 6),
+            padding: const .symmetric(horizontal: 12, vertical: 8),
             decoration: ShapeDecoration(
               shape: shape.copyWith(side: BorderSide(color: colors.outlineVariant)),
             ),
@@ -472,7 +472,7 @@ class const _Acknowledgements(final Acknowledgements acks, {required final PostR
                     constraints: const BoxConstraints(minHeight: 44),
                     child: Row(
                       mainAxisSize: .min,
-                      spacing: 6,
+                      spacing: 8,
                       children: [
                         if (acks.mine)
                           Icon(LucideIcons.circleCheck, size: 20, color: colors.primary),
@@ -579,7 +579,7 @@ class const Blocks(final List<RichBlock> blocks, {super.key}) extends StatelessW
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: .start,
-    spacing: 6,
+    spacing: 8,
     children: [for (final block in blocks) _block(context, block)],
   );
 
@@ -628,7 +628,7 @@ class const Blocks(final List<RichBlock> blocks, {super.key}) extends StatelessW
         child: Blocks(blocks),
       ),
       RichBlock_ListItem(:final depth, :final marker, :final spans) => Padding(
-        padding: .only(left: depth * 20),
+        padding: .only(left: depth * 16),
         child: Row(
           crossAxisAlignment: .start,
           spacing: 8,
@@ -656,7 +656,7 @@ class const Blocks(final List<RichBlock> blocks, {super.key}) extends StatelessW
                 children: [
                   for (final cell in row)
                     Padding(
-                      padding: const .symmetric(horizontal: 10, vertical: 6),
+                      padding: const .symmetric(horizontal: 12, vertical: 8),
                       child: Text(
                         cell,
                         style: TextStyle(fontSize: 15, fontWeight: index == 0 ? .w600 : null),
@@ -990,7 +990,7 @@ Future<void> showMessageMenu(
     return SheetRows([
       if (quick.isNotEmpty) ...[
         Padding(
-          padding: const .fromLTRB(16, 6, 16, 12),
+          padding: const .fromLTRB(16, 4, 16, 12),
           child: Row(
             mainAxisAlignment: .spaceBetween,
             children: [

@@ -321,14 +321,14 @@ class _IntegrationEditScreenState extends State<IntegrationEditScreen> with ForA
       padding: .fromLTRB(16, 16, 16, 16 + MediaQuery.paddingOf(context).bottom),
       child: Column(
         crossAxisAlignment: .stretch,
-        spacing: 20,
+        spacing: 16,
         children: switch (_made) {
           null => [
             fields(busy: _busy || _checking, autofocus: widget.id == null),
             if (widget.kind == .connections) ...[
               Column(
                 crossAxisAlignment: .stretch,
-                spacing: 6,
+                spacing: 8,
                 children: [
                   OutlinedButton(
                     onPressed: _busy || _checking ? null : () => _send(check: true),

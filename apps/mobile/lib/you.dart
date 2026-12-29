@@ -42,7 +42,7 @@ class const YouTab({super.key}) extends StatelessWidget {
                 padding: const .fromLTRB(16, 8, 16, 16),
                 child: MergeSemantics(
                   child: Row(
-                    spacing: 14,
+                    spacing: 16,
                     children: [
                       PresenceAvatar(userId: me.id, name: me.name, presence: me.presence, size: 56),
                       Expanded(
@@ -209,11 +209,11 @@ class const _StatusRow(final StatusLine? status, {required final VoidCallback on
         onTap: onTap,
         child: Container(
           constraints: const BoxConstraints(minHeight: 52),
-          padding: const .only(left: 16, right: 3),
+          padding: const .only(left: 16, right: 4),
           child: Row(
             spacing: 12,
             children: [
-              EmojiGlyph(name: status.name, emoji: status.emoji, size: 18),
+              Lead(EmojiGlyph(name: status.name, emoji: status.emoji, size: 20)),
               Expanded(
                 child: Padding(
                   padding: const .symmetric(vertical: 8),
@@ -233,7 +233,7 @@ class const _StatusRow(final StatusLine? status, {required final VoidCallback on
               IconButton(
                 tooltip: 'Clear status',
                 onPressed: rust.clearStatus,
-                icon: Icon(LucideIcons.x, size: 18, color: quiet),
+                icon: Icon(LucideIcons.x, size: 20, color: quiet),
               ),
             ],
           ),
@@ -367,7 +367,7 @@ class _StatusScreenState extends State<StatusScreen> with ForAccount {
       ),
       body: ListView(
         keyboardDismissBehavior: .onDrag,
-        padding: const .symmetric(vertical: 12),
+        padding: const .symmetric(vertical: 16),
         children: [
           Padding(
             padding: const .symmetric(horizontal: 16),
@@ -438,7 +438,7 @@ class _StatusScreenState extends State<StatusScreen> with ForAccount {
                   child: Row(
                     spacing: 12,
                     children: [
-                      EmojiGlyph(name: name, emoji: emoji, size: 18),
+                      Lead(EmojiGlyph(name: name, emoji: emoji, size: 20)),
                       Expanded(child: Text(label, style: text.bodyLarge)),
                     ],
                   ),

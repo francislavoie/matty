@@ -35,6 +35,12 @@ const darkColors = ColorScheme.dark(
 );
 
 /// Sizes, weights and spacing; colors come from [colors].
+///
+/// Space is 4, 8, 12, 16, 24 or 32. A screen and a sheet keep 16 from their
+/// sides, and 24 when there is only something to fill in, in their middle. What
+/// a row says begins at 52 after an icon and at 68 after a picture. A button 44
+/// wide with an icon in it, or words 10 from its sides, goes 6 or 4 from the
+/// side, so that what is seen is 16 from it.
 ThemeData mattyTheme(ColorScheme colors) {
   final base = ThemeData(colorScheme: colors);
   final iOS = base.platform == .iOS;
@@ -141,7 +147,7 @@ ThemeData mattyTheme(ColorScheme colors) {
     listTileTheme: const ListTileThemeData(
       contentPadding: .symmetric(horizontal: 16),
       horizontalTitleGap: 12,
-      minLeadingWidth: 0,
+      minLeadingWidth: 24,
     ),
     inputDecorationTheme: InputDecorationThemeData(
       filled: true,

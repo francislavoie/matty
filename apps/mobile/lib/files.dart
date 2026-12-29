@@ -532,7 +532,7 @@ class const AttachedFile(final FileRow file, {super.key}) extends StatelessWidge
     final text = TextTheme.of(context);
     final state = Core.of(context).downloads[file.id];
     return Padding(
-      padding: const .only(top: 6, bottom: 4),
+      padding: const .only(top: 8, bottom: 4),
       child: Semantics(
         container: true,
         button: true,
@@ -543,7 +543,7 @@ class const AttachedFile(final FileRow file, {super.key}) extends StatelessWidge
             decoration: ShapeDecoration(
               shape: _box.copyWith(side: BorderSide(color: colors.outlineVariant)),
             ),
-            padding: const .symmetric(horizontal: 12, vertical: 10),
+            padding: const .all(12),
             child: Row(
               spacing: 12,
               children: [
@@ -731,7 +731,7 @@ class const _FileTile(
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const .fromLTRB(16, 10, 4, 10),
+          padding: const .fromLTRB(16, 12, 4, 12),
           child: Row(
             children: [
               ClipRSuperellipse(
@@ -815,11 +815,11 @@ class const AttachedImages(final List<ImageTile> images, {super.key, final Strin
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 480),
         child: Column(
-          spacing: 6,
+          spacing: 8,
           children: [
             for (var index = 0; index < images.length; index += 2)
               Row(
-                spacing: 6,
+                spacing: 8,
                 children: [
                   for (final at in [index, index + 1])
                     Expanded(
@@ -1119,7 +1119,7 @@ class const IntegrationCard(final Card card, {super.key, required final PostRow 
       children: [
         Blocks(card.above),
         Container(
-          margin: const .only(top: 6, bottom: 4),
+          margin: const .only(top: 8, bottom: 4),
           padding: const .only(left: 12),
           decoration: BoxDecoration(
             border: Border(
@@ -1134,7 +1134,7 @@ class const IntegrationCard(final Card card, {super.key, required final PostRow 
           ),
           child: Column(
             crossAxisAlignment: .start,
-            spacing: 6,
+            spacing: 8,
             children: [
               if (card.author.isNotEmpty) Text(card.author, style: quiet),
               if (card.title.isNotEmpty)

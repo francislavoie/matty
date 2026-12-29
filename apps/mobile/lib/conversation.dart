@@ -671,7 +671,7 @@ class _ConversationState extends State<Conversation> with ForAccount {
     final view = _view();
     if (view == null) return;
     final pixels = view.offset.pixels;
-    if (_center == null && !_away && pixels < 1) return;
+    if (_center == null && !_away && pixels < 1) return _slideUp(posts, view);
     final rows = _rows();
     final indexes = {for (final (at, post) in posts.indexed) post.id: posts.length - 1 - at};
     // The lowest one with its lower edge on screen, or the one that fills it.
@@ -705,7 +705,30 @@ class _ConversationState extends State<Conversation> with ForAccount {
     if (id.isEmpty) return null;
     final row = _rows().where((row) => row.id == id).firstOrNull;
     if (row == null) return null;
-    return row.inList + (_keepsTop ? (row.box as _RenderTall).tall : 0) - above;
+    final place = row.inList + (_keepsTop ? (row.box as _RenderTall).tall : 0) - above;
+    return _slides ? min(place, _view()!.size.height / 3) : place;
+  }
+
+  /// The list is at the newest message, and goes there again from where it was.
+  bool _slides = false;
+
+  /// Has the messages above make room for one or two new ones, or for a
+  /// reaction to the newest, instead of being somewhere else at once.
+  void _slideUp(List<PostRow> posts, RenderViewportBase view) {
+    final place = view.offset;
+    final at = _rows().where((row) => row.index == 0).firstOrNull;
+    if (at == null || place is! ScrollPosition || MediaQuery.reduceMotionOf(context)) return;
+    final before = posts.indexWhere((post) => post.id == at.id);
+    if (before < posts.length - 3 || !(ModalRoute.isCurrentOf(context) ?? false)) return;
+    _slides = _keepsTop = true;
+    _kept = (at.id, at.inList + (at.box as _RenderTall).tall);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _kept = null;
+      _slides = _keepsTop = false;
+      if (mounted && place.hasPixels && place.pixels > 0) {
+        place.animateTo(0, duration: Durations.short4, curve: Easing.standardDecelerate);
+      }
+    });
   }
 
   /// The rows there are now, and how far up its list each one is.
@@ -859,7 +882,7 @@ class _ConversationState extends State<Conversation> with ForAccount {
             width: .infinity,
             height: kToolbarHeight,
             child: Row(
-              spacing: 10,
+              spacing: 12,
               children: [
                 if (channel.userId case final userId? when !_isThread)
                   PresenceAvatar(
@@ -899,7 +922,7 @@ class _ConversationState extends State<Conversation> with ForAccount {
             IconButton(
               tooltip: 'Channel details',
               onPressed: _openDetails,
-              icon: const Icon(LucideIcons.info, size: 22),
+              icon: const Icon(LucideIcons.info, size: 24),
             )
           else if (posts.length > 1 && (core.me?.display.threads ?? true))
             TextButton(

@@ -42,7 +42,7 @@ class const LabeledField({
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: .stretch,
-    spacing: 6,
+    spacing: 8,
     children: [
       Wrap(
         alignment: .spaceBetween,
@@ -119,7 +119,7 @@ class const Labeled({
     label: label,
     child: Column(
       crossAxisAlignment: .stretch,
-      spacing: 6,
+      spacing: 8,
       children: [
         ExcludeSemantics(child: Text(label, style: TextTheme.of(context).labelLarge)),
         child,
@@ -156,7 +156,7 @@ class const ChoiceBox(
                 child: Container(
                   constraints: const BoxConstraints(minHeight: 44),
                   // As far in as what is typed in a box.
-                  padding: const .symmetric(horizontal: 16, vertical: 11),
+                  padding: const .symmetric(horizontal: 12, vertical: 11),
                   alignment: .centerLeft,
                   child: Text(
                     value.isEmpty ? hint : value,
@@ -175,7 +175,7 @@ class const ChoiceBox(
             )
           else
             Padding(
-              padding: const .only(right: 13),
+              padding: const .only(right: 12),
               child: Icon(icon, size: 18, color: colors.onSurfaceVariant),
             ),
         ],
@@ -241,7 +241,7 @@ class const ShownOnce(final String about, {super.key, required final Map<String,
 
     Widget box(String name) => Container(
       constraints: const BoxConstraints(minHeight: 48),
-      padding: const .only(left: 14),
+      padding: const .only(left: 12),
       decoration: BoxDecoration(
         color: ColorScheme.of(context).surfaceContainer,
         borderRadius: .circular(10),
@@ -255,7 +255,7 @@ class const ShownOnce(final String about, {super.key, required final Map<String,
             ),
           ),
           if (name == values.keys.last)
-            const SizedBox(width: 14)
+            const SizedBox(width: 12)
           else
             IconButton(
               tooltip: 'Copy ${_inside(name)}',

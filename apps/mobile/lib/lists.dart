@@ -50,14 +50,14 @@ class _ThreadsScreenState extends State<ThreadsScreen> {
             const IconButton(
               tooltip: 'Mark all as read',
               onPressed: rust.readAllThreads,
-              icon: Icon(LucideIcons.checkCheck, size: 22),
+              icon: Icon(LucideIcons.checkCheck, size: 24),
             ),
         ],
       ),
       body: Column(
         children: [
           Padding(
-            padding: const .fromLTRB(16, 0, 16, 6),
+            padding: const .fromLTRB(16, 0, 16, 8),
             child: ChoiceBar(
               _unread,
               choices: const {false: 'All', true: 'Unread'},
@@ -159,7 +159,7 @@ class _SavedScreenState extends State<SavedScreen> {
       body: Column(
         children: [
           Padding(
-            padding: const .fromLTRB(16, 0, 16, 6),
+            padding: const .fromLTRB(16, 0, 16, 8),
             child: ChoiceBar(
               _done,
               choices: const {false: 'To do', true: 'Done'},
@@ -614,7 +614,7 @@ class _SearchScreenState extends State<SearchScreen> {
                       crossAxisAlignment: .stretch,
                       children: [
                         Padding(
-                          padding: const .fromLTRB(16, 0, 16, 6),
+                          padding: const .fromLTRB(16, 0, 16, 8),
                           child: ChoiceBar(
                             _find,
                             choices: {for (final find in _Find.values) find: find.label},
@@ -834,7 +834,7 @@ class _DraftsScreenState extends State<DraftsScreen> {
         children: [
           if (both) ...[
             Padding(
-              padding: const .fromLTRB(16, 0, 16, 6),
+              padding: const .fromLTRB(16, 0, 16, 8),
               child: ChoiceBar(
                 _scheduled,
                 choices: {
@@ -961,7 +961,7 @@ class const UnsentTile({
               Text(text, maxLines: 3, overflow: .ellipsis, style: style.bodyLarge),
             if (files.isNotEmpty)
               Row(
-                spacing: 6,
+                spacing: 8,
                 children: [
                   Icon(LucideIcons.paperclip, size: 16, color: quiet.color),
                   Expanded(
@@ -1008,7 +1008,7 @@ Future<void> showPerson(
       ),
       if (note.isNotEmpty)
         Padding(
-          padding: const .fromLTRB(20, 0, 20, 12),
+          padding: const .fromLTRB(16, 0, 16, 16),
           child: Row(
             crossAxisAlignment: .start,
             spacing: 8,

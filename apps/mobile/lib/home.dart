@@ -16,7 +16,7 @@ import 'mfa.dart';
 import 'message.dart' show emojiSized;
 import 'parts.dart';
 import 'sections.dart';
-import 'src/rust/api/actions.dart' show catchUp, loadPreview;
+import 'src/rust/api/actions.dart' show catchUp, closeAnnouncement, loadPreview;
 import 'src/rust/api/rows.dart';
 import 'src/rust/api/sections.dart' as rust;
 import 'teams.dart';
@@ -192,6 +192,10 @@ class _ChannelsTabState extends State<ChannelsTab> {
 
   bool _hidden = false;
 
+  /// The first channels are here. What is above them waits, or it would move
+  /// as each part of it came.
+  bool _ready = false;
+
   /// A closed category still shows what is unread, as in Mattermost.
   bool _shows(ChannelSection section, ChannelRow row) =>
       (_hidden || !row.away) && (!_closed(section) || row.unread || row.mentions > 0);
@@ -206,91 +210,96 @@ class _ChannelsTabState extends State<ChannelsTab> {
     final core = Core.of(context);
     final all = core.sections.expand((section) => section.channels);
     final away = all.where((row) => row.away).length;
+    _ready |= core.sections.isNotEmpty || core.loaded && core.teams.isEmpty || core.needsMfa;
     return Screen(
       appBar: AppBar(title: const TeamTitle(), actions: const [_AddButton()]),
-      body: Column(
-        children: [
-          if (core.teams.length > 1) const SizedBox(width: .infinity, child: TeamBar()),
-          if (core.announcement case final told?) ...[
-            BannerLine(told, onClose: told.canClose ? core.closeAnnouncement : null),
-            const SizedBox(height: 6),
-          ],
-          Expanded(
-            child: RefreshIndicator.adaptive(
-              onRefresh: () async {
-                unawaited(catchUp());
-                // What was missed comes on its own, as it always does.
-                await Future<void>.delayed(const Duration(milliseconds: 800));
-              },
-              child: CustomScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                keyboardDismissBehavior: .onDrag,
-                slivers: [
-                  const SliverToBoxAdapter(child: _SearchButton()),
-                  if (core.needsMfa) const SliverToBoxAdapter(child: _MfaNeeded()),
-                  if (core.teams.isNotEmpty)
-                    SliverList.list(
-                      children: [
-                        if (core.me?.display.threads ?? true)
-                          HomeRow(
-                            icon: LucideIcons.messageSquareText,
-                            label: 'Threads',
-                            note: core.unreadThreads > 0 ? '${core.unreadThreads} new' : null,
-                            strong: core.unreadThreads > 0,
-                            onTap: () => _push(context, const ThreadsScreen()),
-                          ),
-                        if (core.drafts.isNotEmpty || core.scheduled.isNotEmpty)
-                          HomeRow(
-                            icon: LucideIcons.pencilLine,
-                            label: 'Drafts',
-                            note: core.drafts.isEmpty ? null : '${core.drafts.length}',
-                            onTap: () => _push(context, const DraftsScreen()),
-                          ),
-                        HomeRow(
-                          icon: LucideIcons.bookmark,
-                          label: 'Saved',
-                          onTap: () => openSaved(context),
-                        ),
-                      ],
-                    ),
-                  if (core.teams.isEmpty && !core.needsMfa)
-                    SliverFillRemaining(
-                      hasScrollBody: false,
-                      child: core.loaded
-                          ? const NoTeams()
-                          : const Center(child: CircularProgressIndicator.adaptive()),
-                    ),
-                  for (final section in core.sections)
-                    SliverMainAxisGroup(
-                      key: ValueKey(section.id),
-                      slivers: [
-                        PinnedHeaderSliver(
-                          child: SectionHeader(
-                            section.title,
-                            open: !_closed(section),
-                            muted: section.muted,
-                            onTap: section.kept ? () => _toggle(section) : null,
-                            onLongPress: () => showSectionMenu(context, section),
-                          ),
-                        ),
-                        _tiles([...section.channels.where((row) => _shows(section, row))]),
-                      ],
-                    ),
-                  if (away > 0)
-                    SliverToBoxAdapter(
-                      child: HomeRow(
-                        icon: _hidden ? LucideIcons.eye : LucideIcons.eyeOff,
-                        label: _hidden ? 'Hide $away again' : '$away hidden',
-                        onTap: () => setState(() => _hidden = !_hidden),
-                      ),
-                    ),
-                  const SliverPadding(padding: .only(bottom: 16)),
+      body: !_ready
+          ? const Center(child: CircularProgressIndicator.adaptive())
+          : Column(
+              children: [
+                if (core.teams.length > 1) const SizedBox(width: .infinity, child: TeamBar()),
+                if (core.me?.announcement case final told?) ...[
+                  BannerLine(told, onClose: told.canClose ? closeAnnouncement : null),
+                  const SizedBox(height: 8),
                 ],
-              ),
+                Expanded(
+                  child: RefreshIndicator.adaptive(
+                    onRefresh: () async {
+                      unawaited(catchUp());
+                      // What was missed comes on its own, as it always does.
+                      await Future<void>.delayed(const Duration(milliseconds: 800));
+                    },
+                    child: CustomScrollView(
+                      // Each team keeps its place.
+                      key: PageStorageKey(core.teamId),
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      keyboardDismissBehavior: .onDrag,
+                      slivers: [
+                        const SliverToBoxAdapter(child: _SearchButton()),
+                        if (core.needsMfa) const SliverToBoxAdapter(child: _MfaNeeded()),
+                        if (core.teams.isNotEmpty)
+                          SliverList.list(
+                            children: [
+                              if (core.me?.display.threads ?? true)
+                                HomeRow(
+                                  icon: LucideIcons.messageSquareText,
+                                  label: 'Threads',
+                                  note: core.unreadThreads > 0 ? '${core.unreadThreads} new' : null,
+                                  strong: core.unreadThreads > 0,
+                                  onTap: () => _push(context, const ThreadsScreen()),
+                                ),
+                              if (core.drafts.isNotEmpty || core.scheduled.isNotEmpty)
+                                HomeRow(
+                                  icon: LucideIcons.pencilLine,
+                                  label: 'Drafts',
+                                  note: core.drafts.isEmpty ? null : '${core.drafts.length}',
+                                  onTap: () => _push(context, const DraftsScreen()),
+                                ),
+                              HomeRow(
+                                icon: LucideIcons.bookmark,
+                                label: 'Saved',
+                                onTap: () => openSaved(context),
+                              ),
+                            ],
+                          ),
+                        if (core.teams.isEmpty && !core.needsMfa)
+                          const SliverFillRemaining(hasScrollBody: false, child: NoTeams())
+                        else if (core.sections.isEmpty)
+                          const SliverFillRemaining(
+                            hasScrollBody: false,
+                            child: Center(child: CircularProgressIndicator.adaptive()),
+                          ),
+                        for (final section in core.sections)
+                          SliverMainAxisGroup(
+                            key: ValueKey(section.id),
+                            slivers: [
+                              PinnedHeaderSliver(
+                                child: SectionHeader(
+                                  section.title,
+                                  open: !_closed(section),
+                                  muted: section.muted,
+                                  onTap: section.kept ? () => _toggle(section) : null,
+                                  onLongPress: () => showSectionMenu(context, section),
+                                ),
+                              ),
+                              _tiles([...section.channels.where((row) => _shows(section, row))]),
+                            ],
+                          ),
+                        if (away > 0)
+                          SliverToBoxAdapter(
+                            child: HomeRow(
+                              icon: _hidden ? LucideIcons.eye : LucideIcons.eyeOff,
+                              label: _hidden ? 'Hide $away again' : '$away hidden',
+                              onTap: () => setState(() => _hidden = !_hidden),
+                            ),
+                          ),
+                        const SliverPadding(padding: .only(bottom: 16)),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ),
-        ],
-      ),
     );
   }
 }
@@ -351,7 +360,7 @@ class const NewMessageButton({super.key}) extends StatelessWidget {
   Widget build(BuildContext context) => IconButton(
     tooltip: 'New message',
     onPressed: () => _push(context, const NewMessageScreen()),
-    icon: const Icon(LucideIcons.squarePen, size: 22),
+    icon: const Icon(LucideIcons.squarePen, size: 24),
   );
 }
 
@@ -393,10 +402,7 @@ class const HomeRow({
           child: Row(
             spacing: 12,
             children: [
-              SizedBox(
-                width: 24,
-                child: Center(child: picture ?? Icon(icon, size: 20, color: color)),
-              ),
+              Lead(picture ?? Icon(icon, size: 20, color: color)),
               Expanded(
                 child: Tagged(
                   tag,
@@ -438,7 +444,7 @@ class const TeamTitle({super.key}) extends StatelessWidget {
     final waiting = servers.fold(0, (sum, server) => sum + core.mentionsOn(server));
     final title = Row(
       mainAxisSize: .min,
-      spacing: 10,
+      spacing: 8,
       children: [
         if (only) TeamTile(team.id, team.name, size: 32),
         Flexible(
@@ -687,7 +693,7 @@ class _MessageTileState extends State<MessageTile> {
                 PresenceAvatar(userId: userId, name: row.name, presence: row.presence)
               else
                 CircleAvatar(
-                  radius: 23,
+                  radius: 20,
                   backgroundColor: colors.surfaceContainer,
                   child: Icon(LucideIcons.users, size: 20, color: colors.onSurfaceVariant),
                 ),

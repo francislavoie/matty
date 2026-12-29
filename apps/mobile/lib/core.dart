@@ -1455,18 +1455,6 @@ class MattyCore extends ChangeNotifier {
     unawaited(upload(channelId, renamed));
   }
 
-  /// What the server's admin tells everyone, until the user closes it.
-  AdminNote? get announcement => switch (me?.announcement) {
-    final told? when told != _closed => told,
-    _ => null,
-  };
-  AdminNote? _closed;
-
-  void closeAnnouncement() {
-    _closed = me?.announcement;
-    notifyListeners();
-  }
-
   /// Takes a file off the message.
   void detach(String channelId, String rootId, Attachment file) {
     _attached[(channelId, rootId)]?.remove(file);

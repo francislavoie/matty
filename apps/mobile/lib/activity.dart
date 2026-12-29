@@ -285,7 +285,7 @@ class _ActivityTabState extends State<ActivityTab> {
         children: [
           if (threads)
             Padding(
-              padding: const .fromLTRB(16, 0, 16, 6),
+              padding: const .fromLTRB(16, 0, 16, 8),
               child: ChoiceBar(
                 _filter,
                 choices: {for (final filter in _Filter.values) filter: filter.label},
@@ -441,7 +441,7 @@ class const _Mark(final IconData icon, final String label, {final bool late = fa
       padding: const .only(top: 2),
       child: Row(
         crossAxisAlignment: .start,
-        spacing: 6,
+        spacing: 8,
         children: [
           Padding(
             padding: const .only(top: 2),

@@ -46,7 +46,6 @@ class const ServersScreen({super.key}) extends StatelessWidget {
           for (final account in accounts.all)
             ListTile(
               minTileHeight: 60,
-              minLeadingWidth: 20,
               contentPadding: const .only(left: 16, right: 4),
               leading: const Icon(LucideIcons.server, size: 20),
               title: Semantics(
@@ -85,7 +84,6 @@ class const ServersScreen({super.key}) extends StatelessWidget {
           const Divider(),
           ListTile(
             minTileHeight: 52,
-            minLeadingWidth: 20,
             leading: const Icon(LucideIcons.plus, size: 20),
             title: const Text('Add a server'),
             onTap: () => Navigator.push(

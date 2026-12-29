@@ -214,7 +214,7 @@ class _GroupScreenState extends State<GroupScreen> with Waits {
             IconButton(
               tooltip: 'Group options',
               onPressed: () => _more(group),
-              icon: const Icon(LucideIcons.ellipsis, size: 22),
+              icon: const Icon(LucideIcons.ellipsis, size: 24),
             ),
         ],
       ),

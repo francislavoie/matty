@@ -13,6 +13,7 @@
 //! - `android` sets up HTTPS on Android.
 //! - `watch` keeps the other servers connected, for their unread counts.
 //! - `text` turns message Markdown into blocks and spans.
+//! - `told` is the server admin's announcement.
 
 mod account;
 #[cfg(target_os = "android")]
@@ -25,6 +26,7 @@ mod interactive;
 mod notices;
 mod session;
 mod text;
+mod told;
 mod watch;
 
 // Written by `scripts/mobile bridge`, never by hand.

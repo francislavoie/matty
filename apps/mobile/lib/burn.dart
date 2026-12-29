@@ -26,7 +26,7 @@ class const ChosenBurn(final String channelId, {super.key}) extends StatelessWid
     final color = ColorScheme.of(context).error;
     final after = rust.burnsAfter(channelId: channelId);
     return Row(
-      spacing: 6,
+      spacing: 8,
       children: [
         Padding(
           padding: const .only(left: 10),
@@ -59,7 +59,7 @@ class const ConcealedMessage(final PostRow post, {super.key}) extends StatelessW
     final text = TextTheme.of(context);
     final after = rust.burnsAfter(channelId: post.channelId);
     return Container(
-      margin: const .symmetric(vertical: 6),
+      margin: const .symmetric(vertical: 8),
       padding: const .all(12),
       decoration: BoxDecoration(
         border: .all(color: colors.outlineVariant),
@@ -165,7 +165,7 @@ class _BurnMarkState extends State<BurnMark> {
       onTap: post.sending || post.failed != null ? null : () => burnNow(context, post),
       child: Row(
         mainAxisSize: .min,
-        spacing: 3,
+        spacing: 4,
         children: [
           Icon(LucideIcons.flame, size: 14, color: color, semanticLabel: 'Burn-on-read'),
           // Also without words, it lines the flame up with the time.

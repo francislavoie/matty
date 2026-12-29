@@ -559,7 +559,6 @@ class _SignOutRowState extends State<SignOutRow> {
     return ListTile(
       enabled: !_busy,
       onTap: _signOut,
-      minLeadingWidth: 20,
       leading: Icon(LucideIcons.logOut, size: 20, color: color),
       title: Text(_busy ? 'Signing out…' : 'Sign out'),
       textColor: color,

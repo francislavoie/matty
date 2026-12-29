@@ -30,7 +30,7 @@ class const PriorityTag(
     final color = level == .urgent ? colors.error : colors.primary;
     return Row(
       mainAxisSize: .min,
-      spacing: 6,
+      spacing: 8,
       children: [
         Icon(
           switch (level) {

@@ -47,6 +47,7 @@ class _MarkPainter({required final bool dark}) extends CustomPainter {
 /// show. `LaunchImage` in the iPhone project is a picture of this.
 class const Splash({super.key}) extends StatelessWidget {
   static const _mark = 96.0, _gap = 18.0;
+  static const height = _mark * 44 / 68 + _gap + _Name.size * _Name.height;
 
   @override
   Widget build(BuildContext context) => const Scaffold(

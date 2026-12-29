@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show clampDouble;
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -63,10 +64,10 @@ class _TeamBarState extends State<TeamBar> {
     for (final TeamTab(:id, :unread, :mentions) in Core.read(context).teams) {
       if (!unread && mentions == 0) continue;
       if (_tabs[id]?.currentContext?.findRenderObject() case final RenderBox tab when tab.hasSize) {
-        // Its mark is at its end.
-        final end = tab.localToGlobal(Offset(tab.size.width, 0), ancestor: bar).dx;
-        if (end < 24) before = (id, mentions > 0);
-        if (end > bar.size.width + 4) after ??= (id, mentions > 0);
+        // Its mark is on its icon.
+        final mark = tab.localToGlobal(const Offset(_TeamTab.iconEnd, 0), ancestor: bar).dx;
+        if (mark < 24) before = (id, mentions > 0);
+        if (mark > bar.size.width + 4) after ??= (id, mentions > 0);
       }
     }
     if ((before, after) != (_before, _after)) {
@@ -77,15 +78,24 @@ class _TeamBarState extends State<TeamBar> {
     }
   }
 
+  /// Brings a team in sight, with some of the next one. One that is in sight
+  /// already stays where it is.
   void _show(String? id, {bool still = false}) {
-    final tab = _tabs[id]?.currentContext;
-    if (tab == null) return;
-    Scrollable.ensureVisible(
-      tab,
-      alignment: .5,
-      duration: still || MediaQuery.reduceMotionOf(context) ? .zero : Durations.medium2,
-      curve: Easing.standard,
-    );
+    final tab = _tabs[id]?.currentContext?.findRenderObject();
+    final bar = context.findRenderObject();
+    if (tab is! RenderBox || bar is! RenderBox) return;
+    final left = tab.localToGlobal(Offset.zero, ancestor: bar).dx - 48;
+    final right = left + tab.size.width + 96 - bar.size.width;
+    final by = left < 0
+        ? left
+        : right > 0
+        ? right
+        : 0.0;
+    final place = _scroll.position;
+    final to = clampDouble(place.pixels + by, place.minScrollExtent, place.maxScrollExtent);
+    if (to == place.pixels) return;
+    if (still || MediaQuery.reduceMotionOf(context)) return place.jumpTo(to);
+    place.animateTo(to, duration: Durations.medium2, curve: Easing.standard);
   }
 
   @override
@@ -148,7 +158,7 @@ class const _More(final bool mentions, {final bool left = false, required final 
           width: 56,
           height: 44,
           alignment: end,
-          padding: const .symmetric(horizontal: 10),
+          padding: const .symmetric(horizontal: 12),
           decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: start,
@@ -178,10 +188,19 @@ class const _TeamTab(
   required final bool chosen,
   required final VoidCallback onTap,
 }) extends StatelessWidget {
+  static const _padding = 8.0, _icon = 24.0;
+
+  /// How far in its icon ends.
+  static const iconEnd = _padding + _icon;
+
+  /// As wide whether it is [chosen] or not, and whatever is unread in it, or
+  /// the ones after it would move.
   @override
   Widget build(BuildContext context) {
     final colors = ColorScheme.of(context);
-    final strong = chosen || team.unread || team.mentions > 0;
+    final TeamTab(:id, :name, :unread, :mentions) = team;
+    final behind = chosen ? colors.surfaceContainer : colors.surface;
+    final strong = chosen || unread || mentions > 0;
     return Semantics(
       button: true,
       selected: chosen,
@@ -192,30 +211,42 @@ class const _TeamTab(
           padding: const .symmetric(vertical: 4),
           child: Container(
             constraints: const BoxConstraints(minHeight: 36),
-            padding: const .symmetric(horizontal: 8),
+            padding: const .symmetric(horizontal: _padding),
             decoration: ShapeDecoration(
-              color: chosen ? colors.surfaceContainer : null,
+              color: behind,
               shape: const RoundedSuperellipseBorder(borderRadius: .all(.circular(10))),
             ),
             child: Row(
               mainAxisSize: .min,
               spacing: 8,
               children: [
-                TeamTile(team.id, team.name, size: 22),
+                Stack(
+                  clipBehavior: .none,
+                  children: [
+                    TeamTile(id, name, size: _icon),
+                    // Its channels are below, with marks of their own.
+                    if (!chosen && strong)
+                      Positioned(
+                        top: -6,
+                        right: -6,
+                        child: Container(
+                          padding: const .all(2),
+                          decoration: ShapeDecoration(color: behind, shape: const StadiumBorder()),
+                          child: UnreadMark(mentions: mentions, unread: unread, small: true),
+                        ),
+                      ),
+                  ],
+                ),
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 140),
                   child: Text(
-                    team.name,
+                    name,
                     maxLines: 1,
                     overflow: .ellipsis,
-                    style: TextTheme.of(context).labelLarge!.copyWith(
-                      fontWeight: strong ? .w600 : .w400,
-                      color: strong ? null : colors.onSurfaceVariant,
-                    ),
+                    style: TextTheme.of(context).labelLarge!
+                        .copyWith(color: strong ? null : colors.onSurfaceVariant),
                   ),
                 ),
-                // Its channels are below, with marks of their own.
-                if (!chosen) UnreadMark(mentions: team.mentions, unread: team.unread),
               ],
             ),
           ),
@@ -255,7 +286,7 @@ Future<void> showTeamMenu(BuildContext context) => showSheet(context, (sheet, cl
         onTap: () => close(() => _push(context, const ServerScreen(adding: true))),
       ),
       const Divider(),
-      const SizedBox(height: 10),
+      const SizedBox(height: 8),
     ],
     if (team != null) ...[
       SheetTitle(team.name),
@@ -837,7 +868,7 @@ class _TeamPeopleScreenState extends State<TeamPeopleScreen> with Waits {
             IconButton(
               tooltip: 'Invite people',
               onPressed: () => openInvite(context, widget.team),
-              icon: const Icon(LucideIcons.userPlus, size: 22),
+              icon: const Icon(LucideIcons.userPlus, size: 24),
             ),
         ],
       ),
@@ -927,48 +958,50 @@ class _InviteScreenState extends State<InviteScreen> with Waits {
           ),
         ],
       ),
-      body: Column(
-        children: [
-          if (found?.link case final link?)
-            SettingRow(
-              LucideIcons.link,
-              'Copy invite link',
-              leads: false,
-              onTap: () {
-                Clipboard.setData(ClipboardData(text: link));
-                _say(context, 'Invite link copied');
-              },
+      body: found == null
+          ? waiting()
+          : Column(
+              children: [
+                if (found.link case final link?)
+                  SettingRow(
+                    LucideIcons.link,
+                    'Copy invite link',
+                    leads: false,
+                    onTap: () {
+                      Clipboard.setData(ClipboardData(text: link));
+                      _say(context, 'Invite link copied');
+                    },
+                  ),
+                if (found.byEmail)
+                  SettingRow(
+                    LucideIcons.mail,
+                    'Invite by email',
+                    onTap: () => _push(context, InviteByEmailScreen(widget.team)),
+                  ),
+                if (found.guests)
+                  SettingRow(
+                    LucideIcons.userPlus,
+                    'Invite guests by email',
+                    onTap: () => _push(context, InviteByEmailScreen(widget.team, guests: true)),
+                  ),
+                Expanded(
+                  child: PeopleList(
+                    found.rows,
+                    waiting: waiting,
+                    filter: _filter,
+                    nobody: 'Everyone on the server is already in this team.',
+                    onFilter: (text) => setState(() => _filter = text),
+                    row: (person) => PersonTile(
+                      person,
+                      chosen: _chosen.contains(person.id),
+                      onTap: () => setState(() {
+                        if (!_chosen.remove(person.id)) _chosen.add(person.id);
+                      }),
+                    ),
+                  ),
+                ),
+              ],
             ),
-          if (found?.byEmail ?? false)
-            SettingRow(
-              LucideIcons.mail,
-              'Invite by email',
-              onTap: () => _push(context, InviteByEmailScreen(widget.team)),
-            ),
-          if (found?.guests ?? false)
-            SettingRow(
-              LucideIcons.userPlus,
-              'Invite guests by email',
-              onTap: () => _push(context, InviteByEmailScreen(widget.team, guests: true)),
-            ),
-          Expanded(
-            child: PeopleList(
-              found?.rows,
-              waiting: waiting,
-              filter: _filter,
-              nobody: 'Everyone on the server is already in this team.',
-              onFilter: (text) => setState(() => _filter = text),
-              row: (person) => PersonTile(
-                person,
-                chosen: _chosen.contains(person.id),
-                onTap: () => setState(() {
-                  if (!_chosen.remove(person.id)) _chosen.add(person.id);
-                }),
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }
@@ -1078,7 +1111,7 @@ class _InviteByEmailScreenState extends State<InviteByEmailScreen> with Waits, F
           onChanged: (_) => setState(() => _problem = null),
         ),
         if (widget.guests) ...[
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
           Labeled(
             label: 'Channels',
             problem: _noChannel,
@@ -1090,7 +1123,7 @@ class _InviteByEmailScreenState extends State<InviteByEmailScreen> with Waits, F
               onTap: _choose,
             ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
           LabeledField(
             label: 'Message (optional)',
             controller: _message,

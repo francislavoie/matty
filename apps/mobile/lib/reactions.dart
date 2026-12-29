@@ -43,7 +43,7 @@ class const Reactions(final PostRow post, {super.key}) extends StatelessWidget {
   Widget build(BuildContext context) {
     final quiet = ColorScheme.of(context).onSurfaceVariant;
     return Wrap(
-      spacing: 6,
+      spacing: 8,
       children: [
         for (final chip in post.reactions)
           _Pill(
@@ -112,7 +112,7 @@ class const _Pill({
           padding: const .symmetric(vertical: 7),
           child: Container(
             height: MediaQuery.textScalerOf(context).scale(30),
-            padding: const .symmetric(horizontal: 10),
+            padding: const .symmetric(horizontal: 12),
             decoration: ShapeDecoration(
               color: colors.surfaceContainer,
               shape: StadiumBorder(
@@ -124,7 +124,7 @@ class const _Pill({
                 fontWeight: chosen ? .w600 : .w400,
                 color: chosen ? colors.primary : null,
               ),
-              child: Row(mainAxisSize: .min, spacing: 6, children: children),
+              child: Row(mainAxisSize: .min, spacing: 4, children: children),
             ),
           ),
         ),
@@ -182,9 +182,9 @@ class _WhoReactedState extends State<_WhoReacted> {
           if (chips.length > 1)
             SingleChildScrollView(
               scrollDirection: .horizontal,
-              padding: const .symmetric(horizontal: 20),
+              padding: const .symmetric(horizontal: 16),
               child: Row(
-                spacing: 6,
+                spacing: 8,
                 children: [
                   _Pill(
                     label: 'All',

@@ -96,6 +96,12 @@ pub fn show_team(team_id: String) {
     session().show_team(team_id);
 }
 
+/// Closes what the server's admin tells everyone, until that says something
+/// else.
+pub fn close_announcement() {
+    session().close_announcement();
+}
+
 /// Starts sending a channel's messages, and marks it read.
 pub fn open_channel(channel_id: String) {
     session().open_channel(channel_id);
