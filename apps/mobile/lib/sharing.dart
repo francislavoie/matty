@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'accounts.dart';
@@ -8,6 +9,8 @@ import 'conversation.dart';
 import 'core.dart';
 import 'files.dart';
 import 'forward.dart';
+import 'parts.dart';
+import 'servers.dart';
 import 'src/rust/api/attachments.dart';
 import 'src/rust/api/rows.dart';
 
@@ -197,7 +200,46 @@ class _ShareScreenState extends State<ShareScreen> {
     return true;
   }
 
+  /// Shares to a place on another server instead.
+  Future<void> _switch() async {
+    final core = Core.read(context);
+    final navigator = Navigator.of(context);
+    final accounts = [...core.accounts.all.where((account) => !account.expired)];
+    // Someone can have two accounts on one server.
+    bool isAlone(SavedAccount account) =>
+        accounts.where((other) => other.name == account.name).length == 1;
+    final chosen = await pickOne(
+      context,
+      title: 'Share to a place on',
+      choices: [
+        for (final account in accounts)
+          (account, isAlone(account) ? account.name : '${account.name} · ${account.info.name}'),
+      ],
+      chosen: core.accounts.current,
+    );
+    if (chosen == null || chosen == core.accounts.current || !mounted) return;
+    await openServer(context, chosen);
+    bool here() => core.accounts.open == chosen.key;
+    await core.until(() => core.sections.isNotEmpty || !here(), const Duration(seconds: 15));
+    if (!here() || !navigator.mounted) return;
+    await navigator.push(MaterialPageRoute<void>(builder: (_) => ShareScreen(widget.shared)));
+  }
+
   @override
-  Widget build(BuildContext context) =>
-      PlaceScreen(title: 'Share to', busy: _picked && _shared == null, onPick: _pick);
+  Widget build(BuildContext context) {
+    final accounts = Core.of(context).accounts;
+    return PlaceScreen(
+      title: 'Share to',
+      busy: _picked && _shared == null,
+      onPick: _pick,
+      above: accounts.all.where((account) => !account.expired).length < 2
+          ? null
+          : SettingRow(
+              LucideIcons.server,
+              'Server',
+              value: accounts.current?.name,
+              onTap: _picked ? null : _switch,
+            ),
+    );
+  }
 }

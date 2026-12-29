@@ -13,8 +13,8 @@ those who work on Matty.
 **Where it stands.** What the app notifies by itself works without any of the
 steps below. The plugin is tried on Mattermost 9.0 and 12.0 with a stand-in for
 Apple. It has not sent through Apple itself yet, nor to a real iPhone. Matty's
-iPhone app is not in the App Store or on TestFlight yet, and there are no
-notifications on Android.
+iPhone app is not in the App Store or on TestFlight yet. On Android the app
+notifies by itself only, while it runs: see [On Android](#on-android).
 
 ## Whose key you need
 
@@ -289,4 +289,20 @@ is where the plugin finds that stand-in.
   of someone who left. It keeps trying, but after a week the other accounts get
   theirs again. A server that is out of the phone's reach for longer than that
   and can still reach Apple could then show some for the account that left.
-- iPhone only. Android needs Google's service and its own part in the app.
+- One the app made itself has Reply, which answers in the message's thread, and
+  Mark as read. The phone's side keeps what was asked until the app has taken
+  it, so it is not lost when the app was closed meanwhile. One from the plugin
+  has neither.
+
+### On Android
+
+`Notifications.kt` does for Android what `AppDelegate.swift` does for the
+iPhone, and only shows what the app itself notifies about. It takes no Google
+service and no service of its own in the background, so nothing comes once
+Android has closed Matty, some time after someone leaves it. Notifications
+under You says so.
+
+- Android 13 and newer ask the user once whether Matty may notify them.
+- A conversation has one notification, with its newest messages in it.
+- A reply written after Android closed Matty is sent when it is next opened, and
+  the notification says so.

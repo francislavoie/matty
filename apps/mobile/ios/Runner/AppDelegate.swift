@@ -75,6 +75,10 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
   private var showing: [String: Any] = [:]
   /// Who is signed in on this phone, once the app has said.
   private var accounts: Set<String>?
+  /// What the user asked in notifications, until the app takes it.
+  private var acts: [[String: Any]] = []
+  /// Told once the app has done it, which lets the phone put it to sleep.
+  private var finished: [() -> Void] = []
   /// Whether the app still wants notifications when the user has answered.
   private var wanted = false
 
@@ -84,6 +88,17 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
       self?.handle(call, answer)
     }
     self.channel = channel
+    center.setNotificationCategories([
+      UNNotificationCategory(
+        identifier: "message",
+        actions: [
+          UNTextInputNotificationAction(
+            identifier: "reply", title: "Reply", options: [],
+            textInputButtonTitle: "Send", textInputPlaceholder: "Reply"),
+          UNNotificationAction(identifier: "read", title: "Mark as read", options: []),
+        ],
+        intentIdentifiers: [])
+    ])
   }
 
   private func handle(_ call: FlutterMethodCall, _ answer: @escaping FlutterResult) {
@@ -113,9 +128,8 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
         content.body = arguments["body"] as? String ?? ""
         content.sound = .default
         var about = arguments
-        about["title"] = nil
-        about["body"] = nil
-        about["server"] = nil
+        for word in ["title", "body", "server", "author", "words"] { about[word] = nil }
+        if arguments["reply"] as? String ?? "" != "" { content.categoryIdentifier = "message" }
         content.userInfo = ["matty": about]
         let root = arguments["root"] as? String ?? ""
         content.threadIdentifier = root.isEmpty ? arguments["channel"] as? String ?? "" : root
@@ -146,12 +160,25 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
     case "showing":
       showing = arguments
       remove({ Self.agree(arguments, $0) }) { answer(nil) }
+    case "over":
+      remove({ Self.agree(arguments, $0) }) { answer(nil) }
+    case "asked":
+      answer(acts)
+      acts = []
+    case "done":
+      finish()
+      answer(nil)
     case "badge":
       UIApplication.shared.applicationIconBadgeNumber = arguments["count"] as? Int ?? 0
       answer(nil)
     default:
       answer(FlutterMethodNotImplemented)
     }
+  }
+
+  private func finish() {
+    finished.forEach { $0() }
+    finished = []
   }
 
   func registered(_ token: Data?) {
@@ -229,8 +256,20 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
     didReceive response: UNNotificationResponse,
     withCompletionHandler done: @escaping () -> Void
   ) {
-    tapped = response.notification.request.content.userInfo["matty"] as? [String: Any]
-    channel?.invokeMethod("tapped", arguments: nil)
-    done()
+    let about = response.notification.request.content.userInfo["matty"] as? [String: Any]
+    switch response.actionIdentifier {
+    case "reply", "read":
+      guard var act = about else { return done() }
+      act["text"] = (response as? UNTextInputNotificationResponse)?.userText ?? ""
+      acts.append(act)
+      finished.append(done)
+      channel?.invokeMethod("asked", arguments: nil)
+      // The phone stops an app that takes too long.
+      DispatchQueue.main.asyncAfter(deadline: .now() + 20) { self.finish() }
+    default:
+      tapped = about
+      channel?.invokeMethod("tapped", arguments: nil)
+      done()
+    }
   }
 }

@@ -112,6 +112,9 @@ class const PlaceScreen({
 
   /// What goes there is not ready yet.
   final bool busy = false,
+
+  /// Something to show above the places.
+  final Widget? above,
 }) extends StatefulWidget {
   @override
   State<PlaceScreen> createState() => _PlaceScreenState();
@@ -161,6 +164,7 @@ class _PlaceScreenState extends State<PlaceScreen> with Waits {
       ),
       body: Column(
         children: [
+          ?widget.above,
           SearchBox(
             'Search channels and people',
             onChanged: (text) => setState(() => _filter = text.toLowerCase()),

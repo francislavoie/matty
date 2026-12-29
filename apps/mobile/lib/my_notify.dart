@@ -44,7 +44,7 @@ class _ReachState extends State<_Reach> {
   }
 
   Future<void> _look() async {
-    if (defaultTargetPlatform != .iOS) return;
+    if (defaultTargetPlatform case != .iOS && != .android) return;
     final refused = await notificationsRefused();
     if (mounted && refused != _refused) setState(() => _refused = refused);
   }
@@ -52,7 +52,8 @@ class _ReachState extends State<_Reach> {
   @override
   Widget build(BuildContext context) {
     final core = Core.of(context);
-    final cannot = core.canNotify[core.accounts.open] == false;
+    final android = defaultTargetPlatform == .android;
+    final cannot = android || core.canNotify[core.accounts.open] == false;
     if (!_refused && !cannot) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: .start,
@@ -62,6 +63,9 @@ class _ReachState extends State<_Reach> {
           child: Note(
             _refused
                 ? 'Notifications are off for Matty on this phone.'
+                : android
+                ? 'Matty can only notify you while it runs. Android closes it some '
+                      'time after you leave it.'
                 : 'Your server can only notify you here while Matty is open. For '
                       'the rest, its admin has to add Matty’s notifications plugin.',
           ),
@@ -72,7 +76,7 @@ class _ReachState extends State<_Reach> {
             'Turn them on in Settings',
             onTap: openNotificationSettings,
           )
-        else
+        else if (!android)
           SettingRow(
             LucideIcons.externalLink,
             'How to add the plugin',

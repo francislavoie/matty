@@ -169,6 +169,32 @@ Future<bool> notifyHere({
   sandbox: sandbox,
 );
 
+/// Sends what the user wrote in a notification about a message to the thread
+/// of `reply_to`. False when that did not work.
+Future<bool> answerNotice({
+  required String account,
+  required String channelId,
+  required String replyTo,
+  required String text,
+}) => RustLib.instance.api.crateApiAccountAnswerNotice(
+  account: account,
+  channelId: channelId,
+  replyTo: replyTo,
+  text: text,
+);
+
+/// Marks a notification's channel as read, or its thread when it has one.
+/// False when that did not work.
+Future<bool> readNotice({
+  required String account,
+  required String channelId,
+  required String rootId,
+}) => RustLib.instance.api.crateApiAccountReadNotice(
+  account: account,
+  channelId: channelId,
+  rootId: rootId,
+);
+
 /// Keeps an account that is not open connected, and says what is unread on it.
 /// The stream ends when it is opened, signed out or not watched any more.
 Stream<Elsewhere> watchAccount({

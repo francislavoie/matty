@@ -4,7 +4,7 @@
 
 use matty_api::models::{NameFormat, User, display_name_as};
 use matty_api::{
-    ApiError, Client, Credentials, ProbeError, PushDevice, ServerCapabilities, SignedIn,
+    ApiError, Client, Credentials, NewPost, ProbeError, PushDevice, ServerCapabilities, SignedIn,
 };
 use matty_model::deeplink::{DeepLink, PageServer, page_server};
 use matty_model::invites;
@@ -173,6 +173,57 @@ pub async fn notify_here(account: &str, token: String, sandbox: bool) -> bool {
     };
     let sent = run(async move { client.set_push_device(&device).await }).await;
     matches!(sent, Some(Ok(())))
+}
+
+/// Sends what someone wrote in a notification, to the thread of `reply_to`.
+/// Not through the outbox, as the account need not be the open one.
+pub async fn answer_notice(
+    account: &str,
+    channel_id: String,
+    reply_to: String,
+    text: String,
+) -> bool {
+    let Ok(account) = serde_json::from_str::<Account>(account) else {
+        return false;
+    };
+    let Ok(client) = account.client() else {
+        return false;
+    };
+    let id = format!(
+        "{}:{}",
+        account.user_id,
+        jiff::Timestamp::now().as_millisecond()
+    );
+    let post = NewPost::new(channel_id, text, id).reply_to(reply_to);
+    let sent = run(async move { client.create_post(&post).await }).await;
+    matches!(sent, Some(Ok(_)))
+}
+
+/// Marks a channel as read, or only the thread of `root_id` when there is one.
+pub async fn read_notice(account: &str, channel_id: String, root_id: String) -> bool {
+    let Ok(account) = serde_json::from_str::<Account>(account) else {
+        return false;
+    };
+    let Ok(client) = account.client() else {
+        return false;
+    };
+    let read = async move {
+        if root_id.is_empty() {
+            return client.view_channel(&channel_id, "").await;
+        }
+        let mut team = client.channel(&channel_id).await?.team_id;
+        if team.is_empty() {
+            // A direct message's threads are in every team.
+            let teams = client.my_teams().await?;
+            team = teams.into_iter().next().map_or(team, |team| team.id);
+        }
+        let now = jiff::Timestamp::now().as_millisecond();
+        client
+            .mark_thread_read(&account.user_id, &team, &root_id, now)
+            .await
+            .map(drop)
+    };
+    matches!(run(read).await, Some(Ok(())))
 }
 
 /// Who asks an account's server.

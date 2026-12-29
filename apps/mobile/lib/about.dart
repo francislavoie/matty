@@ -32,18 +32,27 @@ Stream<LicenseEntry> rustLicenses() async* {
 Uri problemForm(String serverVersion) => .https('github.com', '/karyalabs/matty/issues/new', {
   'template': 'bug.yml',
   'version': version,
-  'diagnostics': [
-    'Matty: $version, phone app',
-    'System: ${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
-    if (serverVersion.isNotEmpty) 'Server: $serverVersion',
-  ].join('\n'),
+  'diagnostics': _versions(serverVersion),
 });
+
+String _versions(String server) => [
+  'Matty: $version, phone app',
+  'System: ${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
+  if (server.isNotEmpty) 'Server: $server',
+].join('\n');
 
 /// Which Matty this is, and where to say that something is wrong with it.
 class const AboutScreen({super.key}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    final server = Core.of(context).me?.serverVersion ?? '';
+    final core = Core.of(context);
+    final server = core.me?.serverVersion ?? '';
+    final pages = core.me?.serverPages;
+    final links = [
+      (LucideIcons.lifeBuoy, 'Help', pages?.help),
+      (LucideIcons.fileText, 'Terms of use', pages?.terms),
+      (LucideIcons.shieldCheck, 'Privacy policy', pages?.privacy),
+    ];
     return Screen(
       appBar: AppBar(titleSpacing: 0, title: const Text('About Matty'), bottom: const BarLine()),
       body: ListView(
@@ -51,6 +60,18 @@ class const AboutScreen({super.key}) extends StatelessWidget {
         children: [
           const SettingRow(LucideIcons.info, 'Version', value: version),
           if (server.isNotEmpty) SettingRow(LucideIcons.server, 'Server', value: server),
+          SettingRow(
+            LucideIcons.copy,
+            'Copy versions',
+            leads: false,
+            onTap: () {
+              Clipboard.setData(ClipboardData(text: _versions(server)));
+              ScaffoldMessenger.of(context)
+                ..hideCurrentSnackBar()
+                ..showSnackBar(const SnackBar(content: Text('Versions copied')));
+            },
+          ),
+          const Divider(),
           SettingRow(
             LucideIcons.scale,
             'Open source licenses',
@@ -77,6 +98,18 @@ class const AboutScreen({super.key}) extends StatelessWidget {
               'your phone’s system are filled in, and nothing is sent until you submit it.',
             ),
           ),
+          if (links.any((link) => link.$3 != null)) ...[
+            const SizedBox(height: 16),
+            const Divider(),
+            ListHeading('From ${core.accounts.current?.name ?? 'your server'}'),
+            for (final (icon, label, page) in links)
+              if (page != null)
+                SettingRow(
+                  icon,
+                  label,
+                  onTap: () => launchUrl(.parse(page), mode: .externalApplication),
+                ),
+          ],
         ],
       ),
     );

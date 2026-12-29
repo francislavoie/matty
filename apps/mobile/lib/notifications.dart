@@ -24,8 +24,8 @@ void openNotificationSettings() => unawaited(_channel.invokeMethod('settings'));
 
 /// Notifications. While the app is closed each server sends them to this phone
 /// through Matty's plugin, and docs/notifications.md says how. For a server
-/// without it, the app notifies about what comes while it runs. The iPhone's
-/// side of both is in AppDelegate.swift.
+/// without it, and on Android always, the app notifies about what comes while it
+/// runs. The phone's side is in AppDelegate.swift and Notifications.kt.
 class Notifications(final MattyCore _core, final GlobalKey<NavigatorState> _navigator) {
   /// The accounts whose server was told about this phone, with the sessions
   /// they had then.
@@ -46,13 +46,19 @@ class Notifications(final MattyCore _core, final GlobalKey<NavigatorState> _navi
 
   void start() {
     _channel.setMethodCallHandler((call) async {
-      if (call.method == 'tapped') unawaited(_open());
+      switch (call.method) {
+        case 'tapped':
+          unawaited(_open());
+        case 'asked':
+          unawaited(_answer());
+      }
     });
     _core
       ..addListener(_follow)
       ..places.addListener(_quiet);
     _notices = _core.notices.stream.listen(_notify);
     unawaited(_open());
+    unawaited(_answer());
   }
 
   void dispose() {
@@ -89,7 +95,8 @@ class Notifications(final MattyCore _core, final GlobalKey<NavigatorState> _navi
     }
     // Someone who signed out does not want to read on in the notifications. A
     // server that was not told keeps sending them, so then none are taken.
-    final on = here.isNotEmpty && !accounts.isEnding;
+    // Android has only what this app says.
+    final on = here.isNotEmpty && (defaultTargetPlatform == .android || !accounts.isEnding);
     if (on != _on) {
       _on = on;
       _told.clear();
@@ -120,10 +127,13 @@ class Notifications(final MattyCore _core, final GlobalKey<NavigatorState> _navi
         // With several servers, which one it is from.
         if (_core.accounts.all.length > 1) 'server': account.name,
         'body': notice.body,
+        'author': notice.author,
+        'words': notice.words,
         'account': account.key,
         'channel': notice.channelId,
         'root': notice.rootId,
         'post': notice.postId,
+        'reply': notice.replyTo,
       }),
     );
   }
@@ -179,6 +189,47 @@ class Notifications(final MattyCore _core, final GlobalKey<NavigatorState> _navi
         },
       }),
     );
+  }
+
+  /// Sends what the user wrote in notifications, and marks as read what they
+  /// did there.
+  Future<void> _answer() async {
+    final asked = await _channel.invokeListMethod<Map<Object?, Object?>>('asked') ?? const [];
+    if (asked.isEmpty) return;
+    await _core.until(() => _core.stage != .starting, const Duration(seconds: 15));
+    for (final one in asked) {
+      if (one case {
+        'account': final String key,
+        'channel': final String channel,
+        'root': final String root,
+        'reply': final String reply,
+        'text': final String text,
+      }) {
+        final account = _core.accounts.all.where((account) => account.key == key).firstOrNull;
+        if (account == null) continue;
+        final session = account.account;
+        // Whoever answers a message has read it.
+        final read = account_api.readNotice(account: session, channelId: channel, rootId: root);
+        final sent =
+            text.isEmpty ||
+            await account_api.answerNotice(
+              account: session,
+              channelId: channel,
+              replyTo: reply,
+              text: text,
+            );
+        await read;
+        await _channel.invokeMethod('over', {'account': key, 'channel': channel, 'root': root});
+        if (sent) continue;
+        await _channel.invokeMethod('notify', {
+          ...one.cast<String, Object?>(),
+          'title': 'Your reply was not sent',
+          'body': text,
+          'reply': '',
+        });
+      }
+    }
+    await _channel.invokeMethod('done');
   }
 
   /// Goes to the message whose notification was tapped, also when that is what

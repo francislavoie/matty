@@ -19,12 +19,30 @@ pub struct Notice {
     pub title: String,
     /// What it says.
     pub body: String,
+    /// Who wrote it, where the title is not their name, or empty.
+    pub author: String,
+    /// What they wrote: the body without the author.
+    pub words: String,
     /// The message's channel.
     pub channel_id: String,
     /// The message.
     pub post_id: String,
     /// The thread it is in, or empty.
     pub root_id: String,
+    /// The message whose thread an answer goes to, or empty when there is
+    /// nothing to answer.
+    pub reply_to: String,
+}
+
+/// The addresses of a server's own pages, where its admin set them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ServerPages {
+    /// Where to get help.
+    pub help: Option<String>,
+    /// Its terms of use.
+    pub terms: Option<String>,
+    /// Its privacy policy.
+    pub privacy: Option<String>,
 }
 
 /// Something changed on screen. Each event replaces what the last one of its
@@ -591,6 +609,8 @@ pub struct Me {
     /// What their server runs, such as "Mattermost 10.5.0, Team Edition".
     /// Empty until it says.
     pub server_version: String,
+    /// The pages its admin has for the people on it.
+    pub server_pages: ServerPages,
     /// They chose a picture, so it can be removed.
     pub has_picture: bool,
     /// Whether others see them as here, when known.

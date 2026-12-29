@@ -270,6 +270,23 @@ pub async fn notify_here(account: String, token: String, sandbox: bool) -> bool 
     account::notify_here(&account, token, sandbox).await
 }
 
+/// Sends what the user wrote in a notification about a message to the thread
+/// of `reply_to`. False when that did not work.
+pub async fn answer_notice(
+    account: String,
+    channel_id: String,
+    reply_to: String,
+    text: String,
+) -> bool {
+    account::answer_notice(&account, channel_id, reply_to, text).await
+}
+
+/// Marks a notification's channel as read, or its thread when it has one.
+/// False when that did not work.
+pub async fn read_notice(account: String, channel_id: String, root_id: String) -> bool {
+    account::read_notice(&account, channel_id, root_id).await
+}
+
 /// What is unread on an account that is not open.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Elsewhere {

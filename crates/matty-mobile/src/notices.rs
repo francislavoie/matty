@@ -72,9 +72,21 @@ impl Notices {
         let channel = ChannelPrefs::for_phones(&arrived.channel_props);
         let event = arrived.event(&self.me);
         let said = decide(&event, self.user.as_ref()?, &channel, &app)?;
+        let author = match event.author_label.as_str() {
+            "" => &event.author_name,
+            label => label,
+        };
+        // A direct message's title has the name.
+        let words = said.body.strip_prefix(&format!("{author}: "));
         Some(Notice {
+            author: words.map(|_| author.to_owned()).unwrap_or_default(),
+            words: words.unwrap_or(&said.body).to_owned(),
             title: said.title,
             body: said.body,
+            reply_to: match post.root_id.as_str() {
+                "" => post.id.clone(),
+                root => root.to_owned(),
+            },
             channel_id: said.channel_id,
             post_id: said.post_id,
             // Without collapsed threads a reply is in its channel.
@@ -96,12 +108,16 @@ impl Notices {
         }
         let emoji = &reaction.emoji_name;
         let emoji = emoji::glyph(emoji).map_or_else(|| format!(":{emoji}:"), str::to_owned);
+        let words = match preview(&post.message, post.file_ids.len()) {
+            text if text.is_empty() => "Your message".to_owned(),
+            text => text,
+        };
         Some(Notice {
             title: format!("{name} reacted {emoji}"),
-            body: match preview(&post.message, post.file_ids.len()) {
-                text if text.is_empty() => "Your message".to_owned(),
-                text => text,
-            },
+            body: words.clone(),
+            author: String::new(),
+            words,
+            reply_to: String::new(),
             channel_id: post.channel_id.clone(),
             post_id: post.id.clone(),
             root_id: match threads {

@@ -74,8 +74,8 @@ use crate::api::rows::{
     MyNotify, MyNotifyChange, NotifyChange, NotifyLevel, NotifyWhen, OpenChannel, OwnEmoji,
     PasswordProblem, PasswordRules, PersonRow, PostChanges, PostRow, Presence, Preview, Priority,
     Profile, ProfileLocks, ProfileProblems, ReactionChip, Replier, ReplyTo, RichBlock,
-    ScheduledRow, SendPriority, StatusLine, StatusOffer, TeamTab, Transfer, Version, Webhook,
-    ZoneChoice,
+    ScheduledRow, SendPriority, ServerPages, StatusLine, StatusOffer, TeamTab, Transfer, Version,
+    Webhook, ZoneChoice,
 };
 use crate::display::{self, Settings};
 use crate::interactive::{self, Answer, Interactive};
@@ -2389,6 +2389,17 @@ impl State {
                         "Team Edition"
                     };
                     self.me.server_version = format!("Mattermost {}, {edition}", server.version);
+                    // Only web pages: the phone would open any app's link.
+                    let page = |link: &Option<String>| {
+                        link.clone().filter(|link| {
+                            link.starts_with("https://") || link.starts_with("http://")
+                        })
+                    };
+                    self.me.server_pages = ServerPages {
+                        help: page(&server.help_links.help),
+                        terms: page(&server.help_links.terms),
+                        privacy: page(&server.help_links.privacy),
+                    };
                     self.me.has_statuses = server.custom_statuses;
                     self.me.has_apps = server.oauth_apps;
                     self.me.has_public_links = server.public_links;
@@ -4143,6 +4154,7 @@ impl State {
             zone: self.zone_choice(),
             display: self.me.display.clone(),
             server_version: self.me.server_version.clone(),
+            server_pages: self.me.server_pages.clone(),
             has_picture: user.last_picture_update > 0,
             presence: None,
             status: user.custom_status().as_ref().and_then(status_line),

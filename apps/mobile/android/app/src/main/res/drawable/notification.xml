@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Matty's mark for the status bar, where Android takes only its shape and
+     how see-through it is. The places are those of splash_mark.xml. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="116"
+    android:viewportHeight="116">
+    <group
+        android:translateX="-86"
+        android:translateY="-60.2">
+        <path android:fillColor="#B3FFFFFF" android:pathData="M96.00,149.26L96.00,118.20A31.06,31.06 0 0 1 158.12,118.20L158.12,149.26Z" />
+        <path android:fillColor="#B3FFFFFF" android:pathData="M129.88,149.26L129.88,118.20A31.06,31.06 0 0 1 192.00,118.20L192.00,149.26Z" />
+    </group>
+</vector>

@@ -942,6 +942,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ServerInfo dco_decode_server_info(dynamic raw);
 
   @protected
+  ServerPages dco_decode_server_pages(dynamic raw);
+
+  @protected
   SignInAnswer dco_decode_sign_in_answer(dynamic raw);
 
   @protected
@@ -2001,6 +2004,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ServerInfo sse_decode_server_info(SseDeserializer deserializer);
+
+  @protected
+  ServerPages sse_decode_server_pages(SseDeserializer deserializer);
 
   @protected
   SignInAnswer sse_decode_sign_in_answer(SseDeserializer deserializer);
@@ -3351,6 +3357,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_server_info(ServerInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_server_pages(ServerPages self, SseSerializer serializer);
 
   @protected
   void sse_encode_sign_in_answer(SignInAnswer self, SseSerializer serializer);
