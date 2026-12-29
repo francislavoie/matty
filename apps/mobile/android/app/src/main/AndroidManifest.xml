@@ -27,7 +27,7 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
-            <!-- Links to messages, channels and people. Never all of
+            <!-- Links to messages, channels, people and invites. Never all of
                  mattermost://, whose /login/desktop brings a sign-in back. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
@@ -43,11 +43,13 @@
                 <data android:host="*"/>
                 <data android:pathPattern="/.*/pl/.*"/>
                 <data android:pathPattern="/.*/channels/.*"/>
-                <data android:pathPattern="/.*/messages/@.*"/>
+                <data android:pathPattern="/.*/messages/.*"/>
+                <data android:pathPattern="/signup_user_complete/.*"/>
                 <!-- The same on a server that is not at the top of its host. -->
                 <data android:pathPattern="/.*/.*/pl/.*"/>
                 <data android:pathPattern="/.*/.*/channels/.*"/>
-                <data android:pathPattern="/.*/.*/messages/@.*"/>
+                <data android:pathPattern="/.*/.*/messages/.*"/>
+                <data android:pathPattern="/.*/signup_user_complete/.*"/>
             </intent-filter>
         </activity>
         <!-- What other apps share. It goes on to MainActivity, as Android opens

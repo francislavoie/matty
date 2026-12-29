@@ -163,8 +163,8 @@ pub fn with_secret(account: String, secret: String) -> String {
     account::with_secret(account, secret)
 }
 
-/// Whether a link leads to a message, a channel or a person on an account's
-/// server.
+/// Whether a link leads to a message, a channel, a person or a team to join on
+/// an account's server.
 #[flutter_rust_bridge::frb(sync)]
 pub fn opens_on(url: String, account: String) -> bool {
     account::opens_on(&url, &account)
@@ -176,8 +176,11 @@ pub enum Arrival {
     /// Nowhere in Matty.
     Nothing,
     /// To a server the user is not signed in to.
-    Elsewhere,
-    /// To a message, a channel or a person.
+    Elsewhere {
+        /// What to add it by, as `check_server` takes it.
+        address: String,
+    },
+    /// To a message, a channel, a person or a team to join.
     Inside {
         /// Which of the accounts it is on.
         account: u32,

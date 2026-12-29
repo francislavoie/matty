@@ -47,6 +47,15 @@ pub fn invite_link(text: &str, server: &str, site_url: Option<&str>) -> InviteLi
     }
 }
 
+/// Whether a link anywhere is an invite to a team of this server, which
+/// [`invite_link`] reads.
+pub fn is_invite(url: &str, server: &str, site_url: Option<&str>) -> bool {
+    url.split(['?', '#']).next().is_some_and(|page| {
+        page.trim_end_matches('/')
+            .ends_with("/signup_user_complete")
+    }) && matches!(invite_link(url, server, site_url), InviteLink::Invite(_))
+}
+
 /// The addresses in a comma or space separated list that look like email
 /// addresses.
 pub fn email_list(text: &str) -> Vec<String> {
@@ -77,6 +86,24 @@ mod tests {
             email_list("ada@example.com, sam@example.org;bad, @x.y lena@host"),
             ["ada@example.com", "sam@example.org"]
         );
+    }
+
+    #[test]
+    fn only_invites_of_this_server_open_as_one() {
+        let is = |url| is_invite(url, "https://chat.example.com", None);
+        assert!(is(
+            "https://chat.example.com/signup_user_complete/?id=abc123"
+        ));
+        assert!(!is(
+            "https://chat.example.com/signup_user_complete/?d=x&t=y"
+        ));
+        assert!(!is(
+            "https://chat.example.com/dev/channels/random?id=abc123"
+        ));
+        assert!(!is(
+            "https://other.example.org/signup_user_complete/?id=abc123"
+        ));
+        assert!(!is("abc123"));
     }
 
     #[test]

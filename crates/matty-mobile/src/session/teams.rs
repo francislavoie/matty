@@ -27,7 +27,7 @@ pub(super) struct TeamRules {
     emails: bool,
     guests: bool,
     /// The address the admin set, which the server's own links start with.
-    site_url: Option<String>,
+    pub(super) site_url: Option<String>,
     /// The teams, by id, whose people come from a directory.
     synced: HashSet<String>,
 }

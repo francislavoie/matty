@@ -17,12 +17,14 @@ import 'welcome.dart';
 void _push(BuildContext context, Widget screen) =>
     Navigator.push(context, MaterialPageRoute<void>(builder: (_) => screen));
 
-/// Asks for the server's address. [again] is the account whose session ended.
+/// Asks for the server's address, which a link may have given as [address].
+/// [again] is the account whose session ended.
 /// When [adding], another account stays open. When [arriving], it takes the
 /// place of the splash.
 class const ServerScreen({
   super.key,
   final SavedAccount? again,
+  final String? address,
   final bool adding = false,
   final bool arriving = false,
 }) extends StatefulWidget {
@@ -31,7 +33,7 @@ class const ServerScreen({
 }
 
 class _ServerScreenState extends State<ServerScreen> with _Asks {
-  late final _address = TextEditingController(text: widget.again?.info.address);
+  late final _address = TextEditingController(text: widget.address ?? widget.again?.info.address);
   late final _secret = TextEditingController(text: widget.again?.info.secret);
 
   final _secretFocus = FocusNode();
@@ -83,7 +85,11 @@ class _ServerScreenState extends State<ServerScreen> with _Asks {
         null when widget.adding => 'Add a server',
         null => 'Connect to Mattermost',
       },
-      about: widget.again == null ? 'Enter your team’s server address' : 'Your session ended',
+      about: switch (widget.again) {
+        _? => 'Your session ended',
+        null when widget.address != null => 'The link you opened is on this server',
+        null => 'Enter your team’s server address',
+      },
       arriving: widget.arriving,
       children: [
         LabeledField(

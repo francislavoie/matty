@@ -42,13 +42,19 @@ class SavedAccount(
   /// What the server's admin calls it, or empty until that is known.
   var String site = '',
 
+  /// What the user calls it, or empty.
+  var String label = '',
+
   /// What its admin asked of phones last, once that is known.
   var PhoneRules? rules,
 }) {
   String get key => info.key;
 
   /// What the user knows the server by.
-  String get name => site.isEmpty ? info.host : site;
+  String get name => label.isEmpty ? realName : label;
+
+  /// What it is called for everyone.
+  String get realName => site.isEmpty ? info.host : site;
 }
 
 /// The accounts on this phone, in the order they were added.
@@ -113,6 +119,7 @@ class Accounts {
                 },
                 expired: expired,
                 site: kept['site'] as String? ?? '',
+                label: kept['label'] as String? ?? '',
                 rules: _rules(kept['rules']),
               ),
       ];
@@ -183,6 +190,7 @@ class Accounts {
           'words': saved.words,
           'expired': saved.expired,
           'site': saved.site,
+          'label': saved.label,
           if (saved.rules case final rules?)
             'rules': {
               'unlock': rules.unlock,

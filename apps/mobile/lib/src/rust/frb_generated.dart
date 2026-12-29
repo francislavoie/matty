@@ -9828,7 +9828,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 0:
         return Arrival_Nothing();
       case 1:
-        return Arrival_Elsewhere();
+        return Arrival_Elsewhere(address: dco_decode_String(raw[1]));
       case 2:
         return Arrival_Inside(
           account: dco_decode_u_32(raw[1]),
@@ -11420,12 +11420,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 0:
         return LinkStep_Outside(ask: dco_decode_bool(raw[1]));
       case 1:
-        return LinkStep_Search(terms: dco_decode_String(raw[1]));
+        return LinkStep_Team(
+          teamId: dco_decode_String(raw[1]),
+          threads: dco_decode_bool(raw[2]),
+        );
       case 2:
-        return LinkStep_Group(group: dco_decode_box_autoadd_group_row(raw[1]));
+        return LinkStep_Invite();
       case 3:
-        return LinkStep_Wait();
+        return LinkStep_Search(terms: dco_decode_String(raw[1]));
       case 4:
+        return LinkStep_Group(group: dco_decode_box_autoadd_group_row(raw[1]));
+      case 5:
+        return LinkStep_Wait();
+      case 6:
         return LinkStep_Nothing();
       default:
         throw Exception("unreachable");
@@ -13233,7 +13240,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 0:
         return Arrival_Nothing();
       case 1:
-        return Arrival_Elsewhere();
+        var var_address = sse_decode_String(deserializer);
+        return Arrival_Elsewhere(address: var_address);
       case 2:
         var var_account = sse_decode_u_32(deserializer);
         var var_url = sse_decode_String(deserializer);
@@ -14959,14 +14967,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         var var_ask = sse_decode_bool(deserializer);
         return LinkStep_Outside(ask: var_ask);
       case 1:
+        var var_teamId = sse_decode_String(deserializer);
+        var var_threads = sse_decode_bool(deserializer);
+        return LinkStep_Team(teamId: var_teamId, threads: var_threads);
+      case 2:
+        return LinkStep_Invite();
+      case 3:
         var var_terms = sse_decode_String(deserializer);
         return LinkStep_Search(terms: var_terms);
-      case 2:
+      case 4:
         var var_group = sse_decode_box_autoadd_group_row(deserializer);
         return LinkStep_Group(group: var_group);
-      case 3:
+      case 5:
         return LinkStep_Wait();
-      case 4:
+      case 6:
         return LinkStep_Nothing();
       default:
         throw UnimplementedError('');
@@ -17525,8 +17539,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     switch (self) {
       case Arrival_Nothing():
         sse_encode_i_32(0, serializer);
-      case Arrival_Elsewhere():
+      case Arrival_Elsewhere(address: final address):
         sse_encode_i_32(1, serializer);
+        sse_encode_String(address, serializer);
       case Arrival_Inside(account: final account, url: final url):
         sse_encode_i_32(2, serializer);
         sse_encode_u_32(account, serializer);
@@ -19090,16 +19105,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case LinkStep_Outside(ask: final ask):
         sse_encode_i_32(0, serializer);
         sse_encode_bool(ask, serializer);
-      case LinkStep_Search(terms: final terms):
+      case LinkStep_Team(teamId: final teamId, threads: final threads):
         sse_encode_i_32(1, serializer);
+        sse_encode_String(teamId, serializer);
+        sse_encode_bool(threads, serializer);
+      case LinkStep_Invite():
+        sse_encode_i_32(2, serializer);
+      case LinkStep_Search(terms: final terms):
+        sse_encode_i_32(3, serializer);
         sse_encode_String(terms, serializer);
       case LinkStep_Group(group: final group):
-        sse_encode_i_32(2, serializer);
+        sse_encode_i_32(4, serializer);
         sse_encode_box_autoadd_group_row(group, serializer);
       case LinkStep_Wait():
-        sse_encode_i_32(3, serializer);
+        sse_encode_i_32(5, serializer);
       case LinkStep_Nothing():
-        sse_encode_i_32(4, serializer);
+        sse_encode_i_32(6, serializer);
     }
   }
 

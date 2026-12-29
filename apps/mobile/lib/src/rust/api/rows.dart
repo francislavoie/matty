@@ -2357,6 +2357,18 @@ sealed class LinkStep with _$LinkStep {
     required bool ask,
   }) = LinkStep_Outside;
 
+  /// Show a team, or its threads.
+  const factory LinkStep.team({
+    /// The team.
+    required String teamId,
+
+    /// Its threads.
+    required bool threads,
+  }) = LinkStep_Team;
+
+  /// Ask whether to join the team the link invites to.
+  const factory LinkStep.invite() = LinkStep_Invite;
+
   /// Search for a hashtag.
   const factory LinkStep.search({
     /// What to search for.

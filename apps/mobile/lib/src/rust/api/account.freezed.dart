@@ -123,11 +123,11 @@ return inside(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  nothing,TResult Function()?  elsewhere,TResult Function( int account,  String url)?  inside,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  nothing,TResult Function( String address)?  elsewhere,TResult Function( int account,  String url)?  inside,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case Arrival_Nothing() when nothing != null:
 return nothing();case Arrival_Elsewhere() when elsewhere != null:
-return elsewhere();case Arrival_Inside() when inside != null:
+return elsewhere(_that.address);case Arrival_Inside() when inside != null:
 return inside(_that.account,_that.url);case _:
   return orElse();
 
@@ -146,11 +146,11 @@ return inside(_that.account,_that.url);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  nothing,required TResult Function()  elsewhere,required TResult Function( int account,  String url)  inside,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  nothing,required TResult Function( String address)  elsewhere,required TResult Function( int account,  String url)  inside,}) {final _that = this;
 switch (_that) {
 case Arrival_Nothing():
 return nothing();case Arrival_Elsewhere():
-return elsewhere();case Arrival_Inside():
+return elsewhere(_that.address);case Arrival_Inside():
 return inside(_that.account,_that.url);}
 }
 /// A variant of `when` that fallback to returning `null`
@@ -165,11 +165,11 @@ return inside(_that.account,_that.url);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  nothing,TResult? Function()?  elsewhere,TResult? Function( int account,  String url)?  inside,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  nothing,TResult? Function( String address)?  elsewhere,TResult? Function( int account,  String url)?  inside,}) {final _that = this;
 switch (_that) {
 case Arrival_Nothing() when nothing != null:
 return nothing();case Arrival_Elsewhere() when elsewhere != null:
-return elsewhere();case Arrival_Inside() when inside != null:
+return elsewhere(_that.address);case Arrival_Inside() when inside != null:
 return inside(_that.account,_that.url);case _:
   return null;
 
@@ -214,33 +214,70 @@ String toString() {
 
 
 class Arrival_Elsewhere extends Arrival {
-  const Arrival_Elsewhere(): super._();
+  const Arrival_Elsewhere({required this.address}): super._();
   
 
+/// What to add it by, as `check_server` takes it.
+ final  String address;
 
-
+/// Create a copy of Arrival
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$Arrival_ElsewhereCopyWith<Arrival_Elsewhere> get copyWith => _$Arrival_ElsewhereCopyWithImpl<Arrival_Elsewhere>(this, _$identity);
 
 
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is Arrival_Elsewhere);
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is Arrival_Elsewhere&&(identical(other.address, address) || other.address == address));
 }
 
 
 @override
-int get hashCode => runtimeType.hashCode;
+int get hashCode {
+    return Object.hash(runtimeType,address);
+}
 
 @override
 String toString() {
-    return 'Arrival.elsewhere()';
+    return 'Arrival.elsewhere(address: $address)';
 }
 
 
 }
 
+/// @nodoc
+abstract mixin class $Arrival_ElsewhereCopyWith<$Res> implements $ArrivalCopyWith<$Res> {
+  factory $Arrival_ElsewhereCopyWith(Arrival_Elsewhere value, $Res Function(Arrival_Elsewhere) _then) = _$Arrival_ElsewhereCopyWithImpl;
+@useResult
+$Res call({
+ String address
+});
 
 
+
+
+}
+/// @nodoc
+class _$Arrival_ElsewhereCopyWithImpl<$Res>
+    implements $Arrival_ElsewhereCopyWith<$Res> {
+  _$Arrival_ElsewhereCopyWithImpl(this._self, this._then);
+
+  final Arrival_Elsewhere _self;
+  final $Res Function(Arrival_Elsewhere) _then;
+
+/// Create a copy of Arrival
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? address = null,}) {
+  return _then(Arrival_Elsewhere(
+address: null == address ? _self.address : address // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+
+}
 
 /// @nodoc
 

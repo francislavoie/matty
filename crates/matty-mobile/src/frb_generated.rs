@@ -9803,7 +9803,10 @@ impl SseDecode for crate::api::account::Arrival {
                 return crate::api::account::Arrival::Nothing;
             }
             1 => {
-                return crate::api::account::Arrival::Elsewhere;
+                let mut var_address = <String>::sse_decode(deserializer);
+                return crate::api::account::Arrival::Elsewhere {
+                    address: var_address,
+                };
             }
             2 => {
                 let mut var_account = <u32>::sse_decode(deserializer);
@@ -11623,17 +11626,28 @@ impl SseDecode for crate::api::rows::LinkStep {
                 return crate::api::rows::LinkStep::Outside { ask: var_ask };
             }
             1 => {
+                let mut var_teamId = <String>::sse_decode(deserializer);
+                let mut var_threads = <bool>::sse_decode(deserializer);
+                return crate::api::rows::LinkStep::Team {
+                    team_id: var_teamId,
+                    threads: var_threads,
+                };
+            }
+            2 => {
+                return crate::api::rows::LinkStep::Invite;
+            }
+            3 => {
                 let mut var_terms = <String>::sse_decode(deserializer);
                 return crate::api::rows::LinkStep::Search { terms: var_terms };
             }
-            2 => {
+            4 => {
                 let mut var_group = <crate::api::groups::GroupRow>::sse_decode(deserializer);
                 return crate::api::rows::LinkStep::Group { group: var_group };
             }
-            3 => {
+            5 => {
                 return crate::api::rows::LinkStep::Wait;
             }
-            4 => {
+            6 => {
                 return crate::api::rows::LinkStep::Nothing;
             }
             _ => {
@@ -14779,7 +14793,9 @@ impl flutter_rust_bridge::IntoDart for crate::api::account::Arrival {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self {
             crate::api::account::Arrival::Nothing => [0.into_dart()].into_dart(),
-            crate::api::account::Arrival::Elsewhere => [1.into_dart()].into_dart(),
+            crate::api::account::Arrival::Elsewhere { address } => {
+                [1.into_dart(), address.into_into_dart().into_dart()].into_dart()
+            }
             crate::api::account::Arrival::Inside { account, url } => [
                 2.into_dart(),
                 account.into_into_dart().into_dart(),
@@ -16800,14 +16816,21 @@ impl flutter_rust_bridge::IntoDart for crate::api::rows::LinkStep {
             crate::api::rows::LinkStep::Outside { ask } => {
                 [0.into_dart(), ask.into_into_dart().into_dart()].into_dart()
             }
+            crate::api::rows::LinkStep::Team { team_id, threads } => [
+                1.into_dart(),
+                team_id.into_into_dart().into_dart(),
+                threads.into_into_dart().into_dart(),
+            ]
+            .into_dart(),
+            crate::api::rows::LinkStep::Invite => [2.into_dart()].into_dart(),
             crate::api::rows::LinkStep::Search { terms } => {
-                [1.into_dart(), terms.into_into_dart().into_dart()].into_dart()
+                [3.into_dart(), terms.into_into_dart().into_dart()].into_dart()
             }
             crate::api::rows::LinkStep::Group { group } => {
-                [2.into_dart(), group.into_into_dart().into_dart()].into_dart()
+                [4.into_dart(), group.into_into_dart().into_dart()].into_dart()
             }
-            crate::api::rows::LinkStep::Wait => [3.into_dart()].into_dart(),
-            crate::api::rows::LinkStep::Nothing => [4.into_dart()].into_dart(),
+            crate::api::rows::LinkStep::Wait => [5.into_dart()].into_dart(),
+            crate::api::rows::LinkStep::Nothing => [6.into_dart()].into_dart(),
             _ => {
                 unimplemented!("");
             }
@@ -18498,8 +18521,9 @@ impl SseEncode for crate::api::account::Arrival {
             crate::api::account::Arrival::Nothing => {
                 <i32>::sse_encode(0, serializer);
             }
-            crate::api::account::Arrival::Elsewhere => {
+            crate::api::account::Arrival::Elsewhere { address } => {
                 <i32>::sse_encode(1, serializer);
+                <String>::sse_encode(address, serializer);
             }
             crate::api::account::Arrival::Inside { account, url } => {
                 <i32>::sse_encode(2, serializer);
@@ -19926,19 +19950,27 @@ impl SseEncode for crate::api::rows::LinkStep {
                 <i32>::sse_encode(0, serializer);
                 <bool>::sse_encode(ask, serializer);
             }
-            crate::api::rows::LinkStep::Search { terms } => {
+            crate::api::rows::LinkStep::Team { team_id, threads } => {
                 <i32>::sse_encode(1, serializer);
+                <String>::sse_encode(team_id, serializer);
+                <bool>::sse_encode(threads, serializer);
+            }
+            crate::api::rows::LinkStep::Invite => {
+                <i32>::sse_encode(2, serializer);
+            }
+            crate::api::rows::LinkStep::Search { terms } => {
+                <i32>::sse_encode(3, serializer);
                 <String>::sse_encode(terms, serializer);
             }
             crate::api::rows::LinkStep::Group { group } => {
-                <i32>::sse_encode(2, serializer);
+                <i32>::sse_encode(4, serializer);
                 <crate::api::groups::GroupRow>::sse_encode(group, serializer);
             }
             crate::api::rows::LinkStep::Wait => {
-                <i32>::sse_encode(3, serializer);
+                <i32>::sse_encode(5, serializer);
             }
             crate::api::rows::LinkStep::Nothing => {
-                <i32>::sse_encode(4, serializer);
+                <i32>::sse_encode(6, serializer);
             }
             _ => {
                 unimplemented!("");

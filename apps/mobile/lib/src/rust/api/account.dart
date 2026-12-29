@@ -82,8 +82,8 @@ String withSecret({required String account, required String secret}) => RustLib
     .api
     .crateApiAccountWithSecret(account: account, secret: secret);
 
-/// Whether a link leads to a message, a channel or a person on an account's
-/// server.
+/// Whether a link leads to a message, a channel, a person or a team to join on
+/// an account's server.
 bool opensOn({required String url, required String account}) =>
     RustLib.instance.api.crateApiAccountOpensOn(url: url, account: account);
 
@@ -241,9 +241,12 @@ sealed class Arrival with _$Arrival {
   const factory Arrival.nothing() = Arrival_Nothing;
 
   /// To a server the user is not signed in to.
-  const factory Arrival.elsewhere() = Arrival_Elsewhere;
+  const factory Arrival.elsewhere({
+    /// What to add it by, as `check_server` takes it.
+    required String address,
+  }) = Arrival_Elsewhere;
 
-  /// To a message, a channel or a person.
+  /// To a message, a channel, a person or a team to join.
   const factory Arrival.inside({
     /// Which of the accounts it is on.
     required int account,

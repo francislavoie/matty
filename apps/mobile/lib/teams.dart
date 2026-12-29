@@ -517,13 +517,13 @@ class const _JoinableTile(
 }
 
 /// Joins the team of an invite link.
-class const JoinByLinkScreen({super.key}) extends StatefulWidget {
+class const JoinByLinkScreen({super.key, final String? link}) extends StatefulWidget {
   @override
   State<JoinByLinkScreen> createState() => _JoinByLinkScreenState();
 }
 
 class _JoinByLinkScreenState extends State<JoinByLinkScreen> with Waits, _JoinsTeams {
-  final _link = TextEditingController();
+  late final _link = TextEditingController(text: widget.link);
   String? _problem;
   bool _joining = false;
 
@@ -556,9 +556,9 @@ class _JoinByLinkScreenState extends State<JoinByLinkScreen> with Waits, _JoinsT
           hint: 'Paste an invite link',
           keyboard: .url,
           action: .go,
-          autofocus: true,
+          autofocus: widget.link == null,
           problem: _problem,
-          note: 'Someone in the team can copy it for you.',
+          note: widget.link == null ? 'Someone in the team can copy it for you.' : null,
           onChanged: (_) => setState(() => _problem = null),
           onSubmitted: _join,
         ),

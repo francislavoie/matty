@@ -7,6 +7,7 @@ use matty_api::{
     ApiError, Client, Credentials, ProbeError, PushDevice, ServerCapabilities, SignedIn,
 };
 use matty_model::deeplink::{DeepLink, PageServer, page_server};
+use matty_model::invites;
 use matty_model::links::{self, LinkTarget};
 use serde::{Deserialize, Serialize};
 
@@ -69,11 +70,14 @@ fn kept_as(account: &Account) -> String {
     serde_json::to_string(account).expect("text always becomes JSON")
 }
 
-/// Whether a link leads to a message, a channel or a person on an account's
-/// server.
+/// Whether a link leads to a message, a channel, a person or a team to join on
+/// an account's server.
 pub fn opens_on(url: &str, account: &str) -> bool {
-    serde_json::from_str::<Account>(account)
-        .is_ok_and(|account| links::opens_on(url, &account.server))
+    serde_json::from_str::<Account>(account).is_ok_and(|account| leads_into(url, &account.server))
+}
+
+fn leads_into(url: &str, server: &str) -> bool {
+    links::opens_on(url, server) || invites::is_invite(url, server, None)
 }
 
 /// Where a link from outside Matty leads. It only ever names a place to go
@@ -90,17 +94,28 @@ pub fn arrive(link: &str, accounts: &[String]) -> Arrival {
         Some(DeepLink::Entity(url)) if !servers.is_empty() && names_a_place(&url) => {
             Arrival::Inside { account: 0, url }
         }
-        Some(DeepLink::Page { host, path })
-            if !path.trim_matches('/').is_empty() && !path.contains("/login/") =>
-        {
+        Some(DeepLink::Page { host, path }) if !path.contains("/login/") => {
             match page_server(&host, &path, None, &servers) {
-                PageServer::Saved { index, url } if links::opens_on(&url, servers[index]) => {
-                    Arrival::Inside {
-                        account: index as u32,
-                        url,
+                PageServer::Saved { index, url } => {
+                    // An invite says which one it is after the page.
+                    let url = match link.split_once('?') {
+                        Some((_, query)) if path.contains("/signup_user_complete") => {
+                            format!("{url}?{query}")
+                        }
+                        _ => url,
+                    };
+                    if leads_into(&url, servers[index]) {
+                        Arrival::Inside {
+                            account: index as u32,
+                            url,
+                        }
+                    } else {
+                        Arrival::Nothing
                     }
                 }
-                PageServer::Unsaved { .. } => Arrival::Elsewhere,
+                PageServer::Unsaved { address } if server_url(&address).is_ok() => {
+                    Arrival::Elsewhere { address }
+                }
                 _ => Arrival::Nothing,
             }
         }

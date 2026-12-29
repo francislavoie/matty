@@ -7306,11 +7306,13 @@ extension LinkStepPatterns on LinkStep {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( LinkStep_Outside value)?  outside,TResult Function( LinkStep_Search value)?  search,TResult Function( LinkStep_Group value)?  group,TResult Function( LinkStep_Wait value)?  wait,TResult Function( LinkStep_Nothing value)?  nothing,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( LinkStep_Outside value)?  outside,TResult Function( LinkStep_Team value)?  team,TResult Function( LinkStep_Invite value)?  invite,TResult Function( LinkStep_Search value)?  search,TResult Function( LinkStep_Group value)?  group,TResult Function( LinkStep_Wait value)?  wait,TResult Function( LinkStep_Nothing value)?  nothing,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case LinkStep_Outside() when outside != null:
-return outside(_that);case LinkStep_Search() when search != null:
+return outside(_that);case LinkStep_Team() when team != null:
+return team(_that);case LinkStep_Invite() when invite != null:
+return invite(_that);case LinkStep_Search() when search != null:
 return search(_that);case LinkStep_Group() when group != null:
 return group(_that);case LinkStep_Wait() when wait != null:
 return wait(_that);case LinkStep_Nothing() when nothing != null:
@@ -7332,11 +7334,13 @@ return nothing(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( LinkStep_Outside value)  outside,required TResult Function( LinkStep_Search value)  search,required TResult Function( LinkStep_Group value)  group,required TResult Function( LinkStep_Wait value)  wait,required TResult Function( LinkStep_Nothing value)  nothing,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( LinkStep_Outside value)  outside,required TResult Function( LinkStep_Team value)  team,required TResult Function( LinkStep_Invite value)  invite,required TResult Function( LinkStep_Search value)  search,required TResult Function( LinkStep_Group value)  group,required TResult Function( LinkStep_Wait value)  wait,required TResult Function( LinkStep_Nothing value)  nothing,}){
 final _that = this;
 switch (_that) {
 case LinkStep_Outside():
-return outside(_that);case LinkStep_Search():
+return outside(_that);case LinkStep_Team():
+return team(_that);case LinkStep_Invite():
+return invite(_that);case LinkStep_Search():
 return search(_that);case LinkStep_Group():
 return group(_that);case LinkStep_Wait():
 return wait(_that);case LinkStep_Nothing():
@@ -7354,11 +7358,13 @@ return nothing(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( LinkStep_Outside value)?  outside,TResult? Function( LinkStep_Search value)?  search,TResult? Function( LinkStep_Group value)?  group,TResult? Function( LinkStep_Wait value)?  wait,TResult? Function( LinkStep_Nothing value)?  nothing,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( LinkStep_Outside value)?  outside,TResult? Function( LinkStep_Team value)?  team,TResult? Function( LinkStep_Invite value)?  invite,TResult? Function( LinkStep_Search value)?  search,TResult? Function( LinkStep_Group value)?  group,TResult? Function( LinkStep_Wait value)?  wait,TResult? Function( LinkStep_Nothing value)?  nothing,}){
 final _that = this;
 switch (_that) {
 case LinkStep_Outside() when outside != null:
-return outside(_that);case LinkStep_Search() when search != null:
+return outside(_that);case LinkStep_Team() when team != null:
+return team(_that);case LinkStep_Invite() when invite != null:
+return invite(_that);case LinkStep_Search() when search != null:
 return search(_that);case LinkStep_Group() when group != null:
 return group(_that);case LinkStep_Wait() when wait != null:
 return wait(_that);case LinkStep_Nothing() when nothing != null:
@@ -7379,10 +7385,12 @@ return nothing(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( bool ask)?  outside,TResult Function( String terms)?  search,TResult Function( GroupRow group)?  group,TResult Function()?  wait,TResult Function()?  nothing,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( bool ask)?  outside,TResult Function( String teamId,  bool threads)?  team,TResult Function()?  invite,TResult Function( String terms)?  search,TResult Function( GroupRow group)?  group,TResult Function()?  wait,TResult Function()?  nothing,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case LinkStep_Outside() when outside != null:
-return outside(_that.ask);case LinkStep_Search() when search != null:
+return outside(_that.ask);case LinkStep_Team() when team != null:
+return team(_that.teamId,_that.threads);case LinkStep_Invite() when invite != null:
+return invite();case LinkStep_Search() when search != null:
 return search(_that.terms);case LinkStep_Group() when group != null:
 return group(_that.group);case LinkStep_Wait() when wait != null:
 return wait();case LinkStep_Nothing() when nothing != null:
@@ -7404,10 +7412,12 @@ return nothing();case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( bool ask)  outside,required TResult Function( String terms)  search,required TResult Function( GroupRow group)  group,required TResult Function()  wait,required TResult Function()  nothing,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( bool ask)  outside,required TResult Function( String teamId,  bool threads)  team,required TResult Function()  invite,required TResult Function( String terms)  search,required TResult Function( GroupRow group)  group,required TResult Function()  wait,required TResult Function()  nothing,}) {final _that = this;
 switch (_that) {
 case LinkStep_Outside():
-return outside(_that.ask);case LinkStep_Search():
+return outside(_that.ask);case LinkStep_Team():
+return team(_that.teamId,_that.threads);case LinkStep_Invite():
+return invite();case LinkStep_Search():
 return search(_that.terms);case LinkStep_Group():
 return group(_that.group);case LinkStep_Wait():
 return wait();case LinkStep_Nothing():
@@ -7425,10 +7435,12 @@ return nothing();}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( bool ask)?  outside,TResult? Function( String terms)?  search,TResult? Function( GroupRow group)?  group,TResult? Function()?  wait,TResult? Function()?  nothing,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( bool ask)?  outside,TResult? Function( String teamId,  bool threads)?  team,TResult? Function()?  invite,TResult? Function( String terms)?  search,TResult? Function( GroupRow group)?  group,TResult? Function()?  wait,TResult? Function()?  nothing,}) {final _that = this;
 switch (_that) {
 case LinkStep_Outside() when outside != null:
-return outside(_that.ask);case LinkStep_Search() when search != null:
+return outside(_that.ask);case LinkStep_Team() when team != null:
+return team(_that.teamId,_that.threads);case LinkStep_Invite() when invite != null:
+return invite();case LinkStep_Search() when search != null:
 return search(_that.terms);case LinkStep_Group() when group != null:
 return group(_that.group);case LinkStep_Wait() when wait != null:
 return wait();case LinkStep_Nothing() when nothing != null:
@@ -7508,6 +7520,110 @@ as bool,
 
 
 }
+
+/// @nodoc
+
+
+class LinkStep_Team extends LinkStep {
+  const LinkStep_Team({required this.teamId, required this.threads}): super._();
+  
+
+/// The team.
+ final  String teamId;
+/// Its threads.
+ final  bool threads;
+
+/// Create a copy of LinkStep
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$LinkStep_TeamCopyWith<LinkStep_Team> get copyWith => _$LinkStep_TeamCopyWithImpl<LinkStep_Team>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is LinkStep_Team&&(identical(other.teamId, teamId) || other.teamId == teamId)&&(identical(other.threads, threads) || other.threads == threads));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,teamId,threads);
+}
+
+@override
+String toString() {
+    return 'LinkStep.team(teamId: $teamId, threads: $threads)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $LinkStep_TeamCopyWith<$Res> implements $LinkStepCopyWith<$Res> {
+  factory $LinkStep_TeamCopyWith(LinkStep_Team value, $Res Function(LinkStep_Team) _then) = _$LinkStep_TeamCopyWithImpl;
+@useResult
+$Res call({
+ String teamId, bool threads
+});
+
+
+
+
+}
+/// @nodoc
+class _$LinkStep_TeamCopyWithImpl<$Res>
+    implements $LinkStep_TeamCopyWith<$Res> {
+  _$LinkStep_TeamCopyWithImpl(this._self, this._then);
+
+  final LinkStep_Team _self;
+  final $Res Function(LinkStep_Team) _then;
+
+/// Create a copy of LinkStep
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? teamId = null,Object? threads = null,}) {
+  return _then(LinkStep_Team(
+teamId: null == teamId ? _self.teamId : teamId // ignore: cast_nullable_to_non_nullable
+as String,threads: null == threads ? _self.threads : threads // ignore: cast_nullable_to_non_nullable
+as bool,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class LinkStep_Invite extends LinkStep {
+  const LinkStep_Invite(): super._();
+  
+
+
+
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is LinkStep_Invite);
+}
+
+
+@override
+int get hashCode => runtimeType.hashCode;
+
+@override
+String toString() {
+    return 'LinkStep.invite()';
+}
+
+
+}
+
+
+
 
 /// @nodoc
 

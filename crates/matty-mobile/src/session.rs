@@ -38,6 +38,7 @@ use matty_model::colors;
 use matty_model::custom_status;
 use matty_model::ephemeral::{is_ephemeral, take_ephemeral, with_ephemeral, with_thread_ephemeral};
 use matty_model::file_kinds;
+use matty_model::invites;
 use matty_model::links::{self, LinkTarget, Opening};
 use matty_model::meetings;
 use matty_model::messages::{self, channel_path, patched, permalink, within_group};
@@ -1277,16 +1278,24 @@ impl Session {
     pub fn follow_link(&self, url: String) -> LinkStep {
         let mut state = lock(&self.state);
         let teams: Vec<&str> = state.team_names.values().map(String::as_str).collect();
+        if invites::is_invite(&url, &state.server, state.team_rules.site_url.as_deref()) {
+            return LinkStep::Invite;
+        }
+        let team_id = |name: &str| {
+            let named = |(_, team): &(&String, &String)| team.eq_ignore_ascii_case(name);
+            state.team_names.iter().find(named)
+        };
+        let team_page = |name: &str, threads| LinkStep::Team {
+            team_id: team_id(name).map_or_else(|| state.team.clone(), |(id, _)| id.clone()),
+            threads,
+        };
         let mut at = String::new();
         let query = match links::route(&url, Some(&state.server), &teams) {
-            // The web app's other pages (a team's home and threads, a group
-            // message, the server's own) open outside the phone app, as they
-            // did before their shapes were known here.
-            LinkTarget::External(_)
-            | LinkTarget::ServerHome
-            | LinkTarget::Home { .. }
-            | LinkTarget::Threads { .. }
-            | LinkTarget::GroupMessage { .. } => {
+            LinkTarget::Home { team } => return team_page(&team, false),
+            LinkTarget::Threads { team } => return team_page(&team, true),
+            // The server's own pages, and a group message by its people's
+            // names, which the server does not know it by.
+            LinkTarget::External(_) | LinkTarget::ServerHome | LinkTarget::GroupMessage { .. } => {
                 return LinkStep::Outside {
                     ask: !links::opens_directly(&url),
                 };
@@ -1305,11 +1314,7 @@ impl Session {
             }
             LinkTarget::Channel { team, name } => LinkQuery::Channel {
                 team_id: team
-                    .and_then(|team| {
-                        let named =
-                            |(_, name): &(&String, &String)| name.eq_ignore_ascii_case(&team);
-                        state.team_names.iter().find(named)
-                    })
+                    .and_then(|team| team_id(&team))
                     .map_or_else(|| state.team.clone(), |(id, _)| id.clone()),
                 name,
             },

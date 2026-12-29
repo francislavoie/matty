@@ -634,6 +634,14 @@ class MattyCore extends ChangeNotifier {
     unawaited(accounts.save());
   }
 
+  /// Has the user call a server [name] on this phone, or what everyone does
+  /// when that is empty.
+  void nameServer(SavedAccount account, String name) {
+    account.label = name;
+    unawaited(accounts.save());
+    notifyListeners();
+  }
+
   /// Keeps what the user searched for, to offer it again. A pinned search has
   /// its place already.
   void rememberSearch(String terms) {

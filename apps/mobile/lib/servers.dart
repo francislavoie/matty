@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'accounts.dart';
 import 'core.dart';
+import 'form.dart';
 import 'parts.dart';
 import 'sign_in.dart';
 
@@ -25,6 +26,7 @@ Future<void> openServer(BuildContext context, SavedAccount account) async {
 class const ServersScreen({super.key}) extends StatelessWidget {
   Future<void> _leave(BuildContext context, SavedAccount account) async {
     final core = Core.read(context);
+    if (account == core.accounts.current) return signOut(context);
     final sure = await confirm(
       context,
       title: 'Sign out of ${account.info.host}?',
@@ -32,6 +34,24 @@ class const ServersScreen({super.key}) extends StatelessWidget {
       action: 'Sign out',
     );
     if (sure) await core.leave(account);
+  }
+
+  Future<void> _showMenu(BuildContext context, SavedAccount account) {
+    final screen = lasting(context);
+    return showActions(
+      screen,
+      account.name,
+      [
+        (
+          LucideIcons.pencil,
+          'Rename',
+          () =>
+              Navigator.push(screen, MaterialPageRoute<void>(builder: (_) => _NameScreen(account))),
+        ),
+      ],
+      last: ('Sign out', () => _leave(screen, account)),
+      lastIcon: LucideIcons.logOut,
+    );
   }
 
   @override
@@ -64,22 +84,21 @@ class const ServersScreen({super.key}) extends StatelessWidget {
               ),
               selected: account == accounts.current,
               onTap: () => openServer(context, account),
-              trailing: account == accounts.current
-                  ? Padding(
-                      padding: const .only(right: 12),
-                      child: Icon(LucideIcons.check, size: 20, color: colors.primary),
-                    )
-                  : Row(
-                      mainAxisSize: .min,
-                      children: [
-                        if (core.mentionsOn(account) > 0) MentionBadge(core.mentionsOn(account)),
-                        IconButton(
-                          tooltip: 'Sign out of ${account.info.host}',
-                          onPressed: () => _leave(context, account),
-                          icon: Icon(LucideIcons.logOut, size: 20, color: colors.onSurfaceVariant),
-                        ),
-                      ],
-                    ),
+              onLongPress: () => _showMenu(context, account),
+              trailing: Row(
+                mainAxisSize: .min,
+                children: [
+                  if (account == accounts.current)
+                    Icon(LucideIcons.check, size: 20, color: colors.primary)
+                  else if (core.mentionsOn(account) > 0)
+                    MentionBadge(core.mentionsOn(account)),
+                  IconButton(
+                    tooltip: 'More for ${account.name}',
+                    onPressed: () => _showMenu(context, account),
+                    icon: Icon(LucideIcons.ellipsis, size: 20, color: colors.onSurfaceVariant),
+                  ),
+                ],
+              ),
             ),
           const Divider(),
           ListTile(
@@ -95,4 +114,51 @@ class const ServersScreen({super.key}) extends StatelessWidget {
       ),
     );
   }
+}
+
+/// What the user calls a server on this phone. Saved empty, its own name is
+/// back.
+class const _NameScreen(final SavedAccount account) extends StatefulWidget {
+  @override
+  State<_NameScreen> createState() => _NameScreenState();
+}
+
+class _NameScreenState extends State<_NameScreen> {
+  late final _name = TextEditingController(text: widget.account.label);
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    Core.read(context).nameServer(widget.account, _name.text.trim());
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) => Screen(
+    appBar: AppBar(
+      titleSpacing: 0,
+      title: const Text('Rename server'),
+      bottom: const BarLine(),
+      actions: [BarButton('Save', onPressed: _save)],
+    ),
+    body: ListView(
+      padding: const .all(16),
+      children: [
+        LabeledField(
+          label: 'Your name for it',
+          controller: _name,
+          hint: widget.account.realName,
+          autofocus: true,
+          words: true,
+          action: .done,
+          note: 'Only on this phone. Leave it empty to use its own name.',
+          onSubmitted: _save,
+        ),
+      ],
+    ),
+  );
 }

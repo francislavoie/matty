@@ -2005,6 +2005,15 @@ pub enum LinkStep {
         /// Ask first: it is no web page, so it may start another app.
         ask: bool,
     },
+    /// Show a team, or its threads.
+    Team {
+        /// The team.
+        team_id: String,
+        /// Its threads.
+        threads: bool,
+    },
+    /// Ask whether to join the team the link invites to.
+    Invite,
     /// Search for a hashtag.
     Search {
         /// What to search for.
