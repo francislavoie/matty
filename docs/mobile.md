@@ -123,6 +123,11 @@ them. What such a row reads from `Core` it must read with `Core.watch`, which
 draws a widget again only when what it watches is another. `Core.of` in a row
 draws every one of them after every event.
 
+`Home`, with the channels, comes whenever a message arrives in any of them. Rust
+leaves it out when nothing in it would look different, the rows that are as they
+were stay the same objects, and an open conversation watches `core.changes`,
+which does not count it.
+
 So a screen asks for what it needs when it opens, reads the rows from `Core`,
 and asks Rust to stop when it closes. `Conversation` in
 `lib/conversation.dart` is a complete example.

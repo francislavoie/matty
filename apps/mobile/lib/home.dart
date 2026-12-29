@@ -54,6 +54,20 @@ class _TabsState extends State<_Tabs> {
     super.dispose();
   }
 
+  /// The tab that shows, and what is unread in each of them.
+  static (int, int, int, bool, int) _waiting(MattyCore core) {
+    // What waits in the channels of any team, and on the other servers.
+    final others = core.accounts.all.where((account) => account != core.accounts.current);
+    return (
+      core.tab,
+      core.messages.fold(0, (sum, row) => sum + row.mentions),
+      core.teams.fold(0, (sum, team) => sum + team.mentions) +
+          others.fold(0, (sum, server) => sum + core.mentionsOn(server)),
+      core.teams.any((team) => team.unread) || others.any(core.isUnread),
+      core.unreadMentions,
+    );
+  }
+
   /// Tapping the tab that shows takes it to its top.
   void _tap(int index) {
     final core = Core.read(context);
@@ -71,28 +85,22 @@ class _TabsState extends State<_Tabs> {
   @override
   Widget build(BuildContext context) {
     final colors = ColorScheme.of(context);
-    final core = Core.of(context);
+    final core = Core.read(context);
     final shown = TickerMode.valuesOf(context).enabled;
-    final waiting = core.messages.fold(0, (sum, row) => sum + row.mentions);
-    // What waits in the channels of any team, and on the other servers.
-    final others = core.accounts.all.where((account) => account != core.accounts.current);
-    final int atHome =
-        core.teams.fold<int>(0, (sum, team) => sum + team.mentions) +
-        others.fold<int>(0, (sum, server) => sum + core.mentionsOn(server));
-    final unread = core.teams.any((team) => team.unread) || others.any(core.isUnread);
+    final (tab, waiting, atHome, unread, mentions) = Core.watch(context, #tabs, _waiting);
     final shell = Scaffold(
       body: IndexedStack(
-        index: core.tab,
+        index: tab,
         children: [
           // A tab out of sight is not drawn again, so a spinner left in one
           // would turn for ever.
-          for (final (at, tab) in _Tabs._tabs.indexed)
+          for (final (at, screen) in _Tabs._tabs.indexed)
             TickerMode(
-              enabled: at == core.tab,
+              enabled: at == tab,
               child: Core(
                 core: core,
-                shown: shown && at == core.tab,
-                child: PrimaryScrollController(controller: _lists[at], child: tab),
+                shown: shown && at == tab,
+                child: PrimaryScrollController(controller: _lists[at], child: screen),
               ),
             ),
         ],
@@ -105,7 +113,7 @@ class _TabsState extends State<_Tabs> {
           MediaQuery.withClampedTextScaling(
             maxScaleFactor: 1.3,
             child: CupertinoTabBar(
-              currentIndex: core.tab,
+              currentIndex: tab,
               onTap: _tap,
               iconSize: 24,
               backgroundColor: colors.surface,
@@ -116,7 +124,7 @@ class _TabsState extends State<_Tabs> {
               items: [
                 _tabItem('Home', LucideIcons.house, atHome, unread),
                 _tabItem('Messages', LucideIcons.messageCircle, waiting),
-                _tabItem('Activity', LucideIcons.bell, core.unreadMentions),
+                _tabItem('Activity', LucideIcons.bell, mentions),
                 _tabItem('You', LucideIcons.userRound),
               ],
             ),
@@ -126,7 +134,7 @@ class _TabsState extends State<_Tabs> {
     );
     // Android's back goes Home before it leaves the app.
     return PopScope(
-      canPop: core.tab == 0,
+      canPop: tab == 0,
       onPopInvokedWithResult: (popped, _) {
         if (!popped) core.showTab(0);
       },
@@ -203,7 +211,7 @@ class _ChannelsTabState extends State<ChannelsTab> {
 
   Widget _tiles(List<ChannelRow> rows) => SliverList.builder(
     itemCount: rows.length,
-    itemBuilder: (context, index) => ChannelTile(rows[index]),
+    itemBuilder: (context, index) => ChannelTile.of(rows[index]),
   );
 
   @override
@@ -533,6 +541,11 @@ class const SectionHeader(
 }
 
 class const ChannelTile(final ChannelRow row, {super.key}) extends StatelessWidget {
+  static final _of = Expando<ChannelTile>();
+
+  /// The same one for the same row, which is then not drawn again.
+  static ChannelTile of(ChannelRow row) => _of[row] ??= ChannelTile(row);
+
   @override
   Widget build(BuildContext context) {
     final drafted = Core.watch(context, #draft, (core) => core.draft(row.id, '') != null);
@@ -619,7 +632,7 @@ class _MessagesTabState extends State<MessagesTab> {
                     padding: rowsPadding(context),
                     itemCount: rows.length + others.length,
                     itemBuilder: (context, index) => index < rows.length
-                        ? MessageTile(rows[index])
+                        ? MessageTile.of(rows[index])
                         : _OtherPerson(others[index - rows.length]),
                   ),
           ),
@@ -638,6 +651,18 @@ class const _OtherPerson(final PersonRow person) extends StatelessWidget {
 
 /// A direct or group message, with the last thing said in it.
 class const MessageTile(final ChannelRow row, {super.key}) extends StatefulWidget {
+  static final _of = Expando<(int, MessageTile)>();
+
+  /// The same one for the same row, which is then not drawn again. The next day
+  /// "Today" is another.
+  static MessageTile of(ChannelRow row) {
+    final today = DateTime.now().day;
+    if (_of[row] case (final day, final tile) when day == today) return tile;
+    final tile = MessageTile(row);
+    _of[row] = (today, tile);
+    return tile;
+  }
+
   @override
   State<MessageTile> createState() => _MessageTileState();
 }

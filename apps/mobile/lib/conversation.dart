@@ -437,10 +437,14 @@ class _ConversationState extends State<Conversation> with ForAccount {
     _pageFailures = _core.notShown.stream.listen((id) => _pageFailed |= id == widget.channel.id);
   }
 
+  /// Of the channels, only a change to this one matters here.
+  void _watch() =>
+      Core.watch(context, #changes, (core) => (core.changes, core.latest(widget.channel)));
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    Core.of(context);
+    _watch();
     final before = _posts;
     _look();
     if (before == null && _posts != null) {
@@ -919,7 +923,8 @@ class _ConversationState extends State<Conversation> with ForAccount {
 
   @override
   Widget build(BuildContext context) {
-    final core = Core.of(context);
+    final core = _core;
+    _watch();
     final text = TextTheme.of(context);
     final channel = core.latest(widget.channel);
     final about = core.about[channel.id];
@@ -1926,7 +1931,7 @@ class _ComposerState extends State<Composer> {
     Widget tool(String label, IconData icon, VoidCallback? onPressed) =>
         IconButton(tooltip: label, style: quiet, onPressed: onPressed, icon: Icon(icon, size: 20));
     final attach = widget.onAttach;
-    final files = Core.of(context).me?.takesFiles ?? true;
+    final files = Core.watch(context, #files, (core) => core.me?.takesFiles ?? true);
     return Container(
       alignment: .centerLeft,
       height: 44,

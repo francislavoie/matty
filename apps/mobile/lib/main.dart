@@ -198,7 +198,8 @@ class _HomeState extends State<_Home> {
 
   @override
   Widget build(BuildContext context) {
-    final core = Core.of(context);
+    final core = Core.read(context);
+    Core.watch(context, #stage, (core) => (core.stage, core.accounts.open, core.terms));
     if (core.stage == .open) _new = false;
     return switch (core.stage) {
       .starting => const Splash(),

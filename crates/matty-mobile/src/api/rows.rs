@@ -100,10 +100,15 @@ pub enum CoreEvent {
         /// The apps.
         rows: Vec<AuthorizedApp>,
     },
-    /// The signed-in user, their teams, and the channels of the open team.
-    Home {
+    /// The signed-in user. It comes before the first `Home`.
+    Me {
         /// The signed-in user.
         me: Box<Me>,
+        /// What they may do in the open team.
+        rights: TeamRights,
+    },
+    /// The user's teams, and the channels of the open one.
+    Home {
         /// Every team.
         teams: Vec<TeamTab>,
         /// The open team.
@@ -113,8 +118,6 @@ pub enum CoreEvent {
         sections: Vec<ChannelSection>,
         /// Every direct and group message, newest first.
         messages: Vec<ChannelRow>,
-        /// What the user may do in the open team.
-        rights: TeamRights,
     },
     /// Whether the server can be reached.
     Connection {

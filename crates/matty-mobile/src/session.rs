@@ -68,13 +68,14 @@ use crate::api::integrations::{Choice, ChoiceSource, Filled, FormProblem};
 use crate::api::rows::{
     AccessToken, Acknowledgements, ActivityKind, ActivityRow, AdminNote, AuthorizedApp, AutoReply,
     BannerSettings, Bookmark, Bookmarks, Burn, Card, CardField, ChannelAbout, ChannelKind,
-    ChannelNotify, ChannelRow, ClearAfter, CoreEvent, Device, Display, DisplayChange, DraftFile,
-    DraftRow, EmojiChoice, FileKind, FileRow, FlagForm, ForwardHome, ForwardPlace, FoundFile,
-    GifChoice, ImageTile, LinkPlace, LinkStep, Me, Meeting, Mfa, Moves, MyNotify, MyNotifyChange,
-    NotifyChange, NotifyLevel, NotifyWhen, OpenChannel, OwnEmoji, PasswordProblem, PasswordRules,
-    PersonRow, PostChanges, PostRow, Presence, Preview, Priority, Profile, ProfileLocks,
-    ProfileProblems, ReactionChip, Replier, ReplyTo, RichBlock, ScheduledRow, SendPriority,
-    StatusLine, StatusOffer, TeamTab, Transfer, Version, Webhook, ZoneChoice,
+    ChannelNotify, ChannelRow, ChannelSection, ClearAfter, CoreEvent, Device, Display,
+    DisplayChange, DraftFile, DraftRow, EmojiChoice, FileKind, FileRow, FlagForm, ForwardHome,
+    ForwardPlace, FoundFile, GifChoice, ImageTile, LinkPlace, LinkStep, Me, Meeting, Mfa, Moves,
+    MyNotify, MyNotifyChange, NotifyChange, NotifyLevel, NotifyWhen, OpenChannel, OwnEmoji,
+    PasswordProblem, PasswordRules, PersonRow, PostChanges, PostRow, Presence, Preview, Priority,
+    Profile, ProfileLocks, ProfileProblems, ReactionChip, Replier, ReplyTo, RichBlock,
+    ScheduledRow, SendPriority, StatusLine, StatusOffer, TeamTab, Transfer, Version, Webhook,
+    ZoneChoice,
 };
 use crate::display::{self, Settings};
 use crate::interactive::{self, Answer, Interactive};
@@ -452,6 +453,7 @@ fn open(
             sent: HashMap::new(),
             sent_posts: HashMap::new(),
             lists_sent: 0,
+            times_told: HashMap::new(),
             emoji_asked: HashMap::new(),
             lost_pictures: HashMap::new(),
             synced_profile: SyncedProfile::default(),
@@ -1849,6 +1851,8 @@ struct State {
     /// lists of them it got.
     sent_posts: HashMap<String, SentPosts>,
     lists_sent: u32,
+    /// The time of the last message in each channel, as the app has it.
+    times_told: HashMap<String, i64>,
     emoji_asked: HashMap<String, i64>,
     /// The version of each picture that did not come, to ask again.
     lost_pictures: HashMap<(Picture, String), i64>,
@@ -3293,6 +3297,7 @@ impl State {
             threads = self.threads.keys().cloned().collect();
         }
         if home {
+            events.push(self.me());
             events.push(self.home());
         }
         if home || drafts {
@@ -3438,7 +3443,8 @@ impl State {
     /// costs a phone a frame, whatever changed in it.
     fn is_news(&mut self, event: &CoreEvent) -> bool {
         let of = match event {
-            CoreEvent::Home { .. }
+            CoreEvent::Me { .. }
+            | CoreEvent::Home { .. }
             | CoreEvent::Connection { .. }
             | CoreEvent::Drafts { .. }
             | CoreEvent::Activity { .. } => "",
@@ -3721,9 +3727,19 @@ impl State {
         }
     }
 
-    fn home(&mut self) -> CoreEvent {
+    fn me(&mut self) -> CoreEvent {
         let me = self.me.id.clone();
         self.ask_avatar(&me);
+        CoreEvent::Me {
+            me: Box::new(Me {
+                presence: self.presence(&me),
+                ..self.me.clone()
+            }),
+            rights: self.team_rights(),
+        }
+    }
+
+    fn home(&mut self) -> CoreEvent {
         let listed = self.listed_sections();
         let mut direct: Vec<&SidebarChannel> = listed
             .iter()
@@ -3736,16 +3752,12 @@ impl State {
         if self.me.display.group_unreads {
             display::group_unreads(&mut sections);
         }
+        self.keep_times(&mut sections);
         CoreEvent::Home {
-            me: Box::new(Me {
-                presence: self.presence(&self.me.id),
-                ..self.me.clone()
-            }),
             teams: self.teams.clone(),
             team_id: self.team.clone(),
             sections,
             messages,
-            rights: self.team_rights(),
         }
     }
 
@@ -4660,6 +4672,25 @@ impl State {
                 .is_none_or(|level| level == Level::All),
             ignore_everyone: on("ignore_channel_mentions"),
             follow_threads: on("channel_auto_follow_threads"),
+        }
+    }
+
+    /// Leaves the time of the last message in a channel as the app has it, for up
+    /// to a minute. It only sorts the places to forward to, and would otherwise
+    /// send and draw every list again for each message on the server.
+    fn keep_times(&mut self, sections: &mut [ChannelSection]) {
+        for row in sections
+            .iter_mut()
+            .flat_map(|section| &mut section.channels)
+        {
+            if matches!(row.kind, ChannelKind::Direct | ChannelKind::Group) {
+                continue;
+            }
+            let told = self.times_told.entry(row.id.clone()).or_default();
+            if !(0..60_000).contains(&(row.last_post_at - *told)) {
+                *told = row.last_post_at;
+            }
+            row.last_post_at = *told;
         }
     }
 

@@ -1260,11 +1260,17 @@ sealed class CoreEvent with _$CoreEvent {
     required List<AuthorizedApp> rows,
   }) = CoreEvent_Apps;
 
-  /// The signed-in user, their teams, and the channels of the open team.
-  const factory CoreEvent.home({
+  /// The signed-in user. It comes before the first `Home`.
+  const factory CoreEvent.me({
     /// The signed-in user.
     required Me me,
 
+    /// What they may do in the open team.
+    required TeamRights rights,
+  }) = CoreEvent_Me;
+
+  /// The user's teams, and the channels of the open one.
+  const factory CoreEvent.home({
     /// Every team.
     required List<TeamTab> teams,
 
@@ -1277,9 +1283,6 @@ sealed class CoreEvent with _$CoreEvent {
 
     /// Every direct and group message, newest first.
     required List<ChannelRow> messages,
-
-    /// What the user may do in the open team.
-    required TeamRights rights,
   }) = CoreEvent_Home;
 
   /// Whether the server can be reached.

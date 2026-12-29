@@ -896,7 +896,20 @@ class MattyCore extends ChangeNotifier {
       return _sayTyping(channelId, rootId, () => _apply(event));
     }
     _apply(event);
-    notifyListeners();
+    event is CoreEvent_Home || event is CoreEvent_Activity
+        ? super.notifyListeners()
+        : notifyListeners();
+  }
+
+  /// Counts the changes to anything but the lists of channels and activity.
+  /// Those change with every message in any channel, and most screens show
+  /// nothing of them.
+  int changes = 0;
+
+  @override
+  void notifyListeners() {
+    changes++;
+    super.notifyListeners();
   }
 
   /// Lists that came before the names of those who wrote in them. They wait a
@@ -950,8 +963,9 @@ class MattyCore extends ChangeNotifier {
         loaded = event.loaded;
         needsMfa = event.needsMfa;
         needsSecret = event.needsSecret;
-      case CoreEvent_Home():
+      case CoreEvent_Me():
         me = event.me;
+        rights = event.rights;
         if (accounts.current case final open?
             when event.me.site.isNotEmpty && open.site != event.me.site) {
           open.site = event.me.site;
@@ -963,13 +977,20 @@ class MattyCore extends ChangeNotifier {
           open.rules = rules;
           unawaited(accounts.save());
         }
+      case CoreEvent_Home():
         teams = event.teams;
         // Some servers only let people of one team write to each other.
         if (teamId != event.teamId) people = null;
         teamId = event.teamId;
+        final before = {
+          for (final row in messages.followedBy(sections.expand((section) => section.channels)))
+            row.id: row,
+        };
+        for (final section in event.sections) {
+          section.channels.setAll(0, _keptRows(section.channels, before));
+        }
         sections = event.sections;
-        messages = event.messages;
-        rights = event.rights;
+        messages = _keptRows(event.messages, before);
       case CoreEvent_Channel():
         if (!_change(channels, event.id, event.posts)) return;
         event.atEnd ? away.remove(event.id) : away.add(event.id);
@@ -1133,6 +1154,13 @@ class MattyCore extends ChangeNotifier {
         downloads[event.fileId] = event.state;
     }
   }
+
+  /// [rows] with the channels that are as they were still the same objects, so
+  /// they need not be drawn again.
+  List<ChannelRow> _keptRows(List<ChannelRow> rows, Map<String, ChannelRow> before) => [
+    for (final row in rows)
+      if (before[row.id] case final kept? when kept == row) kept else row,
+  ];
 
   /// The number of the last list that came of each channel's and each thread's
   /// messages.
