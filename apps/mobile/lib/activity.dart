@@ -56,18 +56,21 @@ class _ActivityListState extends State<ActivityList> {
     if (widget.threads) {
       mergeSort(rows, compare: (a, b) => (b.pinnedAt ?? 0).compareTo(a.pinnedAt ?? 0));
     }
-    return ListView.separated(
-      padding: rowsPadding(context),
-      itemCount: folds.length + rows.length + (widget.more == null ? 0 : 1),
-      separatorBuilder: (_, _) => const Divider(),
-      itemBuilder: (context, index) => switch (index - folds.length) {
-        < 0 => _fold(folds[index]),
-        final at when at < rows.length => ActivityTile(
-          rows[at],
-          onHold: () => _showMenu(context, rows[at]),
-        ),
-        _ => widget.more,
-      },
+    return PullToCatchUp(
+      child: ListView.separated(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: rowsPadding(context),
+        itemCount: folds.length + rows.length + (widget.more == null ? 0 : 1),
+        separatorBuilder: (_, _) => const Divider(),
+        itemBuilder: (context, index) => switch (index - folds.length) {
+          < 0 => _fold(folds[index]),
+          final at when at < rows.length => ActivityTile(
+            rows[at],
+            onHold: () => _showMenu(context, rows[at]),
+          ),
+          _ => widget.more,
+        },
+      ),
     );
   }
 

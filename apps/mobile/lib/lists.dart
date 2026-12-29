@@ -173,13 +173,17 @@ class _SavedScreenState extends State<SavedScreen> {
                 'Hold a saved message and mark it as done to move it here.',
               ),
               [] => const EmptyNote('Hold a message and choose Save to find it here later.'),
-              _ => ListView.separated(
-                key: ValueKey(_done),
-                padding: rowsPadding(context),
-                itemCount: rows.length,
-                separatorBuilder: (_, _) => const Divider(),
-                itemBuilder: (context, index) =>
-                    ActivityTile(rows[index], onHold: () => _showMenu(rows[index])),
+              _ => PullToCatchUp(
+                ask: rust.loadSaved,
+                child: ListView.separated(
+                  key: ValueKey(_done),
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: rowsPadding(context),
+                  itemCount: rows.length,
+                  separatorBuilder: (_, _) => const Divider(),
+                  itemBuilder: (context, index) =>
+                      ActivityTile(rows[index], onHold: () => _showMenu(rows[index])),
+                ),
               ),
             },
           ),

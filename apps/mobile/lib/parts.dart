@@ -10,6 +10,7 @@ import 'core.dart';
 import 'files.dart';
 import 'form.dart';
 import 'sign_in.dart';
+import 'src/rust/api/actions.dart' show catchUp;
 import 'src/rust/api/rows.dart';
 import 'theme.dart';
 
@@ -813,6 +814,23 @@ Future<void> showActions(
       SheetAction(lastIcon, label, danger: true, onTap: () => close(act)),
   ],
 );
+
+/// A list that asks the server for what was missed when it is pulled down.
+class const PullToCatchUp({
+  required final Widget child,
+  final Future<void> Function() ask = catchUp,
+  super.key,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => RefreshIndicator.adaptive(
+    onRefresh: () async {
+      unawaited(ask());
+      // What was missed comes on its own, as it always does.
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+    },
+    child: child,
+  );
+}
 
 /// What an empty screen says.
 class const EmptyNote(final String text, {super.key, final EdgeInsets padding = const .all(32)})

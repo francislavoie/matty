@@ -16,7 +16,7 @@ import 'mfa.dart';
 import 'message.dart' show emojiSized;
 import 'parts.dart';
 import 'sections.dart';
-import 'src/rust/api/actions.dart' show catchUp, closeAnnouncement, loadPreview;
+import 'src/rust/api/actions.dart' show closeAnnouncement, loadPreview;
 import 'src/rust/api/rows.dart';
 import 'src/rust/api/sections.dart' as rust;
 import 'split.dart';
@@ -232,12 +232,7 @@ class _ChannelsTabState extends State<ChannelsTab> {
                   const SizedBox(height: 8),
                 ],
                 Expanded(
-                  child: RefreshIndicator.adaptive(
-                    onRefresh: () async {
-                      unawaited(catchUp());
-                      // What was missed comes on its own, as it always does.
-                      await Future<void>.delayed(const Duration(milliseconds: 800));
-                    },
+                  child: PullToCatchUp(
                     child: CustomScrollView(
                       // Each team keeps its place.
                       key: PageStorageKey(core.teamId),
@@ -627,13 +622,16 @@ class _MessagesTabState extends State<MessagesTab> {
                       : core.people == null
                       ? const SizedBox.shrink()
                       : const EmptyNote('Nobody has that name.')
-                : ListView.builder(
-                    keyboardDismissBehavior: .onDrag,
-                    padding: rowsPadding(context),
-                    itemCount: rows.length + others.length,
-                    itemBuilder: (context, index) => index < rows.length
-                        ? MessageTile.of(rows[index])
-                        : _OtherPerson(others[index - rows.length]),
+                : PullToCatchUp(
+                    child: ListView.builder(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      keyboardDismissBehavior: .onDrag,
+                      padding: rowsPadding(context),
+                      itemCount: rows.length + others.length,
+                      itemBuilder: (context, index) => index < rows.length
+                          ? MessageTile.of(rows[index])
+                          : _OtherPerson(others[index - rows.length]),
+                    ),
                   ),
           ),
         ],

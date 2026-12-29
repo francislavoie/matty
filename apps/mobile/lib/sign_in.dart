@@ -590,8 +590,11 @@ mixin _Asks<T extends StatefulWidget> on State<T> {
       busy = true;
       problem = null;
     });
-    await request();
-    if (mounted) setState(() => busy = false);
+    try {
+      await request();
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 }
 
