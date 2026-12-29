@@ -1941,6 +1941,7 @@ class _ComposerState extends State<Composer> {
                     if (files) ...[
                       tool('Photos and videos', LucideIcons.image, () => attach(.photos)),
                       tool('Take a photo', LucideIcons.camera, () => attach(.camera)),
+                      tool('Take a video', LucideIcons.video, () => attach(.video)),
                     ],
                   ],
                 ],

@@ -31,6 +31,7 @@ import 'theme.dart';
 enum const Extra(final String label, final IconData icon) {
   photos('Photos and videos', LucideIcons.image),
   camera('Take a photo', LucideIcons.camera),
+  video('Take a video', LucideIcons.video),
   files('Files', LucideIcons.paperclip),
   gif('GIF', LucideIcons.film),
   priority('Priority', LucideIcons.circleAlert),
@@ -141,7 +142,7 @@ Future<PickedFile?> pickFile(BuildContext context) async {
   return (path: file.path, name: named ? file.name : _nameFor(file.name, const []));
 }
 
-const _files = <Extra>[.photos, .camera, .files];
+const _files = <Extra>[.photos, .camera, .video, .files];
 
 Future<Extra?> _ask(BuildContext context, List<Extra> extras) => openSheet(
   context,
@@ -166,6 +167,7 @@ Future<List<(XFile, {bool named})>> _pick(
       .photos when many => await ImagePicker().pickMultipleMedia(requestFullMetadata: false),
       .photos => [?await ImagePicker().pickMedia(requestFullMetadata: false)],
       .camera => [?await ImagePicker().pickImage(source: .camera, requestFullMetadata: false)],
+      .video => [?await ImagePicker().pickVideo(source: .camera)],
       .files when many => await openFiles(acceptedTypeGroups: any),
       .files => [?await selector.openFile(acceptedTypeGroups: any)],
       .gif || .priority || .burn || .replies => const <XFile>[],

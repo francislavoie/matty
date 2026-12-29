@@ -4502,6 +4502,11 @@ impl State {
             header: channel.header.clone(),
             header_blocks: self.blocks(channel_id, &channel.header),
             pinned: self.pinned.get(channel_id).copied().unwrap_or(0) as i32,
+            made_by: (self.users.get(&channel.creator_id))
+                .map(|user| self.names.of(user))
+                .unwrap_or_default(),
+            made_at: channel.create_at,
+            shared: channel.shared,
             can_post: !shared || rights.post,
             deactivated: self.has_left(channel_id),
             can_edit: shared && rights.edit,

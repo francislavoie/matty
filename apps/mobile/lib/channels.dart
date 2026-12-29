@@ -638,6 +638,8 @@ class const _ChannelHead(final ChannelRow row, {required final bool archived})
   Widget build(BuildContext context) {
     final text = TextTheme.of(context);
     final quiet = text.bodyMedium!.copyWith(color: ColorScheme.of(context).onSurfaceVariant);
+    final about = Core.of(context).about[row.id];
+    final made = row.kind == .public || row.kind == .private ? about?.madeAt ?? 0 : 0;
     return Padding(
       padding: const .symmetric(horizontal: 16),
       child: Column(
@@ -646,6 +648,13 @@ class const _ChannelHead(final ChannelRow row, {required final bool archived})
         children: [
           Text(row.realName, style: text.titleLarge),
           Text(channelKind(row, archived: archived), style: quiet),
+          if (about?.shared ?? false) Text('Shared with other servers', style: quiet),
+          if (made > 0)
+            Text(
+              'Created ${about!.madeBy.isEmpty ? '' : 'by ${about.madeBy} '}'
+              'on ${Moment(made).date(context)}',
+              style: quiet,
+            ),
           if (row.name != row.realName) Text('You call it ${row.name}', style: quiet),
           if (row.purpose.isNotEmpty)
             Copied(

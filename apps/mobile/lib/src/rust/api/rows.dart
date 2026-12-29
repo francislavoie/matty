@@ -667,6 +667,15 @@ class ChannelAbout {
   /// How many messages are pinned in it.
   final int pinned;
 
+  /// Who made it, or empty when that is not known.
+  final String madeBy;
+
+  /// When that was, in milliseconds since 1970.
+  final PlatformInt64 madeAt;
+
+  /// People on other servers are in it too.
+  final bool shared;
+
   /// The user may write in it.
   final bool canPost;
 
@@ -712,6 +721,9 @@ class ChannelAbout {
     required this.header,
     required this.headerBlocks,
     required this.pinned,
+    required this.madeBy,
+    required this.madeAt,
+    required this.shared,
     required this.canPost,
     required this.deactivated,
     required this.canEdit,
@@ -737,6 +749,9 @@ class ChannelAbout {
       header.hashCode ^
       headerBlocks.hashCode ^
       pinned.hashCode ^
+      madeBy.hashCode ^
+      madeAt.hashCode ^
+      shared.hashCode ^
       canPost.hashCode ^
       deactivated.hashCode ^
       canEdit.hashCode ^
@@ -761,6 +776,9 @@ class ChannelAbout {
           header == other.header &&
           headerBlocks == other.headerBlocks &&
           pinned == other.pinned &&
+          madeBy == other.madeBy &&
+          madeAt == other.madeAt &&
+          shared == other.shared &&
           canPost == other.canPost &&
           deactivated == other.deactivated &&
           canEdit == other.canEdit &&

@@ -10328,6 +10328,9 @@ impl SseDecode for crate::api::rows::ChannelAbout {
         let mut var_header = <String>::sse_decode(deserializer);
         let mut var_headerBlocks = <Vec<crate::api::rows::RichBlock>>::sse_decode(deserializer);
         let mut var_pinned = <i32>::sse_decode(deserializer);
+        let mut var_madeBy = <String>::sse_decode(deserializer);
+        let mut var_madeAt = <i64>::sse_decode(deserializer);
+        let mut var_shared = <bool>::sse_decode(deserializer);
         let mut var_canPost = <bool>::sse_decode(deserializer);
         let mut var_deactivated = <bool>::sse_decode(deserializer);
         let mut var_canEdit = <bool>::sse_decode(deserializer);
@@ -10347,6 +10350,9 @@ impl SseDecode for crate::api::rows::ChannelAbout {
             header: var_header,
             header_blocks: var_headerBlocks,
             pinned: var_pinned,
+            made_by: var_madeBy,
+            made_at: var_madeAt,
+            shared: var_shared,
             can_post: var_canPost,
             deactivated: var_deactivated,
             can_edit: var_canEdit,
@@ -15474,6 +15480,9 @@ impl flutter_rust_bridge::IntoDart for crate::api::rows::ChannelAbout {
             self.header.into_into_dart().into_dart(),
             self.header_blocks.into_into_dart().into_dart(),
             self.pinned.into_into_dart().into_dart(),
+            self.made_by.into_into_dart().into_dart(),
+            self.made_at.into_into_dart().into_dart(),
+            self.shared.into_into_dart().into_dart(),
             self.can_post.into_into_dart().into_dart(),
             self.deactivated.into_into_dart().into_dart(),
             self.can_edit.into_into_dart().into_dart(),
@@ -19165,6 +19174,9 @@ impl SseEncode for crate::api::rows::ChannelAbout {
         <String>::sse_encode(self.header, serializer);
         <Vec<crate::api::rows::RichBlock>>::sse_encode(self.header_blocks, serializer);
         <i32>::sse_encode(self.pinned, serializer);
+        <String>::sse_encode(self.made_by, serializer);
+        <i64>::sse_encode(self.made_at, serializer);
+        <bool>::sse_encode(self.shared, serializer);
         <bool>::sse_encode(self.can_post, serializer);
         <bool>::sse_encode(self.deactivated, serializer);
         <bool>::sse_encode(self.can_edit, serializer);

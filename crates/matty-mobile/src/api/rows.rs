@@ -1117,6 +1117,12 @@ pub struct ChannelAbout {
     pub header_blocks: Vec<RichBlock>,
     /// How many messages are pinned in it.
     pub pinned: i32,
+    /// Who made it, or empty when that is not known.
+    pub made_by: String,
+    /// When that was, in milliseconds since 1970.
+    pub made_at: i64,
+    /// People on other servers are in it too.
+    pub shared: bool,
     /// The user may write in it.
     pub can_post: bool,
     /// It is with someone whose account is deactivated, who gets no messages.

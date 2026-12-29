@@ -48,6 +48,9 @@ extension type const Moment(int ms) {
     _ => MaterialLocalizations.of(context).formatMediumDate(_local),
   };
 
+  /// Dec 21, 2026.
+  String date(BuildContext context) => MaterialLocalizations.of(context).formatShortDate(_local);
+
   /// The time today, otherwise the day.
   String short(BuildContext context) => switch (_daysAgo) {
     0 => time(context),

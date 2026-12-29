@@ -10604,27 +10604,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ChannelAbout dco_decode_channel_about(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 18)
-      throw Exception('unexpected arr length: expect 18 but see ${arr.length}');
+    if (arr.length != 21)
+      throw Exception('unexpected arr length: expect 21 but see ${arr.length}');
     return ChannelAbout(
       banner: dco_decode_opt_box_autoadd_admin_note(arr[0]),
       bannerSettings: dco_decode_opt_box_autoadd_banner_settings(arr[1]),
       header: dco_decode_String(arr[2]),
       headerBlocks: dco_decode_list_rich_block(arr[3]),
       pinned: dco_decode_i_32(arr[4]),
-      canPost: dco_decode_bool(arr[5]),
-      deactivated: dco_decode_bool(arr[6]),
-      canEdit: dco_decode_bool(arr[7]),
-      canAdd: dco_decode_bool(arr[8]),
-      canRemove: dco_decode_bool(arr[9]),
-      canSetAdmins: dco_decode_bool(arr[10]),
-      canArchive: dco_decode_bool(arr[11]),
-      archived: dco_decode_bool(arr[12]),
-      canUnarchive: dco_decode_bool(arr[13]),
-      canConvert: dco_decode_bool(arr[14]),
-      notify: dco_decode_channel_notify(arr[15]),
-      words: dco_decode_list_String(arr[16]),
-      bookmarks: dco_decode_bookmarks(arr[17]),
+      madeBy: dco_decode_String(arr[5]),
+      madeAt: dco_decode_i_64(arr[6]),
+      shared: dco_decode_bool(arr[7]),
+      canPost: dco_decode_bool(arr[8]),
+      deactivated: dco_decode_bool(arr[9]),
+      canEdit: dco_decode_bool(arr[10]),
+      canAdd: dco_decode_bool(arr[11]),
+      canRemove: dco_decode_bool(arr[12]),
+      canSetAdmins: dco_decode_bool(arr[13]),
+      canArchive: dco_decode_bool(arr[14]),
+      archived: dco_decode_bool(arr[15]),
+      canUnarchive: dco_decode_bool(arr[16]),
+      canConvert: dco_decode_bool(arr[17]),
+      notify: dco_decode_channel_notify(arr[18]),
+      words: dco_decode_list_String(arr[19]),
+      bookmarks: dco_decode_bookmarks(arr[20]),
     );
   }
 
@@ -14126,6 +14129,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_header = sse_decode_String(deserializer);
     var var_headerBlocks = sse_decode_list_rich_block(deserializer);
     var var_pinned = sse_decode_i_32(deserializer);
+    var var_madeBy = sse_decode_String(deserializer);
+    var var_madeAt = sse_decode_i_64(deserializer);
+    var var_shared = sse_decode_bool(deserializer);
     var var_canPost = sse_decode_bool(deserializer);
     var var_deactivated = sse_decode_bool(deserializer);
     var var_canEdit = sse_decode_bool(deserializer);
@@ -14145,6 +14151,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       header: var_header,
       headerBlocks: var_headerBlocks,
       pinned: var_pinned,
+      madeBy: var_madeBy,
+      madeAt: var_madeAt,
+      shared: var_shared,
       canPost: var_canPost,
       deactivated: var_deactivated,
       canEdit: var_canEdit,
@@ -18551,6 +18560,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.header, serializer);
     sse_encode_list_rich_block(self.headerBlocks, serializer);
     sse_encode_i_32(self.pinned, serializer);
+    sse_encode_String(self.madeBy, serializer);
+    sse_encode_i_64(self.madeAt, serializer);
+    sse_encode_bool(self.shared, serializer);
     sse_encode_bool(self.canPost, serializer);
     sse_encode_bool(self.deactivated, serializer);
     sse_encode_bool(self.canEdit, serializer);

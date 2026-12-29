@@ -41,9 +41,11 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Matty uses the camera for photos you attach to a message or use as your picture.</string>
+	<string>Matty uses the camera for photos and videos you attach to a message or use as your picture.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Matty uses Face ID to open servers whose administrator asks for it.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Matty uses the microphone for the sound of videos you take to attach to a message.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Matty saves the pictures you choose to your photos.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
