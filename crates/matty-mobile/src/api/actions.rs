@@ -637,16 +637,18 @@ pub fn forward_message(
     )
 }
 
-/// Changes a message's text. The row changes once the server has it. False
-/// when the open account is not the one with the key `account`.
+/// Changes a message's text and takes the files with the ids `removed` off it.
+/// The row changes once the server has it. False when the open account is not
+/// the one with the key `account`.
 #[frb(sync)]
-pub fn edit_message(account: String, post_id: String, message: String) -> bool {
+pub fn edit_message(
+    account: String,
+    post_id: String,
+    message: String,
+    removed: Vec<String>,
+) -> bool {
     session::act_on(&account, |session| {
-        session.send(Command::EditPost {
-            post_id,
-            message,
-            file_ids: None,
-        });
+        session.edit_message(post_id, message, &removed);
     })
 }
 

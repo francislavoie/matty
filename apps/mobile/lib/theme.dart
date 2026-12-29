@@ -34,13 +34,32 @@ const darkColors = ColorScheme.dark(
   onTertiaryContainer: Color(0xffffe19a),
 );
 
+/// Above and below what is in a field, which makes it 44 high.
+const fieldInset = 11.0;
+
+/// From a button 44 wide to what is above or below the icon in it.
+const besideButton = 10.0;
+
+/// Around a pill 32 high, so that 44 of it can be tapped.
+const aroundPill = 6.0;
+
 /// Sizes, weights and spacing; colors come from [colors].
+///
+/// `scripts/mobile-sizes.py` checks that every screen keeps to these.
 ///
 /// Space is 4, 8, 12, 16, 24 or 32. A screen and a sheet keep 16 from their
 /// sides, and 24 when there is only something to fill in, in their middle. What
 /// a row says begins at 52 after an icon and at 68 after a picture. A button 44
-/// wide with an icon in it, or words 10 from its sides, goes 6 or 4 from the
-/// side, so that what is seen is 16 from it.
+/// wide with an icon in it, or words 10 from its sides, goes 4 or 6 from the
+/// side, so that what is seen is 16 from it. What is next to such a button is
+/// [besideButton] further in.
+///
+/// A row is 52 high with one line, 60 with two and 72 with a conversation. What
+/// can be tapped is 44 high to a finger, and pills in it are seen 32 high. An
+/// icon is 16 in small text and as a chevron, 20 in a row or a button, and 24
+/// in a bar. A picture is 24 or 32 in a line of text, 40 in a row, 56 on top of
+/// a screen and 96 when the screen is about it. Corners are 10, and 4 or 8 for
+/// what is small or in such a box.
 ThemeData mattyTheme(ColorScheme colors) {
   final base = ThemeData(colorScheme: colors);
   final iOS = base.platform == .iOS;
@@ -148,6 +167,8 @@ ThemeData mattyTheme(ColorScheme colors) {
       contentPadding: .symmetric(horizontal: 16),
       horizontalTitleGap: 12,
       minLeadingWidth: 24,
+      minTileHeight: 52,
+      minVerticalPadding: 8,
     ),
     inputDecorationTheme: InputDecorationThemeData(
       filled: true,
@@ -155,7 +176,7 @@ ThemeData mattyTheme(ColorScheme colors) {
       hintStyle: size(16).copyWith(color: colors.onSurfaceVariant),
       // 44 high with one line in it.
       isDense: true,
-      contentPadding: const .symmetric(horizontal: 16, vertical: 11),
+      contentPadding: const .symmetric(horizontal: 16, vertical: fieldInset),
       border: const OutlineInputBorder(borderRadius: .all(.circular(22)), borderSide: .none),
     ),
   );

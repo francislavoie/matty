@@ -7,6 +7,7 @@ import 'core.dart';
 import 'parts.dart';
 import 'src/rust/api/burn.dart' as rust;
 import 'src/rust/api/rows.dart';
+import 'theme.dart';
 
 /// "10 minutes", or "1 hour 30 minutes".
 String _length(int seconds) {
@@ -29,8 +30,8 @@ class const ChosenBurn(final String channelId, {super.key}) extends StatelessWid
       spacing: 8,
       children: [
         Padding(
-          padding: const .only(left: 10),
-          child: Icon(LucideIcons.flame, size: 14, color: color),
+          padding: const .only(left: besideButton),
+          child: Icon(LucideIcons.flame, size: 16, color: color),
         ),
         Expanded(
           child: Text(
@@ -72,7 +73,7 @@ class const ConcealedMessage(final PostRow post, {super.key}) extends StatelessW
           Row(
             spacing: 8,
             children: [
-              Icon(LucideIcons.flame, size: 18, color: colors.onSurfaceVariant),
+              Icon(LucideIcons.flame, size: 20, color: colors.onSurfaceVariant),
               Expanded(
                 child: Text(
                   'Burn-on-read message',
@@ -167,7 +168,7 @@ class _BurnMarkState extends State<BurnMark> {
         mainAxisSize: .min,
         spacing: 4,
         children: [
-          Icon(LucideIcons.flame, size: 14, color: color, semanticLabel: 'Burn-on-read'),
+          Icon(LucideIcons.flame, size: 16, color: color, semanticLabel: 'Burn-on-read'),
           // Also without words, it lines the flame up with the time.
           Text(
             _expireAt == null ? '' : _clock(_expireAt!),

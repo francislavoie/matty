@@ -167,7 +167,7 @@ class _EmojiPickerState extends State<EmojiPicker> {
                   child: InkResponse(
                     onTap: () => _go(group),
                     child: SizedBox(
-                      height: 48,
+                      height: 44,
                       child: Icon(
                         group.icon,
                         size: 20,
@@ -188,7 +188,7 @@ class _EmojiPickerState extends State<EmojiPicker> {
     sliver: SliverGrid.builder(
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: 56,
-        mainAxisExtent: 48,
+        mainAxisExtent: 44,
       ),
       itemCount: choices.length,
       itemBuilder: (context, index) {
@@ -230,7 +230,8 @@ class const _ToneButton() extends StatelessWidget {
             child: Row(
               spacing: 12,
               children: [
-                Text(hand, style: const TextStyle(fontSize: 22)),
+                // Off the scale: an emoji, as large as an icon in a bar.
+                Text(hand, style: const TextStyle(fontSize: 24)),
                 Text(_names[tone]),
               ],
             ),
@@ -242,6 +243,7 @@ class const _ToneButton() extends StatelessWidget {
           child: Text(
             _hands[core.skinTone],
             textScaler: .noScaling,
+            // Off the scale: an emoji, as large as an icon in a bar.
             style: const TextStyle(fontSize: 24),
           ),
         ),
@@ -287,7 +289,7 @@ class const WithStatus(final StatusLine? status, final Widget name, {super.key})
       spacing: 8,
       children: [
         Flexible(child: name),
-        EmojiGlyph(name: status.name, emoji: status.emoji, size: 14),
+        EmojiGlyph(name: status.name, emoji: status.emoji, size: 16),
       ],
     ),
   };

@@ -172,6 +172,7 @@ class _PlaceScreenState extends State<PlaceScreen> with Waits {
                 ? const EmptyNote('No channel or person has that name.')
                 : ListView.builder(
                     keyboardDismissBehavior: .onDrag,
+                    padding: rowsPadding(context),
                     itemCount: channels.length + people.length,
                     itemBuilder: (context, index) {
                       if (index >= channels.length) {
@@ -274,7 +275,7 @@ class _ForwardScreenState extends State<ForwardScreen> with ForAccount {
     ),
     body: ListView(
       keyboardDismissBehavior: .onDrag,
-      padding: const .all(16),
+      padding: pagePadding(context),
       children: [
         LabeledField(
           label: 'Comment (optional)',

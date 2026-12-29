@@ -66,7 +66,7 @@ use crate::api::commands::{CommandRow, SendStep};
 use crate::api::details;
 use crate::api::integrations::{Choice, ChoiceSource, Filled, FormProblem};
 use crate::api::rows::{
-    AccessToken, Acknowledgements, ActivityKind, ActivityRow, AdminNote, AuthorizedApp,
+    AccessToken, Acknowledgements, ActivityKind, ActivityRow, AdminNote, AuthorizedApp, AutoReply,
     BannerSettings, Bookmark, Bookmarks, Burn, Card, CardField, ChannelAbout, ChannelKind,
     ChannelNotify, ChannelRow, ClearAfter, CoreEvent, Device, Display, DisplayChange, DraftFile,
     DraftRow, EmojiChoice, FileKind, FileRow, FlagForm, ForwardHome, ForwardPlace, FoundFile,
@@ -74,7 +74,7 @@ use crate::api::rows::{
     NotifyChange, NotifyLevel, NotifyWhen, OpenChannel, OwnEmoji, PasswordProblem, PasswordRules,
     PersonRow, PostRow, Presence, Preview, Priority, Profile, ProfileLocks, ProfileProblems,
     ReactionChip, Replier, ReplyTo, RichBlock, ScheduledRow, SendPriority, StatusLine, StatusOffer,
-    TeamTab, Transfer, Version, Webhook,
+    TeamTab, Transfer, Version, Webhook, ZoneChoice,
 };
 use crate::display::{self, Settings};
 use crate::interactive::{self, Answer, Interactive};
@@ -463,6 +463,9 @@ fn open(
             offers_mfa: (false, false),
             offers_tokens: false,
             notifies_phones: false,
+            sends_email: false,
+            replies_by_itself: false,
+            zone_props: None,
             takes_flags: false,
             channel_banners: false,
             flagging: HashMap::new(),
@@ -737,6 +740,63 @@ impl Session {
         });
     }
 
+    /// Changes a message's text and takes the files `removed` off it.
+    pub fn edit_message(&self, post_id: String, message: String, removed: &[String]) {
+        // The server wants those that stay. Without the message at hand it
+        // keeps them all.
+        let file_ids = {
+            let state = lock(&self.state);
+            let shown = state.posts.values().chain(state.threads.values());
+            shown
+                .flat_map(|posts| posts.iter())
+                .find(|post| !removed.is_empty() && post.id == post_id)
+                .map(|post| {
+                    let files = state.files(post).into_iter().map(|file| file.id);
+                    files.filter(|id| !removed.contains(id)).collect()
+                })
+        };
+        self.send(Command::EditPost {
+            post_id,
+            message,
+            file_ids,
+        });
+    }
+
+    /// The folders of what the phone can load again: pictures, and files the
+    /// user opened. Beside them are a few settings, which stay.
+    fn stored(&self) -> impl Iterator<Item = PathBuf> {
+        let media = self
+            .opened
+            .parent()
+            .and_then(|at| std::fs::read_dir(at).ok());
+        let entries = media.into_iter().flatten().flatten();
+        entries.map(|entry| entry.path()).filter(|at| at.is_dir())
+    }
+
+    pub fn storage_used(&self) -> i64 {
+        fn size(folder: &Path) -> u64 {
+            let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+            entries
+                .filter_map(|entry| Some((entry.path(), entry.metadata().ok()?)))
+                .map(|(at, about)| {
+                    if about.is_dir() {
+                        size(&at)
+                    } else {
+                        about.len()
+                    }
+                })
+                .sum()
+        }
+        i64::try_from(self.stored().map(|at| size(&at)).sum::<u64>()).unwrap_or(i64::MAX)
+    }
+
+    /// Deletes those. The store notices when it looks for one.
+    pub fn free_storage(&self) {
+        for folder in self.stored() {
+            let _ = std::fs::remove_dir_all(folder);
+        }
+    }
+
     pub fn follow_thread(&self, root_id: String, follow: bool) {
         self.send(Command::FollowThread {
             team_id: lock(&self.state).team.clone(),
@@ -798,7 +858,7 @@ impl Session {
                 Presence::Online => presence::Presence::Online,
                 Presence::Away => presence::Presence::Away,
                 Presence::Busy => presence::Presence::Dnd,
-                Presence::Offline => presence::Presence::Offline,
+                Presence::Offline | Presence::Out => presence::Presence::Offline,
             }
             .server_name()
             .into(),
@@ -1107,6 +1167,15 @@ impl Session {
             MyNotifyChange::RemoveKeyword(word) => {
                 remove_keyword(&state.notify_props, KeywordList::Mention, &word)
             }
+            MyNotifyChange::Email(email) => on("email", email),
+            MyNotifyChange::EmailReplies(all) => {
+                set("email_threads", if all { "all" } else { "mention" })
+            }
+            MyNotifyChange::AutoReply(reply) => {
+                let mut props = on("auto_responder_active", reply.on);
+                props.insert("auto_responder_message".to_owned(), reply.message);
+                props
+            }
         };
         // The server takes all of them at once, so the next change has to
         // build on this one.
@@ -1114,6 +1183,17 @@ impl Session {
         self.send(Request::SetNotifyProps {
             notify_props: props,
         });
+    }
+
+    /// Shows others the user's time in `zone`, or in their phone's with `None`.
+    pub fn change_zone(&self, zone: Option<String>) {
+        let mut state = lock(&self.state);
+        let Some(props) = &state.zone_props else {
+            return;
+        };
+        let next = presence::chosen_zone(props, zone, presence::device_zone());
+        self.send(zone_request(next.clone()));
+        state.zone_props = Some(next);
     }
 
     pub fn load_older_mentions(&self) {
@@ -1758,6 +1838,10 @@ struct State {
     offers_mfa: (bool, bool),
     offers_tokens: bool,
     notifies_phones: bool,
+    sends_email: bool,
+    replies_by_itself: bool,
+    /// The user's time zone as the server has it, once it is known.
+    zone_props: Option<HashMap<String, String>>,
     /// The server may take reports of messages.
     takes_flags: bool,
     /// The server's license has banners in channels.
@@ -2310,6 +2394,8 @@ impl State {
                     self.offers_mfa = (server.mfa, server.mfa_required);
                     self.offers_tokens = server.access_tokens;
                     self.notifies_phones = server.push_notifications;
+                    self.sends_email = server.email_notifications;
+                    self.replies_by_itself = server.automatic_replies;
                     self.takes_flags = server.content_flagging;
                     self.ask_flagging();
                     let me = self.users.get(&self.me.id);
@@ -2332,9 +2418,8 @@ impl State {
                             presence::Presence::Online => Presence::Online,
                             presence::Presence::Away => Presence::Away,
                             presence::Presence::Dnd => Presence::Busy,
-                            presence::Presence::Offline | presence::Presence::OutOfOffice => {
-                                Presence::Offline
-                            }
+                            presence::Presence::Offline => Presence::Offline,
+                            presence::Presence::OutOfOffice => Presence::Out,
                         };
                         self.presence.insert(status.user_id.clone(), presence);
                     }
@@ -3889,6 +3974,33 @@ impl State {
         self.presence.get(user_id).copied().or_else(made_up)
     }
 
+    /// Tells the server the phone's time zone when it has another one, as
+    /// Mattermost's own app does, once each time the account opens.
+    fn know_zone(&mut self, user: &User) {
+        let first = self.zone_props.is_none();
+        self.zone_props = Some(user.timezone.clone());
+        if first
+            && !self.demo
+            && let Some(device) = presence::device_zone()
+            && let Some(next) = presence::automatic_zone_update(&user.timezone, &device)
+        {
+            self.sync.send(zone_request(next.clone()));
+            self.zone_props = Some(next);
+        }
+    }
+
+    fn zone_choice(&self) -> ZoneChoice {
+        let props = self.zone_props.as_ref();
+        let prop = |name: &str| props.and_then(|props| props.get(name));
+        let by_hand = prop("useAutomaticTimezone").is_some_and(|value| value == "false");
+        ZoneChoice {
+            picked: prop("manualTimezone")
+                .filter(|zone| by_hand && !zone.is_empty())
+                .cloned(),
+            phone: presence::device_zone(),
+        }
+    }
+
     /// Takes what the server says about the user.
     fn know_me(&mut self, user: &User) {
         self.email.clone_from(&user.email);
@@ -3899,6 +4011,7 @@ impl State {
         // Only the user's whole profile says what notifies them.
         if !user.notify_props.is_empty() {
             self.notify_props = user.notify_props.clone();
+            self.know_zone(user);
         }
         self.me = Me {
             id: user.id.clone(),
@@ -3917,6 +4030,7 @@ impl State {
             mfa,
             has_tokens,
             notify: self.my_notify(&user.username),
+            zone: self.zone_choice(),
             display: self.me.display.clone(),
             server_version: self.me.server_version.clone(),
             has_picture: user.last_picture_update > 0,
@@ -4436,6 +4550,16 @@ impl State {
             first_name: prop("first_name") == Some("true"),
             everyone: prop("channel").is_none_or(|value| value == "true"),
             keywords: keywords(username, props, KeywordList::Mention),
+            email: self
+                .sends_email
+                .then(|| prop("email").is_none_or(|value| value == "true")),
+            email_replies: prop("email_threads").is_none_or(|value| value == "all"),
+            auto_reply: self.replies_by_itself.then(|| AutoReply {
+                on: prop("auto_responder_active") == Some("true"),
+                message: prop("auto_responder_message")
+                    .unwrap_or_default()
+                    .to_owned(),
+            }),
         }
     }
 
@@ -5385,5 +5509,14 @@ impl Names {
             ("", first) => first.to_owned(),
             (nickname, _) => nickname.to_owned(),
         }
+    }
+}
+
+fn zone_request(timezone: HashMap<String, String>) -> Request {
+    Request::UpdateProfile {
+        patch: ProfilePatch {
+            timezone: Some(Box::new(timezone)),
+            ..ProfilePatch::default()
+        },
     }
 }

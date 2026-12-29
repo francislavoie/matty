@@ -78,7 +78,7 @@ class const OwnLinksScreen(final String channelId, {super.key}) extends Stateles
       body: links.isEmpty
           ? const EmptyNote('Keep links you need in this channel here. Only you see them.')
           : ListView.builder(
-              padding: .only(bottom: MediaQuery.paddingOf(context).bottom),
+              padding: rowsPadding(context),
               itemCount: links.length,
               itemBuilder: (context, index) {
                 final link = links[index];
@@ -163,7 +163,7 @@ class _OwnLinkScreenState extends State<OwnLinkScreen> with ForAccount {
     ),
     body: ListView(
       keyboardDismissBehavior: .onDrag,
-      padding: const .all(16),
+      padding: pagePadding(context),
       children: [
         LabeledField(
           label: 'Link',

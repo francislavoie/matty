@@ -196,7 +196,7 @@ class _BookmarksScreenState extends State<BookmarksScreen> with ForAccount {
         ? const EmptyNote('Links and files kept at the top of this channel will be listed here.')
         : ReorderableListView.builder(
             buildDefaultDragHandles: false,
-            padding: .only(bottom: MediaQuery.paddingOf(context).bottom),
+            padding: rowsPadding(context),
             itemCount: _rows.length,
             onReorderItem: _move,
             itemBuilder: (context, index) => _tile(context, index),
@@ -327,7 +327,7 @@ class _BookmarkScreenState extends State<BookmarkScreen> with ForAccount {
       ),
       body: ListView(
         keyboardDismissBehavior: .onDrag,
-        padding: const .all(16),
+        padding: pagePadding(context),
         children: [
           if (!_isFile) ...[
             LabeledField(

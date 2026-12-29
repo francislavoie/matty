@@ -176,6 +176,7 @@ class _SavedScreenState extends State<SavedScreen> {
               [] => const EmptyNote('Hold a message and choose Save to find it here later.'),
               _ => ListView.separated(
                 key: ValueKey(_done),
+                padding: rowsPadding(context),
                 itemCount: rows.length,
                 separatorBuilder: (_, _) => const Divider(),
                 itemBuilder: (context, index) =>
@@ -219,6 +220,7 @@ class _PinnedScreenState extends State<PinnedScreen> with Waits {
         'Hold a message and choose Pin to channel to keep it here for everyone.',
       ),
       final rows => ListView.separated(
+        padding: rowsPadding(context),
         itemCount: rows.length,
         separatorBuilder: (_, _) => const Divider(),
         itemBuilder: (context, index) => ActivityTile(
@@ -391,7 +393,7 @@ class _SearchScreenState extends State<SearchScreen> {
     final split = groups.indexWhere((row) => row is ListHeading && row.text == 'People');
     return ListView(
       keyboardDismissBehavior: .onDrag,
-      padding: const .only(bottom: 16),
+      padding: rowsPadding(context),
       children: [
         HomeRow(
           icon: LucideIcons.search,
@@ -493,10 +495,10 @@ class _SearchScreenState extends State<SearchScreen> {
       builder: (context, redraw) => SheetRows([
         const SheetTitle('Filters'),
         for (final only in _Only.values)
-          SwitchListTile.adaptive(
+          SwitchRow(
+            only.label,
+            about: only.about,
             value: _only.contains(only),
-            title: Text(only.label),
-            subtitle: only.about.isEmpty ? null : Text(only.about),
             onChanged: (on) {
               setState(() => on ? _only.add(only) : _only.remove(only));
               redraw(() {});
@@ -532,6 +534,7 @@ class _SearchScreenState extends State<SearchScreen> {
     return ListView.separated(
       key: ValueKey(_terms),
       keyboardDismissBehavior: .onDrag,
+      padding: rowsPadding(context),
       itemCount: shown.length + (more ? 1 : 0),
       separatorBuilder: (_, _) => const Divider(),
       itemBuilder: (context, index) {
@@ -741,7 +744,7 @@ class const _SearchHelp({
             ? IconButton(
                 tooltip: pinned ? 'Unpin “$terms”' : 'Pin “$terms”',
                 onPressed: () => core.pinSearch(terms, pin: !pinned),
-                icon: Icon(pinned ? LucideIcons.pinOff : LucideIcons.pin, size: 18),
+                icon: Icon(pinned ? LucideIcons.pinOff : LucideIcons.pin, size: 20),
               )
             : null,
         onTap: () => onSearch(terms),
@@ -762,7 +765,7 @@ class const _SearchHelp({
     final recent = core.recent.map((id) => rows[id]).nonNulls.take(5);
     return ListView(
       keyboardDismissBehavior: .onDrag,
-      padding: const .only(bottom: 16),
+      padding: rowsPadding(context),
       children: [
         if (recent.isNotEmpty) ...[
           const ListHeading('Recent'),
@@ -861,6 +864,7 @@ class const _Drafts() extends StatelessWidget {
       return const EmptyNote('No drafts.');
     }
     return ListView.separated(
+      padding: rowsPadding(context),
       itemCount: rows.length,
       separatorBuilder: (_, _) => const Divider(),
       itemBuilder: (context, index) {
@@ -1030,14 +1034,11 @@ Future<void> showPerson(
             crossAxisAlignment: .start,
             spacing: 8,
             children: [
-              Padding(
-                padding: const .only(top: 2),
-                child: Icon(
-                  LucideIcons.stickyNote,
-                  size: 16,
-                  color: ColorScheme.of(sheet).onSurfaceVariant,
-                  semanticLabel: 'Private note',
-                ),
+              LineIcon(
+                LucideIcons.stickyNote,
+                style: TextTheme.of(sheet).bodyMedium!,
+                color: ColorScheme.of(sheet).onSurfaceVariant,
+                label: 'Private note',
               ),
               Expanded(child: Text(note)),
             ],
@@ -1208,7 +1209,7 @@ class _NewMessageScreenState extends State<NewMessageScreen> with Waits {
           ),
           if (_chosen.isNotEmpty)
             SizedBox(
-              height: 48,
+              height: 44,
               child: ListView(
                 scrollDirection: .horizontal,
                 padding: const .symmetric(horizontal: 16),
@@ -1218,8 +1219,9 @@ class _NewMessageScreenState extends State<NewMessageScreen> with Waits {
                       Padding(
                         padding: const .only(right: 8),
                         child: InputChip(
+                          materialTapTargetSize: .shrinkWrap,
                           label: Text(person.name),
-                          deleteIcon: const Icon(LucideIcons.x, size: 18),
+                          deleteIcon: const Icon(LucideIcons.x, size: 20),
                           onDeleted: () => _choose(person.id),
                           deleteButtonTooltipMessage: 'Remove ${person.name}',
                         ),
@@ -1234,6 +1236,7 @@ class _NewMessageScreenState extends State<NewMessageScreen> with Waits {
                 ? const EmptyNote('Nobody has that name.')
                 : ListView.builder(
                     keyboardDismissBehavior: .onDrag,
+                    padding: rowsPadding(context),
                     itemCount: people.length,
                     itemBuilder: (context, index) {
                       final id = people[index].id;

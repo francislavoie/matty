@@ -6,7 +6,7 @@
 #   scripts/mobile run [arguments]   run the app (arguments go to `flutter run`)
 #   scripts/mobile bridge [--watch]  write the Dart code again after a change
 #                                    in crates/matty-mobile/src/api
-#   scripts/mobile check             the generated code, format and lints
+#   scripts/mobile check             the generated code, format, sizes and lints
 #   scripts/mobile build android     check that the Android app builds
 #   scripts/mobile build iphone      check that the iPhone app builds (on a Mac)
 #   scripts/mobile size              what the Android app's release is made of
@@ -65,6 +65,7 @@ check() {
 		exit 1
 	fi
 	dart format --output=none --set-exit-if-changed lib/*.dart hook tool
+	"$root/scripts/mobile-sizes.py"
 	flutter analyze
 }
 

@@ -2,6 +2,8 @@ import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'theme.dart';
+
 /// A labeled box to type in, with what is wrong below it.
 class const LabeledField({
   super.key,
@@ -92,7 +94,7 @@ class const LabeledField({
             hintText: hint,
             suffixIcon: end,
             suffixIconConstraints: const BoxConstraints(),
-            contentPadding: const .symmetric(horizontal: 12, vertical: 11),
+            contentPadding: const .symmetric(horizontal: 12, vertical: fieldInset),
             border: const OutlineInputBorder(borderRadius: .all(.circular(10)), borderSide: .none),
           ),
         ),
@@ -156,7 +158,7 @@ class const ChoiceBox(
                 child: Container(
                   constraints: const BoxConstraints(minHeight: 44),
                   // As far in as what is typed in a box.
-                  padding: const .symmetric(horizontal: 12, vertical: 11),
+                  padding: const .symmetric(horizontal: 12, vertical: fieldInset),
                   alignment: .centerLeft,
                   child: Text(
                     value.isEmpty ? hint : value,
@@ -171,12 +173,12 @@ class const ChoiceBox(
             IconButton(
               tooltip: 'Clear',
               onPressed: onClear,
-              icon: Icon(LucideIcons.x, size: 18, color: colors.onSurfaceVariant),
+              icon: Icon(LucideIcons.x, size: 20, color: colors.onSurfaceVariant),
             )
           else
             Padding(
               padding: const .only(right: 12),
-              child: Icon(icon, size: 18, color: colors.onSurfaceVariant),
+              child: Icon(icon, size: 20, color: colors.onSurfaceVariant),
             ),
         ],
       ),
@@ -240,7 +242,7 @@ class const ShownOnce(final String about, {super.key, required final Map<String,
     }
 
     Widget box(String name) => Container(
-      constraints: const BoxConstraints(minHeight: 48),
+      constraints: const BoxConstraints(minHeight: 44),
       padding: const .only(left: 12),
       decoration: BoxDecoration(
         color: ColorScheme.of(context).surfaceContainer,
@@ -250,7 +252,7 @@ class const ShownOnce(final String about, {super.key, required final Map<String,
         children: [
           Expanded(
             child: Padding(
-              padding: const .symmetric(vertical: 12),
+              padding: const .symmetric(vertical: fieldInset),
               child: Text(values[name]!, style: TextTheme.of(context).bodyLarge),
             ),
           ),

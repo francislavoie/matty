@@ -7,8 +7,10 @@ import 'package:material_ui/material_ui.dart';
 
 import 'core.dart';
 import 'files.dart';
+import 'form.dart';
 import 'sign_in.dart';
 import 'src/rust/api/rows.dart';
+import 'theme.dart';
 
 /// Someone's picture, or their initials until it arrives. A [webhook] has its
 /// own, or a sign that it is one.
@@ -17,7 +19,7 @@ class const Avatar({
   required final String userId,
   required final String name,
   final Webhook? webhook,
-  final double size = 36,
+  final double size = 40,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -223,14 +225,14 @@ class const PresenceDot(final Presence? presence, {super.key}) extends Stateless
       .online => dark ? const Color(0xff4cc26b) : const Color(0xff1f8a3b),
       .away => dark ? const Color(0xfff0b13c) : const Color(0xffb87400),
       .busy => colors.error,
-      .offline || null => colors.outline,
+      .offline || .out || null => colors.outline,
     };
     return SizedBox.square(
       dimension: 12,
       child: DecoratedBox(
         decoration: BoxDecoration(
           shape: .circle,
-          color: presence == .offline ? null : color,
+          color: presence == .offline || presence == .out ? null : color,
           border: .all(color: color, width: 2),
         ),
       ),
@@ -244,28 +246,73 @@ String? presenceWord(Presence? presence) => switch (presence) {
   .away => 'Away',
   .busy => 'Do not disturb',
   .offline => 'Offline',
+  .out => 'Out of office',
   null => null,
 };
 
 /// What a part of a list is about, and what can be done with all of it.
-class const ListHeading(final String text, {super.key, final Widget? end}) extends StatelessWidget {
+class const ListHeading(
+  final String text, {
+  super.key,
+
+  /// Something to know about all of it, below.
+  final String? about,
+  final Widget? end,
+}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: end == null ? const .fromLTRB(16, 16, 16, 4) : const .only(left: 16, top: 4, right: 4),
     child: Row(
       children: [
         Expanded(
-          child: Semantics(
-            header: true,
-            child: Text(
-              text,
-              style: TextTheme.of(context).labelLarge!
-                  .copyWith(color: ColorScheme.of(context).onSurfaceVariant),
-            ),
+          child: Column(
+            crossAxisAlignment: .start,
+            spacing: 4,
+            children: [
+              Semantics(
+                header: true,
+                child: Text(
+                  text,
+                  style: TextTheme.of(context).labelLarge!
+                      .copyWith(color: ColorScheme.of(context).onSurfaceVariant),
+                ),
+              ),
+              if (about case final about?) Note(about),
+            ],
           ),
         ),
         ?end,
       ],
+    ),
+  );
+}
+
+/// The space around rows that go from side to side of a screen. The last one
+/// ends 16 above the bottom, or above the line there that closes the app.
+EdgeInsets rowsPadding(BuildContext context, {double top = 0}) =>
+    .only(top: top, bottom: 16 + MediaQuery.paddingOf(context).bottom);
+
+/// The same around text and boxes to fill in.
+EdgeInsets pagePadding(BuildContext context) =>
+    .fromLTRB(16, 16, 16, 16 + MediaQuery.paddingOf(context).bottom);
+
+/// An icon at the start of small text that can have more lines. It is in the
+/// middle of the first one, however large the text.
+class const LineIcon(
+  final IconData icon, {
+  super.key,
+  required final TextStyle style,
+  final Color? color,
+  final double size = 16,
+  final String? label,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: MediaQuery.textScalerOf(context).scale(style.fontSize!) * style.height!,
+    child: OverflowBox(
+      maxHeight: .infinity,
+      fit: .deferToChild,
+      child: Icon(icon, size: size, color: color ?? style.color, semanticLabel: label),
     ),
   );
 }
@@ -357,7 +404,7 @@ class _SearchBoxState extends State<SearchBox> {
           hintText: widget.hint,
           prefixIcon: Padding(
             padding: const .only(left: 12, right: 8),
-            child: Icon(LucideIcons.search, size: 18, color: quiet),
+            child: Icon(LucideIcons.search, size: 20, color: quiet),
           ),
           prefixIconConstraints: const BoxConstraints(),
           suffixIcon: ValueListenableBuilder(
@@ -367,11 +414,11 @@ class _SearchBoxState extends State<SearchBox> {
                 : IconButton(
                     tooltip: 'Clear',
                     onPressed: _clear,
-                    icon: Icon(LucideIcons.x, size: 18, color: quiet),
+                    icon: Icon(LucideIcons.x, size: 20, color: quiet),
                   ),
           ),
           suffixIconConstraints: const BoxConstraints(),
-          contentPadding: const .symmetric(vertical: 11),
+          contentPadding: const .symmetric(vertical: fieldInset),
           border: const OutlineInputBorder(borderRadius: .all(.circular(10)), borderSide: .none),
         ),
       ),
@@ -460,7 +507,7 @@ class const NarrowBar(final List<Widget> children, {super.key}) extends Stateles
     heightFactor: 1,
     child: SingleChildScrollView(
       scrollDirection: .horizontal,
-      // With the buttons' own, their words are 16 from the side.
+      // Off the scale: with the buttons' own, their words are 16 from the side.
       padding: const .symmetric(horizontal: 6),
       child: Row(children: children),
     ),
@@ -495,8 +542,9 @@ class const MentionBadge(
         : Badge.count(
             count: count,
             largeSize: 20,
+            // Off the scale: a number of one digit makes a circle.
             padding: const .symmetric(horizontal: 6),
-            textStyle: const TextStyle(fontSize: 13, fontWeight: .w600),
+            textStyle: TextTheme.of(context).bodySmall!.copyWith(fontWeight: .w600),
           ),
   );
 }
@@ -539,7 +587,7 @@ class const LabeledLine(final String label, {super.key, final Color? color})
       container: true,
       header: true,
       child: Padding(
-        padding: const .fromLTRB(16, 12, 16, 2),
+        padding: const .fromLTRB(16, 12, 16, 4),
         child: Row(
           spacing: 12,
           children: [
@@ -647,8 +695,8 @@ class const ActionBoxes(
                             overflow: .ellipsis,
                             // Four fit side by side, so these grow only a little.
                             textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.2),
-                            style: TextTheme.of(context).labelMedium!.copyWith(
-                              letterSpacing: 0,
+                            style: TextTheme.of(context).bodySmall!.copyWith(
+                              fontWeight: .w500,
                               color: on ? colors.onPrimaryContainer : colors.onSurface,
                             ),
                           ),
@@ -814,7 +862,7 @@ class const SettingRow(
                   ],
                 ),
               ),
-              if (leads && onTap != null) Icon(LucideIcons.chevronRight, size: 18, color: quiet),
+              if (leads && onTap != null) Icon(LucideIcons.chevronRight, size: 16, color: quiet),
             ],
           ),
         ),
@@ -1274,12 +1322,39 @@ class const Setting({
   Widget build(BuildContext context) => Kept(
     value: value,
     onChanged: (on) => onChanged?.call(on),
-    builder: (value, change) => SwitchListTile.adaptive(
+    builder: (value, change) => SwitchRow(
+      title,
+      about: about,
+      icon: icon,
       value: value,
       onChanged: onChanged == null ? null : change,
-      secondary: icon == null ? null : Icon(icon, size: 20),
-      title: Text(title),
-      subtitle: Text(about),
     ),
+  );
+}
+
+/// Something to turn on and off. The switch has 4 around it, which are part of
+/// what a row keeps from its side.
+class const SwitchRow(
+  final String title, {
+  super.key,
+  final String about = '',
+  final IconData? icon,
+
+  /// It is among boxes to fill in, which have the space at the sides already.
+  final bool inForm = false,
+  required final bool value,
+
+  /// Null when it cannot be changed now.
+  required final ValueChanged<bool>? onChanged,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => SwitchListTile.adaptive(
+    contentPadding: inForm ? .zero : const .only(left: 16, right: 12),
+    minTileHeight: about.isEmpty ? 52 : 60,
+    value: value,
+    onChanged: onChanged,
+    secondary: icon == null ? null : Icon(icon, size: 20),
+    title: Text(title),
+    subtitle: about.isEmpty ? null : Text(about),
   );
 }

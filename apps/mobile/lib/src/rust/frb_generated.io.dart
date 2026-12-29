@@ -88,6 +88,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AuthorizedApp dco_decode_authorized_app(dynamic raw);
 
   @protected
+  AutoReply dco_decode_auto_reply(dynamic raw);
+
+  @protected
   BannerSettings dco_decode_banner_settings(dynamic raw);
 
   @protected
@@ -110,6 +113,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   AdminNote dco_decode_box_autoadd_admin_note(dynamic raw);
+
+  @protected
+  AutoReply dco_decode_box_autoadd_auto_reply(dynamic raw);
 
   @protected
   BannerSettings dco_decode_box_autoadd_banner_settings(dynamic raw);
@@ -702,6 +708,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AdminNote? dco_decode_opt_box_autoadd_admin_note(dynamic raw);
 
   @protected
+  AutoReply? dco_decode_opt_box_autoadd_auto_reply(dynamic raw);
+
+  @protected
   BannerSettings? dco_decode_opt_box_autoadd_banner_settings(dynamic raw);
 
   @protected
@@ -975,6 +984,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   WrittenPicture dco_decode_written_picture(dynamic raw);
 
   @protected
+  ZoneChoice dco_decode_zone_choice(dynamic raw);
+
+  @protected
   AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
 
   @protected
@@ -1029,6 +1041,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AuthorizedApp sse_decode_authorized_app(SseDeserializer deserializer);
 
   @protected
+  AutoReply sse_decode_auto_reply(SseDeserializer deserializer);
+
+  @protected
   BannerSettings sse_decode_banner_settings(SseDeserializer deserializer);
 
   @protected
@@ -1053,6 +1068,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   AdminNote sse_decode_box_autoadd_admin_note(SseDeserializer deserializer);
+
+  @protected
+  AutoReply sse_decode_box_autoadd_auto_reply(SseDeserializer deserializer);
 
   @protected
   BannerSettings sse_decode_box_autoadd_banner_settings(
@@ -1695,6 +1713,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  AutoReply? sse_decode_opt_box_autoadd_auto_reply(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BannerSettings? sse_decode_opt_box_autoadd_banner_settings(
     SseDeserializer deserializer,
   );
@@ -2002,6 +2025,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   WrittenPicture sse_decode_written_picture(SseDeserializer deserializer);
 
   @protected
+  ZoneChoice sse_decode_zone_choice(SseDeserializer deserializer);
+
+  @protected
   void sse_encode_AnyhowException(
     AnyhowException self,
     SseSerializer serializer,
@@ -2065,6 +2091,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_authorized_app(AuthorizedApp self, SseSerializer serializer);
 
   @protected
+  void sse_encode_auto_reply(AutoReply self, SseSerializer serializer);
+
+  @protected
   void sse_encode_banner_settings(
     BannerSettings self,
     SseSerializer serializer,
@@ -2100,6 +2129,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_admin_note(
     AdminNote self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_auto_reply(
+    AutoReply self,
     SseSerializer serializer,
   );
 
@@ -2923,6 +2958,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_auto_reply(
+    AutoReply? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_banner_settings(
     BannerSettings? self,
     SseSerializer serializer,
@@ -3308,6 +3349,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     WrittenPicture self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_zone_choice(ZoneChoice self, SseSerializer serializer);
 }
 
 // Section: wire_class

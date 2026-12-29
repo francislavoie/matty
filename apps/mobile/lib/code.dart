@@ -52,6 +52,7 @@ class _CodeTextState extends State<CodeText> {
 
   @override
   Widget build(BuildContext context) {
+    // Off the scale: code is read by its columns, so more of a line fits.
     final style = mono.copyWith(fontSize: 13, height: widget.height);
     final pieces = _read[(widget.language, widget.code)];
     if (pieces == null) return Text(widget.code, style: style);

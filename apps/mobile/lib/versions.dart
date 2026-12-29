@@ -31,7 +31,7 @@ class _VersionsScreenState extends State<VersionsScreen> with Waits, ForAccount 
     final id = widget.post.id;
     final core = Core.read(context);
     if (!mayGo('Restore it again.')) return;
-    rust.editMessage(account: account, postId: id, message: earlier.source);
+    rust.editMessage(account: account, postId: id, message: earlier.source, removed: const []);
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -44,7 +44,12 @@ class _VersionsScreenState extends State<VersionsScreen> with Waits, ForAccount 
             onPressed: () {
               // Another account can open while this shows.
               if (core.account != account) return;
-              rust.editMessage(account: account, postId: id, message: current.source);
+              rust.editMessage(
+                account: account,
+                postId: id,
+                message: current.source,
+                removed: const [],
+              );
             },
           ),
         ),
@@ -58,7 +63,7 @@ class _VersionsScreenState extends State<VersionsScreen> with Waits, ForAccount 
     body: switch (Core.of(context).versions[widget.post.id]) {
       null => waiting(),
       final rows => ListView.separated(
-        padding: .only(bottom: MediaQuery.paddingOf(context).bottom),
+        padding: rowsPadding(context),
         itemCount: rows.length,
         separatorBuilder: (_, _) => const Divider(),
         itemBuilder: (context, index) => _version(rows[index], index == 0 ? null : rows.first),

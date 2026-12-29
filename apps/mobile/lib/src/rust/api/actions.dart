@@ -558,16 +558,19 @@ bool forwardMessage({
   comment: comment,
 );
 
-/// Changes a message's text. The row changes once the server has it. False
-/// when the open account is not the one with the key `account`.
+/// Changes a message's text and takes the files with the ids `removed` off it.
+/// The row changes once the server has it. False when the open account is not
+/// the one with the key `account`.
 bool editMessage({
   required String account,
   required String postId,
   required String message,
+  required List<String> removed,
 }) => RustLib.instance.api.crateApiActionsEditMessage(
   account: account,
   postId: postId,
   message: message,
+  removed: removed,
 );
 
 /// Loads what one of the user's messages said before it was edited, which

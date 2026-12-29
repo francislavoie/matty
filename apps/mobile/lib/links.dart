@@ -291,7 +291,7 @@ class const LinkPreview(final Preview preview, {super.key}) extends StatelessWid
                 Expanded(
                   child: Column(
                     crossAxisAlignment: .start,
-                    spacing: 2,
+                    spacing: 4,
                     children: [
                       if (page.site.isNotEmpty)
                         Text(
@@ -343,7 +343,7 @@ class const LinkPreview(final Preview preview, {super.key}) extends StatelessWid
         padding: const .all(12),
         child: Column(
           crossAxisAlignment: .start,
-          spacing: 2,
+          spacing: 4,
           children: [
             Row(
               spacing: 8,

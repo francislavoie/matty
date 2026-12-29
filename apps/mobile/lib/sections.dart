@@ -107,7 +107,7 @@ Future<void> _tag(BuildContext context, ChannelRow row) async {
     chosen: row.tag?.name ?? '',
     // Its name is beside it.
     leading: (name) => ExcludeSemantics(
-      child: TagDot(tags.where((tag) => tag.name == name).firstOrNull, size: 14),
+      child: TagDot(tags.where((tag) => tag.name == name).firstOrNull, size: 16),
     ),
   );
   if (name != null) choices.tagChannel(channelId: row.id, tag: name);
@@ -239,7 +239,7 @@ class _SectionNameScreenState extends State<SectionNameScreen> {
         ],
       ),
       body: ListView(
-        padding: const .all(16),
+        padding: pagePadding(context),
         children: [
           LabeledField(
             label: 'Name',

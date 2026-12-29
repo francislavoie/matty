@@ -49,7 +49,7 @@ class _DetailsScreenState extends State<DetailsScreen> with Waits {
         null => waiting(),
         [] => const EmptyNote('Nothing more is known about them.'),
         final rows => ListView(
-          padding: const .symmetric(vertical: 8),
+          padding: rowsPadding(context),
           children: [
             for (final rust.Detail(:label, :value, :link) in rows)
               ListTile(

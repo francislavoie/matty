@@ -454,7 +454,7 @@ class const TeamTitle({super.key}) extends StatelessWidget {
             style: TextTheme.of(context).titleLarge,
           ),
         ),
-        Icon(LucideIcons.chevronDown, size: 18, color: colors.onSurfaceVariant),
+        Icon(LucideIcons.chevronDown, size: 16, color: colors.onSurfaceVariant),
         Semantics(
           label: 'Other servers',
           child: UnreadMark(mentions: waiting, unread: servers.any(core.isUnread)),
@@ -612,6 +612,7 @@ class _MessagesTabState extends State<MessagesTab> {
                       : const EmptyNote('Nobody has that name.')
                 : ListView.builder(
                     keyboardDismissBehavior: .onDrag,
+                    padding: rowsPadding(context),
                     itemCount: rows.length + others.length,
                     itemBuilder: (context, index) => index < rows.length
                         ? MessageTile(rows[index])

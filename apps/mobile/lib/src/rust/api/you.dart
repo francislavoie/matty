@@ -76,6 +76,26 @@ Future<bool> removePicture({required String account}) =>
 Future<void> changeMyNotify({required MyNotifyChange change}) =>
     RustLib.instance.api.crateApiYouChangeMyNotify(change: change);
 
+/// Has the server send the user a test notification, as a direct message from
+/// its system bot.
+Future<void> sendTestNotification() =>
+    RustLib.instance.api.crateApiYouSendTestNotification();
+
+/// Shows others the user's time in `zone`, or in their phone's with `None`.
+Future<void> changeZone({String? zone}) =>
+    RustLib.instance.api.crateApiYouChangeZone(zone: zone);
+
+/// Every time zone there is to pick, sorted.
+Future<List<String>> zones() => RustLib.instance.api.crateApiYouZones();
+
+/// How many bytes the pictures and files take that the phone keeps of the open
+/// account. All of them can be loaded again.
+Future<PlatformInt64> storageUsed() =>
+    RustLib.instance.api.crateApiYouStorageUsed();
+
+/// Deletes those.
+Future<void> freeStorage() => RustLib.instance.api.crateApiYouFreeStorage();
+
 /// Changes how the user wants things shown, on their other devices too.
 Future<void> changeDisplay({required DisplayChange change}) =>
     RustLib.instance.api.crateApiYouChangeDisplay(change: change);

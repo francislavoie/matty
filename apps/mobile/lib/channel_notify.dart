@@ -27,7 +27,6 @@ class const ChannelNotifyScreen(final ChannelRow channel, {super.key}) extends S
     final notify = core.about[row.id]?.notify;
     // Without threads, a reply is a message like any other.
     final threads = core.me?.display.threads ?? true;
-    final text = TextTheme.of(context);
 
     /// Changes one thing, unless the channel is muted: then nothing counts.
     ValueChanged<T>? change<T>(NotifyChange Function(T) to) => row.muted || notify == null
@@ -37,23 +36,14 @@ class const ChannelNotifyScreen(final ChannelRow channel, {super.key}) extends S
     return Screen(
       appBar: AppBar(titleSpacing: 0, title: const Text('Notifications'), bottom: const BarLine()),
       body: ListView(
-        padding: const .symmetric(vertical: 16),
+        padding: rowsPadding(context),
         children: [
           if (row.muted)
             const Padding(
-              padding: .fromLTRB(16, 0, 16, 16),
+              padding: .fromLTRB(16, 16, 16, 0),
               child: Note('This channel is muted. These settings are off until you unmute it.'),
             ),
-          Padding(
-            padding: const .fromLTRB(16, 0, 16, 4),
-            child: Semantics(
-              header: true,
-              child: Text(
-                'Notify my phone about',
-                style: text.labelLarge!.copyWith(color: ColorScheme.of(context).onSurfaceVariant),
-              ),
-            ),
-          ),
+          const ListHeading('Notify my phone about'),
           Kept<NotifyLevel?>(
             value: notify?.level,
             onChanged: (level) => change(NotifyChange.level)?.call(level),
@@ -151,7 +141,7 @@ class _ChannelWordsScreenState extends State<ChannelWordsScreen> {
       ),
       body: ListView(
         keyboardDismissBehavior: .onDrag,
-        padding: const .symmetric(vertical: 16),
+        padding: rowsPadding(context, top: 16),
         children: [
           const Padding(
             padding: .symmetric(horizontal: 16),
@@ -175,7 +165,7 @@ class _ChannelWordsScreenState extends State<ChannelWordsScreen> {
               ),
             ),
           Padding(
-            padding: const .fromLTRB(16, 12, 16, 0),
+            padding: const .fromLTRB(16, 16, 16, 0),
             child: LabeledField(
               label: 'Add a word',
               controller: _word,

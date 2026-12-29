@@ -44,7 +44,7 @@ class const AboutScreen({super.key}) extends StatelessWidget {
     return Screen(
       appBar: AppBar(titleSpacing: 0, title: const Text('About Matty'), bottom: const BarLine()),
       body: ListView(
-        padding: const .symmetric(vertical: 8),
+        padding: rowsPadding(context),
         children: [
           const SettingRow(LucideIcons.info, 'Version', value: version),
           if (server.isNotEmpty) SettingRow(LucideIcons.server, 'Server', value: server),

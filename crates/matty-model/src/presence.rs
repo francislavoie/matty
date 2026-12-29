@@ -53,6 +53,61 @@ impl Presence {
     }
 }
 
+/// The zone this device is set to, by its IANA name.
+pub fn device_zone() -> Option<String> {
+    jiff::tz::TimeZone::system().iana_name().map(str::to_owned)
+}
+
+/// Every zone a user may pick, by IANA name, sorted.
+pub fn zones() -> Vec<String> {
+    let mut zones: Vec<String> = jiff::tz::db()
+        .available()
+        .map(|name| name.as_str().to_owned())
+        .filter(|name| name.contains('/') && !name.starts_with("Etc/"))
+        .collect();
+    zones.sort_unstable();
+    zones.dedup();
+    zones
+}
+
+/// The `timezone` props that tell the server the device's zone, as the
+/// official clients send at start (#1016): `None` when the user picked a
+/// zone by hand or the server already has this one.
+pub fn automatic_zone_update(
+    props: &HashMap<String, String>,
+    device: &str,
+) -> Option<HashMap<String, String>> {
+    let automatic = props.get("useAutomaticTimezone").map(String::as_str);
+    if automatic == Some("false") || device.is_empty() {
+        return None;
+    }
+    if automatic == Some("true")
+        && props.get("automaticTimezone").map(String::as_str) == Some(device)
+    {
+        return None;
+    }
+    Some(chosen_zone(props, None, Some(device.to_owned())))
+}
+
+/// The `timezone` props once the user picks `zone`, or the device's with
+/// `None`.
+pub fn chosen_zone(
+    props: &HashMap<String, String>,
+    zone: Option<String>,
+    device: Option<String>,
+) -> HashMap<String, String> {
+    let mut next = props.clone();
+    next.insert("useAutomaticTimezone".into(), zone.is_none().to_string());
+    match zone {
+        Some(zone) => next.insert("manualTimezone".into(), zone),
+        None => device.and_then(|device| next.insert("automaticTimezone".into(), device)),
+    };
+    // The server takes all three or none.
+    next.entry("automaticTimezone".into()).or_default();
+    next.entry("manualTimezone".into()).or_default();
+    next
+}
+
 /// The zone a user's `timezone` props name: the automatic one when they
 /// chose it, else the manual one; `None` when neither is set.
 pub fn time_zone(props: &HashMap<String, String>) -> Option<&str> {

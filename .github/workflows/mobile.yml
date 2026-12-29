@@ -10,6 +10,7 @@ on:
       - 'apps/mobile/**'
       - 'crates/matty-mobile/**'
       - 'scripts/mobile'
+      - 'scripts/mobile-sizes.py'
       - '.github/workflows/mobile.yml'
   push:
     branches: [master]

@@ -42,7 +42,7 @@ class _OwnEmojiScreenState extends State<OwnEmojiScreen> with ForAccount {
       appBar: AppBar(
         titleSpacing: 0,
         title: const Text('Custom emoji'),
-        bottom: const BarLine(),
+        bottom: all.isEmpty ? const BarLine() : null,
         actions: [
           BarButton(
             'Add',
@@ -57,7 +57,6 @@ class _OwnEmojiScreenState extends State<OwnEmojiScreen> with ForAccount {
           ? const EmptyNote('Add a picture that everyone on this server can use as an emoji.')
           : Column(
               children: [
-                const SizedBox(height: 8),
                 SearchBox(
                   'Search custom emoji',
                   onChanged: (text) => setState(() => _filter = text.trim().toLowerCase()),
@@ -67,7 +66,7 @@ class _OwnEmojiScreenState extends State<OwnEmojiScreen> with ForAccount {
                       ? const EmptyNote('No emoji has that name.')
                       : ListView.builder(
                           keyboardDismissBehavior: .onDrag,
-                          padding: .only(bottom: 16 + MediaQuery.paddingOf(context).bottom),
+                          padding: rowsPadding(context),
                           itemCount: found.length,
                           itemBuilder: (context, index) {
                             final emoji = found[index];
@@ -75,9 +74,9 @@ class _OwnEmojiScreenState extends State<OwnEmojiScreen> with ForAccount {
                               key: ValueKey(emoji.id),
                               contentPadding: const .only(left: 16, right: 4),
                               leading: SizedBox.square(
-                                dimension: 28,
+                                dimension: 24,
                                 child: Core.of(context).customEmoji.containsKey(emoji.name)
-                                    ? EmojiGlyph(name: emoji.name, emoji: '', size: 28)
+                                    ? EmojiGlyph(name: emoji.name, emoji: '', size: 24)
                                     : null,
                               ),
                               title: Text(':${emoji.name}:', maxLines: 1, overflow: .ellipsis),
@@ -166,7 +165,7 @@ class _NewEmojiScreenState extends State<NewEmojiScreen> with ForAccount {
           ),
           body: ListView(
             keyboardDismissBehavior: .onDrag,
-            padding: const .all(16),
+            padding: pagePadding(context),
             children: [
               Row(
                 spacing: 12,

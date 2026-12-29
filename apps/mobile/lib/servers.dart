@@ -60,8 +60,9 @@ class const ServersScreen({super.key}) extends StatelessWidget {
     final accounts = core.accounts;
     final colors = ColorScheme.of(context);
     return Screen(
-      appBar: AppBar(titleSpacing: 0, title: const Text('Servers')),
+      appBar: AppBar(titleSpacing: 0, title: const Text('Servers'), bottom: const BarLine()),
       body: ListView(
+        padding: rowsPadding(context),
         children: [
           for (final account in accounts.all)
             ListTile(

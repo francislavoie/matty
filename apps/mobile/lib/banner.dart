@@ -41,13 +41,14 @@ class _BannerLineState extends State<BannerLine> {
                 ),
               ),
             ),
-            if (widget.onClose case final close?)
+            if (widget.onClose case final close?) ...[
               IconButton(
                 tooltip: 'Close announcement',
                 onPressed: close,
-                visualDensity: .compact,
-                icon: Icon(LucideIcons.x, size: 18, color: words),
+                icon: Icon(LucideIcons.x, size: 20, color: words),
               ),
+              const SizedBox(width: 4),
+            ],
           ],
         ),
       ),

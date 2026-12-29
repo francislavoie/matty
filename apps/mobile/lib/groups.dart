@@ -107,6 +107,7 @@ class _GroupsScreenState extends State<GroupsScreen> {
                   )
                 : ListView.builder(
                     keyboardDismissBehavior: .onDrag,
+                    padding: rowsPadding(context),
                     itemCount: rows.length,
                     itemBuilder: (context, index) => _GroupTile(
                       rows[index],
@@ -137,7 +138,7 @@ class const _GroupTile(final rust.GroupRow group, {required final VoidCallback o
         semanticsLabel: group.archived ? null : '${group.people} people',
         style: group.archived
             ? text.labelLarge!.copyWith(color: ColorScheme.of(context).primary)
-            : text.bodySmall!.copyWith(color: ColorScheme.of(context).onSurfaceVariant),
+            : text.bodyMedium!.copyWith(color: ColorScheme.of(context).onSurfaceVariant),
       ),
       onTap: onTap,
     );

@@ -3654,18 +3654,8 @@ impl MainWindow {
                 let Some(me) = live.me_user() else {
                     return;
                 };
-                let mut timezone = me.timezone.clone();
-                if value == "automatic" {
-                    timezone.insert("useAutomaticTimezone".into(), "true".into());
-                    if let Some(device) = profile::device_zone() {
-                        timezone.insert("automaticTimezone".into(), device);
-                    }
-                } else {
-                    timezone.insert("useAutomaticTimezone".into(), "false".into());
-                    timezone.insert("manualTimezone".into(), value.to_string());
-                }
-                timezone.entry("automaticTimezone".into()).or_default();
-                timezone.entry("manualTimezone".into()).or_default();
+                let zone = (value != "automatic").then(|| value.to_string());
+                let timezone = profile::chosen_zone(&me.timezone, zone, profile::device_zone());
                 live.send(Request::UpdateProfile {
                     patch: matty_api::ProfilePatch {
                         timezone: Some(Box::new(timezone)),

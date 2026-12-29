@@ -57,6 +57,7 @@ class _ActivityListState extends State<ActivityList> {
       mergeSort(rows, compare: (a, b) => (b.pinnedAt ?? 0).compareTo(a.pinnedAt ?? 0));
     }
     return ListView.separated(
+      padding: rowsPadding(context),
       itemCount: folds.length + rows.length + (widget.more == null ? 0 : 1),
       separatorBuilder: (_, _) => const Divider(),
       itemBuilder: (context, index) => switch (index - folds.length) {
@@ -76,7 +77,7 @@ class _ActivityListState extends State<ActivityList> {
     return SheetAction(
       fold.icon,
       '$count ${fold.label}',
-      trailing: Icon(open ? LucideIcons.chevronUp : LucideIcons.chevronDown, size: 20),
+      trailing: Icon(open ? LucideIcons.chevronUp : LucideIcons.chevronDown, size: 16),
       onTap: () => setState(() => open ? _open.remove(fold) : _open.add(fold)),
     );
   }
@@ -438,15 +439,12 @@ class const _Mark(final IconData icon, final String label, {final bool late = fa
       color: late ? ColorScheme.of(context).error : ColorScheme.of(context).onSurfaceVariant,
     );
     return Padding(
-      padding: const .only(top: 2),
+      padding: const .only(top: 4),
       child: Row(
         crossAxisAlignment: .start,
         spacing: 8,
         children: [
-          Padding(
-            padding: const .only(top: 2),
-            child: Icon(icon, size: 14, color: quiet.color),
-          ),
+          LineIcon(icon, style: quiet),
           Expanded(child: Text(label, style: quiet)),
         ],
       ),

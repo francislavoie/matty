@@ -22,12 +22,16 @@ look like the chat apps people already know, and need no learning.
   fit text at twice the size.
 - Text is 28 for a tab's title, 20 for the team, 17 for a channel's title, 16
   for messages and rows, 14 for headers and counts, and 13 for times. Boxes to
-  type in are 44 high, bars 52, the tab bar 54, a row
-  of filters 32 as on the iPhone (with a 44 high tap area) and icons 20 or 24.
-  Use these before adding a new size.
-- Space is 4, 8, 12, 16, 24 or 32. A screen and a sheet keep 16 from their
-  sides, and 24 when there is only something to fill in, in their middle. What
-  a row says begins at 52 after an icon and at 68 after a picture.
+  type in are 44 high, bars 52, the tab bar 54, and a pill or a row of filters
+  is seen 32 high with 44 to tap.
+- Everything has one scale, written out above `mattyTheme` in
+  `lib/theme.dart`: space, the heights of rows, icons, pictures and corners.
+  `scripts/mobile-sizes.py` rejects any other size, unless a comment there
+  starts with `Off the scale:` and gives the reason.
+- A list or a page ends with `rowsPadding` or `pagePadding`, which keep it
+  clear of the home indicator. A line of small text with an icon is a
+  `LineIcon`, a heading over rows a `ListHeading` and a switch a `SwitchRow` or
+  a `Setting`, so that each is spaced once, in `lib/parts.dart`.
 - Icons come from Lucide (`LucideIcons`), not Material's `Icons`.
 
 ## Run it
@@ -309,7 +313,8 @@ says what is in it. Look before and after adding a package or a file.
 
 `Check` runs the Rust side's lints with every other crate's. On a pull request
 that touches the app or its bridge, the `Mobile` workflow runs `scripts/mobile
-check`: the generated code is up to date, formatting and `flutter analyze`.
+check`: the generated code is up to date, formatting, sizes and `flutter
+analyze`.
 
 The phone app has no tests of its own for now (Arya's decision, 25 December
 2026). They come back together once the app is in good shape, so do not add any

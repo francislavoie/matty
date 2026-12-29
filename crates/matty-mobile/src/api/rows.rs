@@ -581,6 +581,8 @@ pub struct Me {
     pub has_apps: bool,
     /// What notifies them.
     pub notify: MyNotify,
+    /// Their time zone.
+    pub zone: ZoneChoice,
     /// How they want things shown.
     pub display: Display,
     /// What their server runs, such as "Mattermost 10.5.0, Team Edition".
@@ -924,6 +926,8 @@ pub enum Presence {
     Busy,
     /// Not here.
     Offline,
+    /// Out of office: an automatic reply is on. Only the server sets it.
+    Out,
 }
 
 /// A message the user began and has not sent.
@@ -1231,6 +1235,33 @@ pub struct MyNotify {
     pub everyone: bool,
     /// So do these words.
     pub keywords: Vec<String>,
+    /// The server emails about mentions and direct messages while they are
+    /// away. `None` when it sends no such emails.
+    pub email: Option<bool>,
+    /// It also does about every reply in threads they follow.
+    pub email_replies: bool,
+    /// What answers direct messages for them. `None` when the server has no
+    /// automatic replies.
+    pub auto_reply: Option<AutoReply>,
+}
+
+/// What the server answers direct messages with while someone is out of office.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AutoReply {
+    /// It does now.
+    pub on: bool,
+    /// The words. Empty until the user writes some.
+    pub message: String,
+}
+
+/// The time zone others see the user in.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ZoneChoice {
+    /// The one they picked, such as "Europe/Berlin". `None` when it follows
+    /// their phone.
+    pub picked: Option<String>,
+    /// The phone's, when it says.
+    pub phone: Option<String>,
 }
 
 /// How present the user may be for their phones to be notified.
@@ -1262,6 +1293,12 @@ pub enum MyNotifyChange {
     AddKeywords(String),
     /// Takes one of `keywords` out.
     RemoveKeyword(String),
+    /// Its `email`.
+    Email(bool),
+    /// Its `email_replies`.
+    EmailReplies(bool),
+    /// Its `auto_reply`.
+    AutoReply(AutoReply),
 }
 
 /// How the user wants things shown, in all of Mattermost's apps.

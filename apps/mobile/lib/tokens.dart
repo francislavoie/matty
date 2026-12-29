@@ -67,7 +67,7 @@ class _TokensScreenState extends State<TokensScreen> with Waits {
       body: tokens == null
           ? waiting()
           : ListView(
-              padding: const .only(bottom: 16),
+              padding: rowsPadding(context),
               children: [
                 const Padding(
                   padding: .all(16),
@@ -133,7 +133,7 @@ class _NewTokenScreenState extends State<NewTokenScreen> {
     appBar: AppBar(titleSpacing: 0, title: const Text('Create token'), bottom: const BarLine()),
     body: ListView(
       keyboardDismissBehavior: .onDrag,
-      padding: const .all(16),
+      padding: pagePadding(context),
       children: [
         Column(
           crossAxisAlignment: .stretch,

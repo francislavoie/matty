@@ -5,6 +5,7 @@ import 'core.dart';
 import 'parts.dart';
 import 'src/rust/api/rows.dart';
 import 'src/rust/api/suggestions.dart';
+import 'theme.dart';
 
 const _standard = SendPriority(ack: false, persistent: false);
 
@@ -38,7 +39,7 @@ class const PriorityTag(
             .important => LucideIcons.circleAlert,
             .urgent => LucideIcons.triangleAlert,
           },
-          size: 14,
+          size: 16,
           color: color,
         ),
         Flexible(
@@ -101,23 +102,22 @@ class _PrioritySheetState extends State<_PrioritySheet> {
         ),
       if (widget.asksAck || _every != null) const Divider(),
       if (widget.asksAck)
-        SwitchListTile.adaptive(
+        SwitchRow(
+          'Request acknowledgement',
+          about: 'Those who read it can say that they have.',
           value: _ack,
           onChanged: (ack) => setState(() => _ack = ack),
-          title: const Text('Request acknowledgement'),
-          subtitle: const Text('Those who read it can say that they have.'),
         ),
       if (_every case final every?)
-        SwitchListTile.adaptive(
+        SwitchRow(
+          'Keep notifying',
+          about:
+              'For urgent messages. Notifies people every '
+              '${every == 1 ? 'minute' : '$every minutes'} until they acknowledge it or reply.',
           value: _persistent && _chosen == .urgent,
           onChanged: _chosen == .urgent
               ? (persistent) => setState(() => _persistent = persistent)
               : null,
-          title: const Text('Keep notifying'),
-          subtitle: Text(
-            'For urgent messages. Notifies people every '
-            '${every == 1 ? 'minute' : '$every minutes'} until they acknowledge it or reply.',
-          ),
         ),
       SheetButton(
         'Done',
@@ -146,7 +146,7 @@ class const ChosenPriority(final String channelId, final SendPriority priority, 
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 44),
                 child: Padding(
-                  padding: const .only(left: 10),
+                  padding: const .only(left: besideButton),
                   child: Align(
                     alignment: .centerLeft,
                     heightFactor: 1,

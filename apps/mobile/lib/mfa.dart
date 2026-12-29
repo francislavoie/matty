@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'core.dart';
 import 'form.dart';
 import 'parts.dart';
+import 'theme.dart';
 import 'src/rust/api/you.dart' as rust;
 
 /// Turns multi-factor authentication on: a key goes into an authenticator app,
@@ -86,7 +87,7 @@ class _MfaScreenState extends State<MfaScreen> with Waits {
         null => waiting(),
         final made => ListView(
           keyboardDismissBehavior: .onDrag,
-          padding: const .all(16),
+          padding: pagePadding(context),
           children: [
             Column(
               crossAxisAlignment: .stretch,
@@ -106,7 +107,7 @@ class _MfaScreenState extends State<MfaScreen> with Waits {
                     children: [
                       Expanded(
                         child: Padding(
-                          padding: const .symmetric(vertical: 12),
+                          padding: const .symmetric(vertical: fieldInset),
                           child: Semantics(
                             label: 'Key',
                             child: Text(_inFours(made.key), style: text.bodyLarge),

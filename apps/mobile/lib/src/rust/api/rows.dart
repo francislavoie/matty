@@ -19,7 +19,7 @@ import 'teams.dart';
 part 'rows.freezed.dart';
 
 // These functions are ignored because they are not marked as `pub`: `again`, `server_name`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`
 
 /// Lets a script act as the user.
 class AccessToken {
@@ -354,6 +354,31 @@ class AuthorizedApp {
           name == other.name &&
           description == other.description &&
           homepage == other.homepage;
+}
+
+/// What the server answers direct messages with while someone is out of office.
+class AutoReply {
+  /// It does now.
+  final bool on_;
+
+  /// The words. Empty until the user writes some.
+  final String message;
+
+  const AutoReply({required this.on_, required this.message});
+
+  static Future<AutoReply> default_() =>
+      RustLib.instance.api.crateApiRowsAutoReplyDefault();
+
+  @override
+  int get hashCode => on_.hashCode ^ message.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is AutoReply &&
+          runtimeType == other.runtimeType &&
+          on_ == other.on_ &&
+          message == other.message;
 }
 
 /// A channel's banner, to change it.
@@ -2430,6 +2455,9 @@ class Me {
   /// What notifies them.
   final MyNotify notify;
 
+  /// Their time zone.
+  final ZoneChoice zone;
+
   /// How they want things shown.
   final Display display;
 
@@ -2503,6 +2531,7 @@ class Me {
     required this.hasDetails,
     required this.hasApps,
     required this.notify,
+    required this.zone,
     required this.display,
     required this.serverVersion,
     required this.hasPicture,
@@ -2541,6 +2570,7 @@ class Me {
       hasDetails.hashCode ^
       hasApps.hashCode ^
       notify.hashCode ^
+      zone.hashCode ^
       display.hashCode ^
       serverVersion.hashCode ^
       hasPicture.hashCode ^
@@ -2579,6 +2609,7 @@ class Me {
           hasDetails == other.hasDetails &&
           hasApps == other.hasApps &&
           notify == other.notify &&
+          zone == other.zone &&
           display == other.display &&
           serverVersion == other.serverVersion &&
           hasPicture == other.hasPicture &&
@@ -2672,6 +2703,17 @@ class MyNotify {
   /// So do these words.
   final List<String> keywords;
 
+  /// The server emails about mentions and direct messages while they are
+  /// away. `None` when it sends no such emails.
+  final bool? email;
+
+  /// It also does about every reply in threads they follow.
+  final bool emailReplies;
+
+  /// What answers direct messages for them. `None` when the server has no
+  /// automatic replies.
+  final AutoReply? autoReply;
+
   const MyNotify({
     required this.toPhones,
     required this.level,
@@ -2680,6 +2722,9 @@ class MyNotify {
     required this.firstName,
     required this.everyone,
     required this.keywords,
+    this.email,
+    required this.emailReplies,
+    this.autoReply,
   });
 
   static Future<MyNotify> default_() =>
@@ -2693,7 +2738,10 @@ class MyNotify {
       replies.hashCode ^
       firstName.hashCode ^
       everyone.hashCode ^
-      keywords.hashCode;
+      keywords.hashCode ^
+      email.hashCode ^
+      emailReplies.hashCode ^
+      autoReply.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -2706,7 +2754,10 @@ class MyNotify {
           replies == other.replies &&
           firstName == other.firstName &&
           everyone == other.everyone &&
-          keywords == other.keywords;
+          keywords == other.keywords &&
+          email == other.email &&
+          emailReplies == other.emailReplies &&
+          autoReply == other.autoReply;
 }
 
 @freezed
@@ -2736,6 +2787,17 @@ sealed class MyNotifyChange with _$MyNotifyChange {
   /// Takes one of `keywords` out.
   const factory MyNotifyChange.removeKeyword(String field0) =
       MyNotifyChange_RemoveKeyword;
+
+  /// Its `email`.
+  const factory MyNotifyChange.email(bool field0) = MyNotifyChange_Email;
+
+  /// Its `email_replies`.
+  const factory MyNotifyChange.emailReplies(bool field0) =
+      MyNotifyChange_EmailReplies;
+
+  /// Its `auto_reply`.
+  const factory MyNotifyChange.autoReply(AutoReply field0) =
+      MyNotifyChange_AutoReply;
 }
 
 /// What people are called. One without that name has the next: a nickname, a
@@ -3428,6 +3490,9 @@ enum Presence {
 
   /// Not here.
   offline,
+
+  /// Out of office: an automatic reply is on. Only the server sets it.
+  out,
 }
 
 @freezed
@@ -4261,4 +4326,30 @@ class WrittenPicture {
           image == other.image &&
           url == other.url &&
           disguise == other.disguise;
+}
+
+/// The time zone others see the user in.
+class ZoneChoice {
+  /// The one they picked, such as "Europe/Berlin". `None` when it follows
+  /// their phone.
+  final String? picked;
+
+  /// The phone's, when it says.
+  final String? phone;
+
+  const ZoneChoice({this.picked, this.phone});
+
+  static Future<ZoneChoice> default_() =>
+      RustLib.instance.api.crateApiRowsZoneChoiceDefault();
+
+  @override
+  int get hashCode => picked.hashCode ^ phone.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ZoneChoice &&
+          runtimeType == other.runtimeType &&
+          picked == other.picked &&
+          phone == other.phone;
 }

@@ -334,47 +334,17 @@ pub fn clock_elsewhere(zone: &str, viewer: &TimeZone, at: Timestamp) -> Option<(
     ))
 }
 
-/// The zone this device is set to, by its IANA name.
-pub fn device_zone() -> Option<String> {
-    TimeZone::system().iana_name().map(str::to_owned)
-}
+pub use matty_model::presence::{automatic_zone_update, chosen_zone, device_zone};
 
 /// Every zone a user may pick, by IANA name, sorted.
 pub fn zones() -> &'static [&'static str] {
     static ZONES: OnceLock<Vec<&'static str>> = OnceLock::new();
     ZONES.get_or_init(|| {
-        let mut zones: Vec<&'static str> = jiff::tz::db()
-            .available()
-            .map(|name| &*Box::leak(name.as_str().to_owned().into_boxed_str()))
-            .filter(|name| name.contains('/') && !name.starts_with("Etc/")) // i18n-ignore: a zone prefix
-            .collect();
-        zones.sort_unstable();
-        zones.dedup();
-        zones
+        matty_model::presence::zones()
+            .into_iter()
+            .map(|name| &*Box::leak(name.into_boxed_str()))
+            .collect()
     })
-}
-
-/// The `timezone` props that tell the server the device's zone, as the
-/// official clients send at start (#1016): `None` when the user picked a
-/// zone by hand or the server already has this one.
-pub fn automatic_zone_update(
-    props: &HashMap<String, String>,
-    device: &str,
-) -> Option<HashMap<String, String>> {
-    let automatic = props.get("useAutomaticTimezone").map(String::as_str);
-    if automatic == Some("false") || device.is_empty() {
-        return None;
-    }
-    if automatic == Some("true")
-        && props.get("automaticTimezone").map(String::as_str) == Some(device)
-    {
-        return None;
-    }
-    let mut next = props.clone();
-    next.insert("useAutomaticTimezone".into(), "true".into());
-    next.insert("automaticTimezone".into(), device.into());
-    next.entry("manualTimezone".into()).or_default();
-    Some(next)
 }
 
 /// The zone a user's `timezone` props name: the automatic one when they

@@ -19,7 +19,7 @@ class const DisplayScreen({super.key}) extends StatelessWidget {
     return Screen(
       appBar: AppBar(titleSpacing: 0, title: const Text('Display'), bottom: const BarLine()),
       body: ListView(
-        padding: const .only(bottom: 16),
+        padding: rowsPadding(context),
         children: [
           const ListHeading('Names and times'),
           if (display.names case final names?)
@@ -44,6 +44,28 @@ class const DisplayScreen({super.key}) extends StatelessWidget {
               (Clock.hours24, '24-hour'),
             ],
             onChanged: change(DisplayChange.clock),
+          ),
+          Kept(
+            value: core.me!.zone.picked,
+            onChanged: (zone) => rust.changeZone(zone: zone),
+            builder: (picked, change) => SettingRow(
+              LucideIcons.globe,
+              'Time zone',
+              value: picked == null ? 'Same as phone' : zoneName(picked),
+              onTap: !core.online
+                  ? null
+                  : () async {
+                      final zones = await rust.zones();
+                      if (!context.mounted) return;
+                      final chosen = await Navigator.push(
+                        context,
+                        MaterialPageRoute<(String?,)>(
+                          builder: (_) => ZoneScreen(zones, core.me!.zone.phone, chosen: picked),
+                        ),
+                      );
+                      if (chosen case (final zone,)) change(zone);
+                    },
+            ),
           ),
           const Divider(),
           const ListHeading('Messages'),
@@ -88,6 +110,68 @@ class const DisplayScreen({super.key}) extends StatelessWidget {
             about: 'Unread channels gather at the top.',
             value: display.groupUnreads,
             onChanged: change(DisplayChange.groupUnreads),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// `America/New York`.
+String zoneName(String zone) => zone.replaceAll('_', ' ');
+
+/// Asks for the time zone others see the user in. It gives null in a record
+/// for the [phone]'s own.
+class const ZoneScreen(
+  final List<String> zones,
+  final String? phone, {
+  super.key,
+  required final String? chosen,
+}) extends StatefulWidget {
+  @override
+  State<ZoneScreen> createState() => _ZoneScreenState();
+}
+
+class _ZoneScreenState extends State<ZoneScreen> {
+  String _filter = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final ZoneScreen(:zones, :phone, :chosen) = widget;
+    Widget row(String? zone, String label) => ListTile(
+      minTileHeight: 52,
+      selected: zone == chosen,
+      title: Text(label, style: TextTheme.of(context).bodyLarge),
+      trailing: zone == chosen ? const Icon(LucideIcons.check, size: 20) : null,
+      onTap: () => Navigator.pop(context, (zone,)),
+    );
+    final found = [
+      for (final zone in zones)
+        if (zoneName(zone).toLowerCase().contains(_filter)) zone,
+    ];
+    return Screen(
+      appBar: AppBar(titleSpacing: 0, title: const Text('Time zone')),
+      body: Column(
+        children: [
+          SearchBox(
+            'Search time zones',
+            onChanged: (text) => setState(() => _filter = text.toLowerCase()),
+          ),
+          Expanded(
+            child: found.isEmpty
+                ? const EmptyNote('No time zone has that name. Try a large city near you.')
+                : ListView(
+                    keyboardDismissBehavior: .onDrag,
+                    padding: rowsPadding(context),
+                    children: [
+                      if (_filter.isEmpty)
+                        row(
+                          null,
+                          phone == null ? 'Same as phone' : 'Same as phone (${zoneName(phone)})',
+                        ),
+                      for (final zone in found) row(zone, zoneName(zone)),
+                    ],
+                  ),
           ),
         ],
       ),

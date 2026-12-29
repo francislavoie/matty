@@ -98,7 +98,7 @@ class _IntegrationsScreenState extends State<IntegrationsScreen> with Waits {
       body: all == null
           ? waiting()
           : ListView(
-              padding: .only(bottom: 16 + MediaQuery.paddingOf(context).bottom),
+              padding: rowsPadding(context),
               children: [
                 Padding(
                   padding: const .all(16),
@@ -200,7 +200,7 @@ class _IntegrationScreenState extends State<IntegrationScreen> with ForAccount {
         actions: [BarButton('Add', onPressed: _edit)],
       ),
       body: ListView.builder(
-        padding: .only(bottom: 16 + MediaQuery.paddingOf(context).bottom),
+        padding: rowsPadding(context),
         itemCount: rows.length + 1,
         itemBuilder: (context, index) {
           if (index == 0) {
@@ -318,7 +318,7 @@ class _IntegrationEditScreenState extends State<IntegrationEditScreen> with ForA
     ),
     body: SingleChildScrollView(
       keyboardDismissBehavior: .onDrag,
-      padding: .fromLTRB(16, 16, 16, 16 + MediaQuery.paddingOf(context).bottom),
+      padding: pagePadding(context),
       child: Column(
         crossAxisAlignment: .stretch,
         spacing: 16,
@@ -430,7 +430,7 @@ class _NewSecretScreenState extends State<NewSecretScreen> with ForAccount {
       body: switch (_secret) {
         null => const Center(child: CircularProgressIndicator.adaptive()),
         final secret => SingleChildScrollView(
-          padding: .fromLTRB(16, 16, 16, 16 + MediaQuery.paddingOf(context).bottom),
+          padding: pagePadding(context),
           child: ShownOnce(
             bot
                 ? "Copy this token now. You won't be able to see it again. Anyone with it can sign "

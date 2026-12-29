@@ -1277,6 +1277,18 @@ class MattyCore extends ChangeNotifier {
     return failed && !ready();
   }
 
+  /// Waits until [done], or until the server refuses what was sent to it, and
+  /// says so when it does not answer. False when it did not happen.
+  Future<bool> answered(bool Function() done, Duration patience) async {
+    final before = workspace;
+    final failed = await refused(done, patience);
+    if (done()) return true;
+    if (!failed && workspace == before && !_disposed) {
+      failures.add('The server did not answer. Try again.');
+    }
+    return false;
+  }
+
   /// Has [until] check again.
   void look() => notifyListeners();
 
@@ -1566,6 +1578,9 @@ class MattyCore extends ChangeNotifier {
 
   /// Where files the user opened are, by file id.
   final downloads = <String, Transfer>{};
+
+  /// The files are gone from the phone, so the next tap fetches them again.
+  void forgetDownloads() => downloads.removeWhere((_, state) => state is Transfer_Done);
 
   /// Who asked for each last.
   final _downloadFor = <String, Object>{};

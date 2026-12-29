@@ -66,6 +66,33 @@ pub fn change_my_notify(change: MyNotifyChange) {
     session().change_my_notify(change);
 }
 
+/// Has the server send the user a test notification, as a direct message from
+/// its system bot.
+pub fn send_test_notification() {
+    session::send(Request::SendTestNotification);
+}
+
+/// Shows others the user's time in `zone`, or in their phone's with `None`.
+pub fn change_zone(zone: Option<String>) {
+    session().change_zone(zone);
+}
+
+/// Every time zone there is to pick, sorted.
+pub fn zones() -> Vec<String> {
+    matty_model::presence::zones()
+}
+
+/// How many bytes the pictures and files take that the phone keeps of the open
+/// account. All of them can be loaded again.
+pub fn storage_used() -> i64 {
+    session().storage_used()
+}
+
+/// Deletes those.
+pub fn free_storage() {
+    session().free_storage();
+}
+
 /// Changes how the user wants things shown, on their other devices too.
 pub fn change_display(change: DisplayChange) {
     session::send(crate::display::command(change));

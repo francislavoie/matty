@@ -125,7 +125,7 @@ class _MyNotifyScreenState extends State<MyNotifyScreen> {
       appBar: AppBar(titleSpacing: 0, title: const Text('Notifications'), bottom: const BarLine()),
       body: ListView(
         keyboardDismissBehavior: .onDrag,
-        padding: const .only(bottom: 16),
+        padding: rowsPadding(context),
         children: [
           const _Reach(),
           if (notify.toPhones) ...[
@@ -180,6 +180,38 @@ class _MyNotifyScreenState extends State<MyNotifyScreen> {
               padding: .all(16),
               child: Note('Your server does not send notifications to phones.'),
             ),
+          if (notify.email case final email?) ...[
+            const Divider(),
+            const ListHeading('By email'),
+            Setting(
+              icon: LucideIcons.mail,
+              title: 'Email me',
+              about: 'Mentions and direct messages, when you are away or offline.',
+              value: email,
+              onChanged: (on) => rust.changeMyNotify(change: .email(on)),
+            ),
+            if (email && me.display.threads)
+              Setting(
+                icon: LucideIcons.messagesSquare,
+                title: 'Replies in threads I follow',
+                about: 'Every reply, not only mentions.',
+                value: notify.emailReplies,
+                onChanged: (on) => rust.changeMyNotify(change: .emailReplies(on)),
+              ),
+          ],
+          if (notify.autoReply case final reply?) ...[
+            const Divider(),
+            const ListHeading('While I’m away'),
+            SettingRow(
+              LucideIcons.reply,
+              'Automatic reply',
+              value: reply.on_ ? 'On' : 'Off',
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(builder: (_) => AutoReplyScreen(reply)),
+              ),
+            ),
+          ],
           const Divider(),
           const ListHeading('What counts as a mention'),
           if (me.profile.firstName case final name when name.isNotEmpty)
@@ -196,10 +228,9 @@ class _MyNotifyScreenState extends State<MyNotifyScreen> {
             onChanged: (on) => rust.changeMyNotify(change: .everyone(on)),
           ),
           const Divider(),
-          const ListHeading('Keywords'),
-          Padding(
-            padding: const .symmetric(horizontal: 16),
-            child: Note('These words count as a mention too. @${me.username} always does.'),
+          ListHeading(
+            'Keywords',
+            about: 'These words count as a mention too. @${me.username} always does.',
           ),
           for (final word in notify.keywords)
             ListTile(
@@ -213,7 +244,7 @@ class _MyNotifyScreenState extends State<MyNotifyScreen> {
               ),
             ),
           Padding(
-            padding: const .fromLTRB(16, 12, 16, 0),
+            padding: const .fromLTRB(16, 16, 16, 0),
             child: LabeledField(
               label: 'Add a keyword',
               controller: _word,
@@ -247,10 +278,108 @@ class _MyNotifyScreenState extends State<MyNotifyScreen> {
               MaterialPageRoute<void>(builder: (_) => const HiddenPeopleScreen()),
             ),
           ),
+          if (notify.toPhones) ...[
+            const Divider(),
+            const ListHeading('Not getting any?'),
+            SettingRow(
+              LucideIcons.bellRing,
+              'Send a test notification',
+              leads: false,
+              onTap: () {
+                rust.sendTestNotification();
+                ScaffoldMessenger.of(context)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    const SnackBar(
+                      content: Text('Your server sends you a direct message to test them.'),
+                    ),
+                  );
+              },
+            ),
+          ],
         ],
       ),
     );
   }
+}
+
+/// What answers direct messages while the user is out of office.
+class const AutoReplyScreen(final AutoReply now, {super.key}) extends StatefulWidget {
+  @override
+  State<AutoReplyScreen> createState() => _AutoReplyScreenState();
+}
+
+class _AutoReplyScreenState extends State<AutoReplyScreen> with ForAccount {
+  late bool _on = widget.now.on_;
+  late final _message = TextEditingController(
+    text: widget.now.message.isEmpty
+        ? 'Hello, I am out of office and unable to respond to messages.'
+        : widget.now.message,
+  );
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _message.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final core = Core.read(context);
+    // What was wrong the last time.
+    ScaffoldMessenger.of(context).removeCurrentSnackBar();
+    final wanted = AutoReply(on_: _on, message: _message.text.trim());
+    if (wanted != core.me?.notify.autoReply) {
+      if (!mayGo('Change it again.')) return;
+      setState(() => _saving = true);
+      unawaited(rust.changeMyNotify(change: .autoReply(wanted)));
+      final saved = await core.answered(
+        () => core.me?.notify.autoReply == wanted,
+        const Duration(seconds: 30),
+      );
+      if (!mounted) return;
+      if (!saved) return setState(() => _saving = false);
+    }
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) => Screen(
+    appBar: AppBar(
+      titleSpacing: 0,
+      title: const Text('Automatic reply'),
+      bottom: const BarLine(),
+      actions: [
+        ValueListenableBuilder(
+          valueListenable: _message,
+          builder: (context, value, _) =>
+              BarButton('Save', onPressed: _saving || value.text.trim().isEmpty ? null : _save),
+        ),
+      ],
+    ),
+    body: ListView(
+      keyboardDismissBehavior: .onDrag,
+      padding: rowsPadding(context),
+      children: [
+        SwitchRow(
+          'Reply for me',
+          about: 'You show as out of office, and nothing notifies you until this is off.',
+          value: _on,
+          onChanged: (on) => setState(() => _on = on),
+        ),
+        Padding(
+          padding: const .fromLTRB(16, 8, 16, 0),
+          child: LabeledField(
+            label: 'Message',
+            controller: _message,
+            sentences: true,
+            long: true,
+            note: 'Everyone who writes to you directly gets it once a day.',
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 String _count(int count) => count == 0 ? 'None' : '$count';
@@ -285,7 +414,7 @@ class _MutedWordsScreenState extends State<MutedWordsScreen> with ForAccount {
       appBar: AppBar(titleSpacing: 0, title: const Text('Muted words'), bottom: const BarLine()),
       body: ListView(
         keyboardDismissBehavior: .onDrag,
-        padding: const .symmetric(vertical: 16),
+        padding: rowsPadding(context, top: 16),
         children: [
           const Padding(
             padding: .symmetric(horizontal: 16),
@@ -306,7 +435,7 @@ class _MutedWordsScreenState extends State<MutedWordsScreen> with ForAccount {
               ),
             ),
           Padding(
-            padding: const .fromLTRB(16, 12, 16, 0),
+            padding: const .fromLTRB(16, 16, 16, 0),
             child: LabeledField(
               label: 'Add a word or phrase',
               controller: _word,
@@ -337,6 +466,7 @@ class const HiddenPeopleScreen({super.key}) extends StatelessWidget {
       body: people.isEmpty
           ? const EmptyNote('Nobody is hidden. You can hide someone in their profile.')
           : ListView(
+              padding: rowsPadding(context),
               children: [
                 for (final person in people)
                   PersonTile(person, onTap: () => showPerson(context, person)),

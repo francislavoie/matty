@@ -75,7 +75,7 @@ class _FlagScreenState extends State<FlagScreen> with ForAccount {
       ),
       body: ListView(
         keyboardDismissBehavior: .onDrag,
-        padding: const .all(16),
+        padding: pagePadding(context),
         children: [
           const Note('Quarantined messages will be sent to Content Reviewers for review.'),
           const SizedBox(height: 16),

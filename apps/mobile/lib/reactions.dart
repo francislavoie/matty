@@ -9,6 +9,7 @@ import 'lists.dart';
 import 'parts.dart';
 import 'src/rust/api/actions.dart' as rust;
 import 'src/rust/api/rows.dart';
+import 'theme.dart';
 
 /// The emoji one tap away in a message's menu: those the user picks most, then
 /// the usual ones.
@@ -109,9 +110,9 @@ class const _Pill({
                 onHold!();
               },
         child: Padding(
-          padding: const .symmetric(vertical: 7),
+          padding: const .symmetric(vertical: aroundPill),
           child: Container(
-            height: MediaQuery.textScalerOf(context).scale(30),
+            height: MediaQuery.textScalerOf(context).scale(32),
             padding: const .symmetric(horizontal: 12),
             decoration: ShapeDecoration(
               color: colors.surfaceContainer,

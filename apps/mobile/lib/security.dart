@@ -69,7 +69,7 @@ class _SecurityScreenState extends State<SecurityScreen> with Waits, ForAccount 
     return Screen(
       appBar: AppBar(titleSpacing: 0, title: const Text('Security'), bottom: const BarLine()),
       body: ListView(
-        padding: const .only(bottom: 16),
+        padding: rowsPadding(context),
         children: [
           if (service.isEmpty)
             SettingRow(
@@ -117,23 +117,9 @@ class _SecurityScreenState extends State<SecurityScreen> with Waits, ForAccount 
               onTap: () => open(const AppsScreen()),
             ),
           const Divider(),
-          Padding(
-            padding: const .fromLTRB(16, 16, 16, 8),
-            child: Column(
-              crossAxisAlignment: .stretch,
-              spacing: 4,
-              children: [
-                Semantics(
-                  header: true,
-                  child: Text(
-                    'Signed-in devices',
-                    style: TextTheme.of(context).labelLarge!
-                        .copyWith(color: ColorScheme.of(context).onSurfaceVariant),
-                  ),
-                ),
-                const Note('Sign out a device you don’t recognize or no longer use.'),
-              ],
-            ),
+          const ListHeading(
+            'Signed-in devices',
+            about: 'Sign out a device you don’t recognize or no longer use.',
           ),
           if (devices == null)
             Padding(padding: const .all(16), child: waiting())
@@ -233,7 +219,7 @@ class _PasswordScreenState extends State<PasswordScreen> with ForAccount {
         ),
         body: ListView(
           keyboardDismissBehavior: .onDrag,
-          padding: const .all(16),
+          padding: pagePadding(context),
           children: [
             AutofillGroup(
               child: Column(

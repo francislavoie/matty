@@ -82,6 +82,7 @@ class const RepliesScreen(
       body: replies.isEmpty
           ? const EmptyNote('Keep what you write often, and add it to a message from here.')
           : ListView(
+              padding: rowsPadding(context),
               children: [
                 if (pinned.isNotEmpty) ...[
                   const ListHeading('For this channel'),
@@ -149,7 +150,7 @@ class _ReplyScreenState extends State<ReplyScreen> with ForAccount {
         actions: [BarButton('Save', onPressed: _text.text.trim().isEmpty ? null : _save)],
       ),
       body: ListView(
-        padding: const .all(16),
+        padding: pagePadding(context),
         children: [
           LabeledField(
             label: 'Reply',

@@ -62,7 +62,7 @@ class _AppsScreenState extends State<AppsScreen> with Waits {
       body: apps == null
           ? waiting()
           : ListView(
-              padding: const .only(bottom: 16),
+              padding: rowsPadding(context),
               children: [
                 const Padding(
                   padding: .all(16),

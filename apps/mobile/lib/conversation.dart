@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/rendering.dart'
     show
         CustomSemanticsAction,
@@ -34,6 +35,7 @@ import 'src/rust/api/commands.dart' show isCommand;
 import 'src/rust/api/rows.dart';
 import 'src/rust/api/suggestions.dart' show Correction, Question, askBeforeSending;
 import 'suggestions.dart';
+import 'theme.dart';
 import 'transitions.dart';
 import 'writing.dart';
 
@@ -293,6 +295,9 @@ class _ConversationState extends State<Conversation> with ForAccount {
   /// The message whose text is being changed, as it was before.
   PostRow? _editing;
 
+  /// What goes with it, less what the user has taken off.
+  List<Attachment> _keeps = const [];
+
   /// The new text is on its way to the server.
   bool _saving = false;
 
@@ -441,7 +446,10 @@ class _ConversationState extends State<Conversation> with ForAccount {
     _placeScheduled(posts);
     if (_editing case final old?) {
       final now = posts.where((post) => post.id == old.id).firstOrNull;
-      if (now == null || _saving && now.source != old.source) _stopEditing();
+      if (now == null ||
+          _saving && (now.source != old.source || !listEquals(_files(now), _files(old)))) {
+        _stopEditing();
+      }
     }
   }
 
@@ -493,6 +501,24 @@ class _ConversationState extends State<Conversation> with ForAccount {
     );
   }
 
+  /// The ids of the files that go with [post].
+  static List<String> _files(PostRow post) => [
+    for (final image in post.images) image.fileId,
+    for (final file in post.files) file.id,
+  ];
+
+  void _edit(PostRow post) => setState(() {
+    _stopEditing();
+    _editing = post;
+    _keeps = [
+      for (final image in post.images)
+        Attachment(id: image.fileId, path: '', name: image.name, image: image)
+          ..state = .done(result: image.fileId),
+      for (final file in post.files)
+        Attachment(id: file.id, path: '', name: file.name)..state = .done(result: file.id),
+    ];
+  });
+
   /// Another box takes the place of the one there is.
   void _stopEditing() {
     _suggestions.close();
@@ -504,11 +530,18 @@ class _ConversationState extends State<Conversation> with ForAccount {
   bool _saveEdit(String text) {
     if (!mayGo('Edit it again.')) return false;
     final post = _editing!;
-    if (text.trim() == post.source.trim()) {
+    final kept = {for (final file in _keeps) file.id};
+    final removed = [..._files(post).where((id) => !kept.contains(id))];
+    if (text.trim() == post.source.trim() && removed.isEmpty) {
       setState(_stopEditing);
       return false;
     }
-    final sent = rust.editMessage(account: account, postId: post.id, message: text);
+    final sent = rust.editMessage(
+      account: account,
+      postId: post.id,
+      message: text,
+      removed: removed,
+    );
     if (sent) setState(() => _saving = true);
     return false;
   }
@@ -1023,7 +1056,7 @@ class _ConversationState extends State<Conversation> with ForAccount {
                               child: Container(
                                 width: .infinity,
                                 color: ColorScheme.of(context).surface,
-                                padding: const .fromLTRB(16, 0, 16, 2),
+                                padding: const .fromLTRB(16, 0, 16, 4),
                                 child: Text(
                                   typing,
                                   maxLines: 1,
@@ -1074,6 +1107,9 @@ class _ConversationState extends State<Conversation> with ForAccount {
                 onChanged: _suggestions.typed,
                 onSend: _saveEdit,
                 onCancelEdit: () => setState(_stopEditing),
+                files: _keeps,
+                onDetach: (file) =>
+                    setState(() => _keeps = [..._keeps.where((kept) => kept != file)]),
                 busy: _saving,
               )
             else
@@ -1234,10 +1270,7 @@ class _ConversationState extends State<Conversation> with ForAccount {
       showsAuthor: !post.continues || newDay || (_isThread && at == 1),
       onOpenThread: _isThread ? null : open,
       onReply: _isThread ? null : () => open(replying: true),
-      onEdit: () => setState(() {
-        _stopEditing();
-        _editing = post;
-      }),
+      onEdit: () => _edit(post),
       onDelete: () => _delete(post),
     );
     return _Tall(
@@ -1315,14 +1348,14 @@ class const ConversationStart(final ChannelRow channel, {super.key}) extends Sta
         spacing: 8,
         children: [
           if (userId != null)
-            PresenceAvatar(userId: userId, name: name, presence: channel.presence, size: 64)
+            PresenceAvatar(userId: userId, name: name, presence: channel.presence, size: 56)
           else
             Container(
               width: 56,
               height: 56,
               decoration: BoxDecoration(
                 color: colors.surfaceContainer,
-                borderRadius: .circular(12),
+                borderRadius: .circular(10),
               ),
               child: Icon(
                 switch (kind) {
@@ -1330,11 +1363,11 @@ class const ConversationStart(final ChannelRow channel, {super.key}) extends Sta
                   .group => LucideIcons.users,
                   _ => LucideIcons.hash,
                 },
-                size: 26,
+                size: 24,
                 color: colors.onSurfaceVariant,
               ),
             ),
-          Text(name, style: text.headlineSmall!.copyWith(fontWeight: .w600)),
+          Text(name, style: text.titleLarge),
           Text(switch (kind) {
             .direct when channel.isMe =>
               'This is your own space. Keep notes, links and files here. Only you see them.',
@@ -1349,7 +1382,7 @@ class const ConversationStart(final ChannelRow channel, {super.key}) extends Sta
           if ((kind == .public || kind == .private) && (about?.canAdd ?? false))
             OutlinedButton.icon(
               onPressed: () => openAddPeople(context, channel),
-              icon: const Icon(LucideIcons.userPlus, size: 18),
+              icon: const Icon(LucideIcons.userPlus, size: 20),
               label: const Text('Add people'),
             ),
         ],
@@ -1503,7 +1536,7 @@ class const _SendButton({
                     child: CircularProgressIndicator.adaptive(semanticsLabel: 'Sending'),
                   )
                 : CircleAvatar(
-                    radius: 17,
+                    radius: 16,
                     backgroundColor: onSend == null ? colors.surfaceContainer : colors.primary,
                     foregroundColor: onSend == null ? colors.onSurfaceVariant : colors.onPrimary,
                     child: Icon(saves ? LucideIcons.check : LucideIcons.arrowUp, size: 20),
@@ -1526,7 +1559,7 @@ class const LengthCounter({super.key, required final int length, required final 
     return Align(
       alignment: .centerRight,
       child: Padding(
-        padding: const .only(right: 10, bottom: 4),
+        padding: const .fromLTRB(16, 0, 16, 4),
         child: Semantics(
           liveRegion: over,
           child: Text(
@@ -1667,20 +1700,15 @@ class _ComposerState extends State<Composer> {
     child: SafeArea(
       top: false,
       child: Padding(
-        padding: .fromLTRB(widget.onAttach == null ? 16 : 6, 8, 6, 8),
+        // Off the scale: a button's icon is 16 from the side.
+        padding: .fromLTRB(6, 8, 4, 8),
         child: Column(
           children: [
             ?widget.tag,
-            if (widget.files.isNotEmpty)
-              AttachedFiles(
-                widget.files,
-                onRetry: widget.onRetry!,
-                onDetach: widget.onDetach!,
-                onRename: widget.onRename!,
-              ),
             if (widget.onCancelEdit case final cancel?)
               Row(
                 children: [
+                  const SizedBox(width: besideButton),
                   Expanded(child: Text('Edit message', style: TextTheme.of(context).labelLarge)),
                   IconButton(
                     tooltip: 'Cancel',
@@ -1693,6 +1721,13 @@ class _ComposerState extends State<Composer> {
                   ),
                 ],
               ),
+            if (widget.files.isNotEmpty)
+              AttachedFiles(
+                widget.files,
+                onRetry: widget.onRetry,
+                onDetach: widget.onDetach!,
+                onRename: widget.onRename,
+              ),
             ValueListenableBuilder(
               valueListenable: _text,
               builder: (context, value, _) =>
@@ -1700,7 +1735,7 @@ class _ComposerState extends State<Composer> {
             ),
             if (widget.problem case final problem?)
               Container(
-                padding: const .fromLTRB(10, 2, 10, 8),
+                padding: const .fromLTRB(besideButton, 0, besideButton, 8),
                 // The server can say a lot, and the box has to stay on screen.
                 constraints: const BoxConstraints(maxHeight: 96),
                 child: Align(
@@ -1717,7 +1752,9 @@ class _ComposerState extends State<Composer> {
                     tooltip: 'Add to message',
                     onPressed: () => attach(null),
                     icon: const Icon(LucideIcons.plus),
-                  ),
+                  )
+                else
+                  const SizedBox(width: besideButton),
                 Expanded(
                   child: Focus(
                     canRequestFocus: false,
@@ -1782,7 +1819,7 @@ class _ComposerState extends State<Composer> {
   Widget _tools(BuildContext context) {
     final quiet = IconButton.styleFrom(foregroundColor: ColorScheme.of(context).onSurfaceVariant);
     Widget tool(String label, IconData icon, VoidCallback? onPressed) =>
-        IconButton(tooltip: label, style: quiet, onPressed: onPressed, icon: Icon(icon, size: 22));
+        IconButton(tooltip: label, style: quiet, onPressed: onPressed, icon: Icon(icon, size: 20));
     final attach = widget.onAttach;
     final files = Core.of(context).me?.takesFiles ?? true;
     return Container(

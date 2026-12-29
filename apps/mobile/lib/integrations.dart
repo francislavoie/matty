@@ -91,7 +91,7 @@ class const _Busy(final bool busy, {required final Widget child}) extends Statel
       Opacity(opacity: busy ? 0 : 1, alwaysIncludeSemantics: true, child: child),
       if (busy)
         const SizedBox.square(
-          dimension: 18,
+          dimension: 20,
           child: CircularProgressIndicator.adaptive(semanticsLabel: 'Sending'),
         ),
     ],
@@ -134,7 +134,7 @@ class const _CardMenu(
             spacing: 8,
             children: [
               Flexible(child: Text(chosen?.label ?? action.name, overflow: .ellipsis)),
-              const Icon(LucideIcons.chevronDown, size: 18),
+              const Icon(LucideIcons.chevronDown, size: 16),
             ],
           ),
         ),
@@ -285,7 +285,7 @@ class _ChoiceScreenState extends State<ChoiceScreen> {
               [] => const EmptyNote('Nothing found.'),
               final choices => ListView.builder(
                 keyboardDismissBehavior: .onDrag,
-                padding: .only(bottom: MediaQuery.paddingOf(context).bottom),
+                padding: rowsPadding(context),
                 itemCount: choices.length,
                 itemBuilder: (context, index) {
                   final choice = choices[index];
@@ -454,7 +454,7 @@ class _FormScreenState extends State<FormScreen> with ForAccount, FillsIn {
         body: SingleChildScrollView(
           controller: _scroll,
           keyboardDismissBehavior: .onDrag,
-          padding: .fromLTRB(16, 16, 16, 16 + MediaQuery.paddingOf(context).bottom),
+          padding: pagePadding(context),
           child: Column(
             crossAxisAlignment: .stretch,
             spacing: 16,
@@ -595,12 +595,12 @@ mixin FillsIn<T extends StatefulWidget> on State<T> {
         crossAxisAlignment: .stretch,
         spacing: 8,
         children: [
-          SwitchListTile.adaptive(
-            contentPadding: .zero,
+          SwitchRow(
+            label,
+            about: hint ?? '',
+            inForm: true,
             value: answer.checked,
             onChanged: (checked) => _changed(answer, () => answer.checked = checked),
-            title: Text(label),
-            subtitle: hint == null ? null : Text(hint),
           ),
           if (problem != null) Problem(problem),
           if (note != null) Note(note),

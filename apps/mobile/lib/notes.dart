@@ -48,7 +48,7 @@ class _OwnNameScreenState extends State<OwnNameScreen> with ForAccount {
         actions: [BarButton('Save', onPressed: _tooLong ? null : _save)],
       ),
       body: ListView(
-        padding: const .all(16),
+        padding: pagePadding(context),
         children: [
           LabeledField(
             label: 'Your name for it',
@@ -112,7 +112,7 @@ class _NoteScreenState extends State<NoteScreen> with ForAccount {
         actions: [BarButton('Save', onPressed: _tooLong ? null : _save)],
       ),
       body: ListView(
-        padding: const .all(16),
+        padding: pagePadding(context),
         children: [
           LabeledField(
             label: 'Note',
