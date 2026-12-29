@@ -1,4 +1,4 @@
 version = 1
-registry = "https://raw.githubusercontent.com/karyalabs/gpuicn/v0.18.1/site/pages/r"
+registry = "https://raw.githubusercontent.com/karyalabs/gpuicn/v0.18.2/site/pages/r"
 output = "src/ui"
 mode = "crate"
