@@ -816,10 +816,7 @@ class const _MfaNeeded() extends StatelessWidget {
           'This server requires multi-factor authentication. Set it up to see your teams and '
           'messages.',
         ),
-        FilledButton(
-          onPressed: () => _push(context, const MfaScreen()),
-          child: const Text('Set up'),
-        ),
+        FilledButton(onPressed: () => openMfa(context), child: const Text('Set up')),
       ],
     ),
   );

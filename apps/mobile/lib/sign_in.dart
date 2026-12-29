@@ -452,15 +452,22 @@ class _CodeScreenState extends State<CodeScreen> with _Asks {
     about: 'From your authenticator app',
     children: [
       _CodeField(_code, onDone: _verify),
-      Center(
-        child: switch (problem) {
-          _ when busy => const SizedBox.square(
-            dimension: 20,
-            child: CircularProgressIndicator.adaptive(semanticsLabel: 'Signing in'),
-          ),
-          final problem? => Problem(problem),
-          null => const Note('Signs you in after the sixth digit.'),
-        },
+      // Room for two lines whatever it says, so the boxes above stay put.
+      ConstrainedBox(
+        constraints: BoxConstraints(
+          minHeight: MediaQuery.textScalerOf(context).scale(13) * 1.375 * 2,
+        ),
+        child: Align(
+          alignment: .topCenter,
+          child: switch (problem) {
+            _ when busy => const SizedBox.square(
+              dimension: 20,
+              child: CircularProgressIndicator.adaptive(semanticsLabel: 'Signing in'),
+            ),
+            final problem? => Problem(problem),
+            null => const Note('Signs you in after the sixth digit.'),
+          },
+        ),
       ),
     ],
   );

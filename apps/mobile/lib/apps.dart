@@ -8,19 +8,24 @@ import 'parts.dart';
 import 'src/rust/api/rows.dart';
 import 'src/rust/api/you.dart' as rust;
 
-/// The apps the user let act for them.
+/// Opens the apps the user authorized once they are known, or take too long.
+Future<void> openApps(BuildContext context) {
+  final core = Core.read(context);
+  return openList(
+    context,
+    load: rust.loadApps,
+    ready: () => core.apps != null,
+    builder: (_) => const AppsScreen(),
+  );
+}
+
+/// The apps the user let act for them. [openApps] opens it.
 class const AppsScreen({super.key}) extends StatefulWidget {
   @override
   State<AppsScreen> createState() => _AppsScreenState();
 }
 
 class _AppsScreenState extends State<AppsScreen> with Waits {
-  @override
-  void initState() {
-    super.initState();
-    rust.loadApps();
-  }
-
   Future<void> _deauthorize(AuthorizedApp app) async {
     final sure = await confirm(
       context,

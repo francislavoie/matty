@@ -13,19 +13,25 @@ import 'src/rust/api/rows.dart';
 import 'src/rust/api/you.dart' as rust;
 import 'tokens.dart';
 
-/// The user's password and the devices they are signed in on.
+/// Opens Security once the devices are known, or take too long.
+Future<void> openSecurity(BuildContext context) {
+  final core = Core.read(context);
+  return openList(
+    context,
+    load: rust.loadDevices,
+    ready: () => core.devices != null,
+    builder: (_) => const SecurityScreen(),
+  );
+}
+
+/// The user's password and the devices they are signed in on. [openSecurity]
+/// opens it.
 class const SecurityScreen({super.key}) extends StatefulWidget {
   @override
   State<SecurityScreen> createState() => _SecurityScreenState();
 }
 
 class _SecurityScreenState extends State<SecurityScreen> with Waits, ForAccount {
-  @override
-  void initState() {
-    super.initState();
-    rust.loadDevices();
-  }
-
   Future<void> _signOut(Device device) async {
     final sure = await confirm(
       context,
@@ -90,7 +96,7 @@ class _SecurityScreenState extends State<SecurityScreen> with Waits, ForAccount 
               LucideIcons.smartphone,
               'Multi-factor authentication',
               value: 'Off',
-              onTap: () => open(const MfaScreen()),
+              onTap: () => openMfa(context),
             ),
             .on_ => SettingRow(
               LucideIcons.smartphone,
@@ -108,14 +114,10 @@ class _SecurityScreenState extends State<SecurityScreen> with Waits, ForAccount 
             SettingRow(
               LucideIcons.squareTerminal,
               'Personal access tokens',
-              onTap: () => open(const TokensScreen()),
+              onTap: () => openTokens(context),
             ),
           if (core.me?.hasApps ?? false)
-            SettingRow(
-              LucideIcons.blocks,
-              'Authorized apps',
-              onTap: () => open(const AppsScreen()),
-            ),
+            SettingRow(LucideIcons.blocks, 'Authorized apps', onTap: () => openApps(context)),
           const Divider(),
           const ListHeading(
             'Signed-in devices',

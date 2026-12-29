@@ -84,6 +84,10 @@ class MattyCore extends ChangeNotifier {
   bool online = true;
   bool loaded = false;
 
+  /// The server has not said yet what there is, so a list that is empty may
+  /// not stay so.
+  bool get loading => !loaded && online && !needsMfa;
+
   /// The server shows nothing until the user has multi-factor authentication.
   bool needsMfa = false;
 
@@ -963,6 +967,8 @@ class MattyCore extends ChangeNotifier {
     if (authors.every((author) => author.isNotEmpty)) return false;
     _nameless[list] = Timer(const Duration(milliseconds: 400), () {
       _nameless.remove(list);
+      // Not into a screen that slides: `openList` waits as long as this does.
+      if (_holds > 0) return _held.add(event);
       _apply(event);
       notifyListeners();
     });

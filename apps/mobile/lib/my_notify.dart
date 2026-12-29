@@ -16,6 +16,23 @@ import 'src/rust/api/choices.dart' as choices;
 import 'src/rust/api/rows.dart';
 import 'src/rust/api/you.dart' as rust;
 
+/// What the phone said last about letting Matty notify.
+bool _knownRefused = false;
+
+/// Opens the user's notification settings once the phone has said whether it
+/// lets Matty notify at all, so that the note about it is there from the start.
+Future<void> openMyNotify(BuildContext context) async {
+  if (defaultTargetPlatform case .iOS || .android) {
+    try {
+      _knownRefused = await notificationsRefused().timeout(const Duration(milliseconds: 250));
+    } on Exception {
+      // As last known.
+    }
+  }
+  if (!context.mounted) return;
+  await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const MyNotifyScreen()));
+}
+
 /// What keeps notifications from this phone, and what to do about it.
 class const _Reach() extends StatefulWidget {
   @override
@@ -27,7 +44,7 @@ class _ReachState extends State<_Reach> {
     'https://github.com/karyalabs/matty/blob/master/docs/notifications.md',
   );
   late final AppLifecycleListener _lifecycle;
-  bool _refused = false;
+  bool _refused = _knownRefused;
 
   @override
   void initState() {
@@ -45,7 +62,7 @@ class _ReachState extends State<_Reach> {
 
   Future<void> _look() async {
     if (defaultTargetPlatform case != .iOS && != .android) return;
-    final refused = await notificationsRefused();
+    final refused = _knownRefused = await notificationsRefused();
     if (mounted && refused != _refused) setState(() => _refused = refused);
   }
 

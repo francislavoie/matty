@@ -299,7 +299,9 @@ class _ActivityTabState extends State<ActivityTab> {
           const Divider(),
           Expanded(
             child: rows.isEmpty && more == null
-                ? EmptyNote(filter.none)
+                ? core.loading
+                      ? const Center(child: CircularProgressIndicator.adaptive())
+                      : EmptyNote(filter.none)
                 : ActivityList(
                     rows,
                     // Each filter starts at its own top.

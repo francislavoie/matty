@@ -66,11 +66,13 @@ class _ThreadsScreenState extends State<ThreadsScreen> {
           const Divider(),
           Expanded(
             child: rows.isEmpty && more == null
-                ? EmptyNote(
-                    _unread
-                        ? 'You have read all your threads.'
-                        : 'Threads you follow will be listed here.',
-                  )
+                ? core.loading
+                      ? const Center(child: CircularProgressIndicator.adaptive())
+                      : EmptyNote(
+                          _unread
+                              ? 'You have read all your threads.'
+                              : 'Threads you follow will be listed here.',
+                        )
                 : ActivityList(rows, key: ValueKey(_unread), more: more, threads: true),
           ),
         ],

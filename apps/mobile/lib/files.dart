@@ -727,14 +727,16 @@ class const FileCard(
                     ],
                   ),
                 ),
-                if (state case Transfer_Moving(:final progress))
-                  _Progress(progress, label: 'Downloading')
-                else if (leaves)
-                  // As high as the words beside it.
-                  SizedBox(
-                    width: 24,
-                    height: 36,
-                    child: OverflowBox(
+                // As high as the words beside it, and there whatever is in it:
+                // the name does not wrap anew when a download starts.
+                SizedBox(
+                  width: 24,
+                  height: 36,
+                  child: switch (state) {
+                    Transfer_Moving(:final progress) => Center(
+                      child: _Progress(progress, label: 'Downloading'),
+                    ),
+                    _ when leaves => OverflowBox(
                       maxWidth: 44,
                       maxHeight: 44,
                       child: IconButton(
@@ -747,7 +749,9 @@ class const FileCard(
                         icon: Icon(LucideIcons.ellipsis, size: 20, color: colors.onSurfaceVariant),
                       ),
                     ),
-                  ),
+                    _ => null,
+                  },
+                ),
               ],
             ),
           ),

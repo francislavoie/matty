@@ -101,10 +101,14 @@ Future<void> openConversation(
     }
     // The phone can still lack the unread ones.
     final waits = !isThread && showing.isEmpty && open == 1 && core.latest(channel).unread;
+    // What says whether the user may write here: the box to write in is as
+    // high as it stays.
+    bool known() => isThread || core.about.containsKey(channel.id);
     bool answered() =>
         (waits
-            ? posts()?.any((post) => post.firstUnread) ?? false
-            : posts() != null && !(isThread && _lacksReplies(posts()))) ||
+                ? posts()?.any((post) => post.firstUnread) ?? false
+                : posts() != null && !(isThread && _lacksReplies(posts()))) &&
+            known() ||
         core.notLoaded.contains(id);
     await core.until(answered, const Duration(milliseconds: 250));
     if (showing.isNotEmpty && !isThread) {

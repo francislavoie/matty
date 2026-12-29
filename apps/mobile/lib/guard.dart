@@ -418,7 +418,7 @@ class _LockState extends State<_Lock> {
       for (final other in others)
         TextButton(
           onPressed: () => core.show(other),
-          child: Text('Go to ${other.name}', textAlign: .center),
+          child: Text('Go to ${other.exactName}', textAlign: .center),
         ),
       TextButton(onPressed: () => setState(() => _leaving = true), child: const Text('Sign out')),
     ];
