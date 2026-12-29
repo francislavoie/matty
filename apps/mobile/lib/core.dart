@@ -898,6 +898,7 @@ class MattyCore extends ChangeNotifier {
     _images.clear();
     olderReplies.clear();
     _imagesAsked.clear();
+    _avatarsAsked.clear();
     noImage.clear();
     _keepFiles();
     _attached.clear();
@@ -1383,6 +1384,18 @@ class MattyCore extends ChangeNotifier {
     }
     return _images[image.fileId];
   }
+
+  /// Someone's picture, or null until it has loaded. The first call asks for
+  /// it, so that a long list of people only loads those it shows.
+  Uint8List? avatar(String userId) {
+    final picture = avatars[userId];
+    if (picture == null && userId.isNotEmpty && _avatarsAsked.add(userId)) {
+      rust.needAvatar(userId: userId);
+    }
+    return picture;
+  }
+
+  final _avatarsAsked = <String>{};
 
   /// The picture of an integration, or null without one and until it has
   /// loaded. The first call asks for it.

@@ -31,7 +31,7 @@ class const Avatar({
       context,
       #picture,
       (core) => switch (webhook) {
-        null => core.avatars[userId],
+        null => core.avatar(userId),
         final webhook => core.icon(webhook),
       },
     );

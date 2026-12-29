@@ -364,6 +364,7 @@ fn open(
         changes: changes.clone(),
         state: Mutex::new(State {
             drawn: RefCell::default(),
+            linked: RefCell::default(),
             drawn_room: 0,
             sync: sync.clone(),
             keys: MentionKeys {
@@ -1349,6 +1350,10 @@ impl Session {
         None
     }
 
+    pub fn need_avatar(&self, user_id: &str) {
+        lock(&self.state).ask_avatar(user_id);
+    }
+
     pub fn people(&self, user_ids: &[String]) -> Vec<PersonRow> {
         let mut state = lock(&self.state);
         let known = user_ids.iter().filter_map(|id| state.users.get(id));
@@ -1722,6 +1727,13 @@ struct Drawn {
     blocks: Vec<RichBlock>,
 }
 
+/// What a message was when it was read for links (when it was changed, and how
+/// long it is), and whether it had any.
+type Linked = ((i64, usize), bool);
+
+/// More messages than this are not remembered to link somewhere or not.
+const MOST_LINKED: usize = 4096;
+
 /// More texts than this under one id are from edits.
 const MOST_TEXTS: usize = 100;
 
@@ -1737,6 +1749,7 @@ struct State {
     /// Texts by the message they are in, or the channel. Emptied when what
     /// their words mean changes; see [`text::Known`].
     drawn: RefCell<HashMap<String, Vec<Drawn>>>,
+    linked: RefCell<HashMap<String, Linked>>,
     /// How many there can be before those no longer held are dropped.
     drawn_room: usize,
     /// The channel of the demo whose members were asked for.
@@ -2257,19 +2270,25 @@ impl State {
                     home = true;
                 }
                 ChangeSet::Users(users) => {
+                    let mut news = false;
                     for user in users.iter() {
                         if user.id == self.me.id {
                             self.know_me(user);
                         }
-                        self.users.insert(user.id.clone(), user.clone());
+                        let before = self.users.insert(user.id.clone(), user.clone());
+                        news |= before.as_ref() != Some(user);
                         // They may have a new picture.
                         if self.avatars_asked.contains_key(&user.id) {
                             self.ask_avatar(&user.id);
                         }
                     }
-                    // Nobody can write to someone who left.
-                    about.extend(self.open.keys().cloned());
-                    names = true;
+                    // The same people as they were known, as when a channel is
+                    // opened again, change no row.
+                    if news {
+                        // Nobody can write to someone who left.
+                        about.extend(self.open.keys().cloned());
+                        names = true;
+                    }
                 }
                 ChangeSet::Groups { groups, mine } => {
                     events.push(self.know_groups(&groups, &mine));
@@ -3880,7 +3899,9 @@ impl State {
         } else {
             Arc::default()
         };
-        for post in self.mentions.posts.clone().iter() {
+        // Lent out for the loop, which reads the rest of the workspace.
+        let posts = std::mem::take(&mut self.mentions.posts);
+        for post in &posts {
             if self.wrote(post) || post.delete_at != 0 {
                 continue;
             }
@@ -3908,6 +3929,7 @@ impl State {
             }
             rows.push(row);
         }
+        self.mentions.posts = posts;
         let find = |posts: &Arc<[Post]>, is: &dyn Fn(&Post) -> bool| {
             posts.iter().find(|post| is(post)).cloned()
         };
@@ -4148,10 +4170,9 @@ impl State {
             .filter(|user| user.delete_at == 0 && (with_me || user.id != self.me.id))
             .map(|user| self.person(user))
             .collect();
+        // Their pictures are asked for as their rows are drawn (`need_avatar`):
+        // a server can have thousands of people, and a screen shows a dozen.
         rows.sort_by_cached_key(|row| NameOrder::of(&row.name));
-        for row in &rows {
-            self.ask_avatar(&row.id);
-        }
         rows
     }
 
@@ -4579,6 +4600,23 @@ impl State {
         rows
     }
 
+    /// Whether a message links to the web. A list of rows asks this of every
+    /// message each time it is made, so the answer is kept until the text
+    /// changes.
+    fn has_links(&self, post: &Post) -> bool {
+        let said = (post.edit_at, post.message.len());
+        let mut linked = self.linked.borrow_mut();
+        if let Some((_, links)) = linked.get(&post.id).filter(|(as_said, _)| *as_said == said) {
+            return *links;
+        }
+        let links = !matty_markdown::web_links(&matty_markdown::parse(&post.message)).is_empty();
+        if linked.len() >= MOST_LINKED {
+            linked.clear();
+        }
+        linked.insert(post.id.clone(), (said, links));
+        links
+    }
+
     fn activity_row(
         &mut self,
         kind: ActivityKind,
@@ -4608,7 +4646,7 @@ impl State {
             note: self.choices.note(Noted::Saved, &post.id),
             due: self.choices.due(&post.id),
             has_files: !post.file_ids.is_empty(),
-            has_links: !matty_markdown::web_links(&matty_markdown::parse(&post.message)).is_empty(),
+            has_links: self.has_links(post),
             priority: self.shown_marks(post.metadata.priority.as_ref()),
             in_thread: !post.root_id.is_empty(),
             replies: 0,

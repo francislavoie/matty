@@ -824,6 +824,14 @@ pub fn search_gifs(query: String, offset: u32) {
     });
 }
 
+/// Loads someone's picture, which arrives as `CoreEvent::Avatar`. A list of
+/// people asks as its rows come on screen, not for all of a server at once.
+pub fn need_avatar(user_id: String) {
+    if let Some(session) = session::current() {
+        session.need_avatar(&user_id);
+    }
+}
+
 /// Loads an attached image or one on the web, which arrives as
 /// `CoreEvent::Image`.
 pub fn load_image(file_id: String, animated: bool) {

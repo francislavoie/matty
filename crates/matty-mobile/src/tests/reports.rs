@@ -445,3 +445,21 @@ fn sending_draws_only_the_channel_it_is_sent_to() {
         .collect();
     assert_eq!(drawn, ["c1", "root of c1"]);
 }
+
+#[test]
+fn someones_picture_comes_when_a_row_asks_for_it() {
+    let (app, channel) = settled();
+    actions::load_members(channel);
+    let someone = app.until(|event| match event {
+        CoreEvent::Members { rows, .. } => rows.into_iter().next().map(|row| row.id),
+        _ => None,
+    });
+    actions::need_avatar(someone.clone());
+    // Asked for once more, it is not loaded again.
+    actions::need_avatar(someone.clone());
+    let pictures = quiet(&app)
+        .into_iter()
+        .filter(|event| matches!(event, CoreEvent::Avatar { user_id, .. } if *user_id == someone))
+        .count();
+    assert_eq!(pictures, 1, "one picture of one person");
+}

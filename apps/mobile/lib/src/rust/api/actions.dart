@@ -706,6 +706,11 @@ Future<void> searchGifs({required String query, required int offset}) => RustLib
     .api
     .crateApiActionsSearchGifs(query: query, offset: offset);
 
+/// Loads someone's picture, which arrives as `CoreEvent::Avatar`. A list of
+/// people asks as its rows come on screen, not for all of a server at once.
+Future<void> needAvatar({required String userId}) =>
+    RustLib.instance.api.crateApiActionsNeedAvatar(userId: userId);
+
 /// Loads an attached image or one on the web, which arrives as
 /// `CoreEvent::Image`.
 Future<void> loadImage({required String fileId, required bool animated}) =>
