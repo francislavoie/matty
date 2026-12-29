@@ -22,7 +22,7 @@ menu or state gets a new line; a removed one loses its line.
 | What changed | What to do |
 | --- | --- |
 | A desktop screen | Change its line in `desktop.screens` if needed and make its artboard again |
-| A phone screen | Take it in the simulator and make its artboard again |
+| A phone screen | Change its line in `phone/phone.screens` if needed, take it and make its artboard again |
 | A color, size or font | Build. A new color needs its use described in `tokens.json` |
 | A component's look | Change its example in `components/`, then build |
 | A design rule | Change `docs/DESIGN.md`, `docs/mobile.md` or `pages/`, then build |
@@ -102,32 +102,36 @@ for this only and never ships: it is not in `patches/gpui`.
 
 ## Phone screens
 
-These are made the same way, from the app in the iPhone simulator, with the
-tools in `scripts/design-doc/phone/`. They need a Mac with Xcode, Flutter,
-Chrome and ImageMagick.
+These are made the same way, from the running app, with the tools in
+`scripts/design-doc/phone/`. The artboards are 402 by 874, which is an iPhone 18
+Pro. On Linux, the app says it is an iPhone of that size and runs without a
+window. That needs Flutter, Xvfb, gnome-keyring, the Inter font, a Chrome and
+ImageMagick. On a Mac it runs in the iPhone simulator.
 
-1. Build Matty with the export and start it in the booted simulator. The
-   artboards are 402 by 874, which is an iPhone 18 Pro:
+1. Build Matty with the export. On a Mac this also starts it in the booted
+   simulator. On Linux start it on a port, once for each account:
 
    ```sh
    scripts/design-doc/phone/take --install
+   scripts/design-doc/phone/take --start 9099
    ```
 
    It copies `export.dart` into the app for that build only, and takes it out
    again. Don't commit it there.
-2. Take each screen that changed, by the steps that lead to it. It saves the
-   frame and a picture of it, light and dark. `--keyboard` adds the same screen
-   with its text field in use, and `--show` prints what is on screen, which is
-   what steps can name:
+2. Every screen has a line in `phone.screens`: its name, its title, where it is
+   taken, and the steps that lead to it. The demo workspace has most of them.
+   The others are from the made-up server that `server.dart` starts. Open the
+   demo, or sign in there, and take the screens that changed. `--show` prints
+   what is on screen, which is what steps can name:
 
    ```sh
-   scripts/design-doc/phone/take --show
-   scripts/design-doc/phone/take shots phone-tabs-home Home --keyboard --steps "home; tap:Home"
+   dart scripts/design-doc/phone/server.dart
+   scripts/design-doc/phone/take --show --steps "tap:Try the demo"
+   scripts/design-doc/phone/take shots --all demo --only tabs
    ```
 
-   The name is `phone-<page>-<title>`. The demo workspace has most screens. The
-   ones for team admins, forms, scheduled messages and the like need a server,
-   which must hold made-up data only.
+   A screen is saved as a frame and a picture of it, light and dark. All of them
+   take about half an hour with one app. They only ever show made-up data.
 3. Turn them into artboards and compare them with the app:
 
    ```sh
@@ -135,12 +139,15 @@ Chrome and ImageMagick.
    scripts/design-doc/phone/compare shots artboards DS
    ```
 
+   On Linux, compare artboards made with `--app-spacing`, and send those made
+   without it: a Mac's browser spaces the iPhone's font by itself.
+
    `artboard` prints what it does not know how to draw, which should be
    nothing. `compare` puts both side by side and measures how far apart they
    are. A wrong icon is too small to show in that number, so look at the pairs.
 4. Send the changed artboards and the pictures they name to the
-   document, as above. For a new screen, add its place to `canvas.json`, or give
-   `canvas` the list of all of them with `--phone`. `--sent` works here too.
+   document, as above. For a new screen, add its line to
+   `phone.screens`: `canvas` reads its place from there. `--sent` works here too.
 
 The status bar and the keyboard belong to the phone, not the app, so `artboard`
 draws them itself. A text style it has not met keeps the app's letter spacing,

@@ -1,27 +1,38 @@
 #!/usr/bin/env python3
-"""Reads phone screens from Matty in the iPhone simulator, for `artboard`.
+"""Reads phone screens from a running Matty, for `artboard`.
 
     scripts/design-doc/phone/take --install
-    scripts/design-doc/phone/take SHOTS phone-tabs-activity "Activity" --steps "home; tap:Activity"
+    scripts/design-doc/phone/take --start 9099
+    scripts/design-doc/phone/take shots --all demo --only tabs
+    scripts/design-doc/phone/take shots phone-tabs-activity "Activity" --steps "home; tap:Activity"
 
-The first line builds Matty with export.dart, and starts it in the booted
-simulator (--device for another), on a Mac. After it, each call goes through
-the steps and saves the screen it ends on in light and dark: SHOTS/<name>-dark
-and -light, a .json and a .png each. With --keyboard it also takes the screen
-with its text field in use, as <name>-keyboard. With --show it saves nothing
-and prints the texts on screen, which is what steps can name.
+The first line builds Matty with export.dart. On a Mac it goes into the booted
+iPhone simulator (--device for another), and is started there. On Linux it is
+built for Linux, dressed as an iPhone, and the second line starts it without a
+window: once for each port, each with an account and settings of its own.
+
+After that, `--all` goes through the lines of phone.screens that are for "demo",
+"server" or "start", and the last form through steps given by hand. Every screen is
+saved in light and dark: shots/<name>-dark and -light, a .json and a .png each.
+With --keyboard it is also taken with its text field in use, as <name>-keyboard.
+With --show it saves nothing and prints the texts on screen, which is what
+steps can name.
 
 Steps, parted by ";":
     tap:TEXT  hold:TEXT     on a text, a label or a tooltip. TEXT@2 is the third such one
+    part:TEXT  holdpart:TEXT    the same, on a text that has TEXT somewhere in it
     at:X,Y                  a tap on a place
-    type:TEXT               in the first text field
+    type:TEXT  type@1:TEXT  in the first text field, or the second
     scroll:PIXELS           down, or up with a minus
+    share:TEXT              shared from another app
     back  home  unfocus     the screen before, the first screen, no keyboard
     wait:SECONDS
 """
 
 import argparse
 import json
+import os
+import re
 import shutil
 import subprocess
 import sys
@@ -32,6 +43,12 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 APP = HERE.parents[2] / "apps/mobile"
+LINUX = sys.platform == "linux"
+HOMES = Path("/tmp/matty-take")
+
+
+class Failed(Exception):
+    pass
 
 
 def simctl(*args, **kwargs):
@@ -40,56 +57,147 @@ def simctl(*args, **kwargs):
     ).stdout
 
 
-def ask(path, **query):
-    url = f"http://localhost:9099/{path}?{urllib.parse.urlencode(query)}"
+def ask(port, path, **query):
+    url = f"http://localhost:{port}/{path}?{urllib.parse.urlencode(query)}"
     answer = urllib.request.urlopen(url, timeout=20).read().decode()
     if answer.startswith("ERR"):
-        sys.exit(f"{path} {query}: {answer[4:]}")
+        raise Failed(f"{path} {query}: {answer[4:]}")
     return answer
 
 
 def install(device):
+    if LINUX:
+        # Git ignores it. The window is as large as the phone's screen.
+        subprocess.run(["flutter", "create", "--platforms=linux", "."], cwd=APP, check=True)
+        runner = APP / "linux/runner/my_application.cc"
+        runner.write_text(
+            re.sub(
+                r"gtk_window_set_default_size\(window, 1280, 720\);",
+                "int w = 402, h = 874;\n"
+                '  if (getenv("WIN")) sscanf(getenv("WIN"), "%dx%d", &w, &h);\n'
+                "  gtk_window_set_default_size(window, w, h);",
+                runner.read_text(),
+            )
+        )
     entry = APP / "lib/shots.dart"
     shutil.copy(HERE / "export.dart", entry)
+    target = ["linux", "--debug"] if LINUX else ["ios", "--debug", "--simulator"]
     try:
-        subprocess.run(
-            ["flutter", "build", "ios", "--debug", "--simulator", "-t", "lib/shots.dart"], cwd=APP, check=True
-        )
+        subprocess.run(["flutter", "build", *target, "-t", "lib/shots.dart"], cwd=APP, check=True)
     finally:
         entry.unlink()
-    simctl("install", device, str(APP / "build/ios/iphonesimulator/Runner.app"))
-    simctl("launch", "--terminate-running-process", device, "dev.karyalabs.matty")
+    if not LINUX:
+        simctl("install", device, str(APP / "build/ios/iphonesimulator/Runner.app"))
+        simctl("launch", "--terminate-running-process", device, "dev.karyalabs.matty")
 
 
-def step(text):
+def start(port):
+    """Starts it on a screen of its own, and stays with it."""
+    home = HOMES / str(port)
+    for folder in (".config/fontconfig", ".local/share", "run"):
+        (home / folder).mkdir(parents=True, exist_ok=True)
+    (home / "run").chmod(0o700)
+    # The closest to the iPhone's fonts there are: lines break at the same words.
+    rule = '<match target="pattern">{}<edit name="family" mode="{}" binding="strong"><string>{}</string></edit></match>'
+    code = '<test name="family"><string>Menlo</string></test>'
+    (home / ".config/fontconfig/fonts.conf").write_text(
+        '<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig>'
+        + rule.format("", "prepend_first", "Inter")
+        + rule.format(code, "assign_replace", "DejaVu Sans Mono")
+        + "</fontconfig>"
+    )
+    screen = subprocess.Popen(["Xvfb", f":{port}", "-screen", "0", "1400x1400x24"], stderr=subprocess.DEVNULL)
+    time.sleep(1)
+    matty = next((APP / "build/linux").glob("*/debug/bundle/matty"))
+    unlock = "echo - | gnome-keyring-daemon --unlock --components=secrets >/dev/null 2>&1"
+    try:
+        subprocess.run(
+            ["dbus-run-session", "--", "sh", "-c", f'{unlock}; exec "{matty}"'],
+            env={
+                **os.environ,
+                "HOME": str(home),
+                "DISPLAY": f":{port}",
+                "SHOTS": str(port),
+                "XDG_DATA_HOME": str(home / ".local/share"),
+                "XDG_CONFIG_HOME": str(home / ".config"),
+                "XDG_CACHE_HOME": str(home / ".cache"),
+                "XDG_RUNTIME_DIR": str(home / "run"),
+                "LIBGL_ALWAYS_SOFTWARE": "1",
+            },
+        )
+    finally:
+        screen.terminate()
+
+
+def step(port, text):
     verb, _, value = text.strip().partition(":")
     if verb == "wait":
         return time.sleep(float(value))
-    if verb in ("tap", "hold"):
+    if verb in ("tap", "hold", "part", "holdpart"):
         name, _, index = value.rpartition("@")
-        ask(verb, **({"t": name, "n": index} if name and index.lstrip("-").isdigit() else {"t": value}))
+        query = {"t": name, "n": index} if name and index.lstrip("-").isdigit() else {"t": value}
+        if "part" in verb:
+            query["part"] = 1
+        ask(port, "hold" if verb.startswith("hold") else "tap", **query)
     elif verb == "at":
         x, y = value.split(",")
-        ask("tap", x=x, y=y)
-    elif verb == "type":
-        ask("type", t=value)
+        ask(port, "tap", x=x, y=y)
+    elif verb.startswith("type"):
+        ask(port, "type", t=value, n=verb[5:] or 0)
     elif verb == "scroll":
-        ask("scroll", dy=value)
+        ask(port, "scroll", dy=value)
+    elif verb == "share":
+        ask(port, verb, t=value)
     elif verb in ("back", "home", "unfocus"):
-        ask(verb)
+        ask(port, verb)
     else:
-        sys.exit(f"no such step: {text}")
-    time.sleep(1.2)
+        raise Failed(f"no such step: {text}")
+    time.sleep(0.8 if LINUX else 1.2)
 
 
-def save(device, shots, name, title):
+def save(port, device, shots, name, title):
     for theme in ("dark", "light"):
-        simctl("ui", device, "appearance", theme)
-        time.sleep(0.8)
-        frame = json.loads(ask("export"))
+        if LINUX:
+            ask(port, "theme", t=theme)
+        else:
+            simctl("ui", device, "appearance", theme)
+        time.sleep(0.9)
+        frame = json.loads(ask(port, "export"))
         (shots / f"{name}-{theme}.json").write_text(json.dumps({"title": title, **frame}))
-        simctl("io", device, "screenshot", str(shots / f"{name}-{theme}.png"))
-    print(name)
+        picture = (shots / f"{name}-{theme}.png").resolve()
+        if LINUX:
+            ask(port, "png", to=picture)
+        else:
+            simctl("io", device, "screenshot", str(picture))
+
+
+def take(port, device, shots, name, title, steps, keys):
+    """`keys` is "keyboard" to take it with its field in use too, or "typing" when only so."""
+    for text in filter(str.strip, steps.split(";")):
+        step(port, text)
+    if keys != "typing":
+        ask(port, "unfocus")
+        time.sleep(0.4)
+    save(port, device, shots, name, title)
+    if keys == "keyboard":
+        ask(port, "focus")
+        time.sleep(1.2)
+        save(port, device, shots, f"{name}-keyboard", f"{title}, keyboard open")
+        ask(port, "unfocus")
+
+
+def screens(place):
+    """The lines of phone.screens for `place`: name, title, steps, keys.
+
+    Those of "like NAME" show another screen with the document's light side first.
+    """
+    for line in (HERE / "phone.screens").read_text().splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        name, title, where, steps, *keys = (part.strip() for part in line.split("|"))
+        if where == place:
+            first = {"start": "home; type:", "strict": "home", "locked": "home"}.get(place, "home; tap:Home")
+            yield f"phone-{name}", title, f"{first}; {steps}", keys[0] if keys else ""
 
 
 def main():
@@ -98,32 +206,54 @@ def main():
     parser.add_argument("name", nargs="?")
     parser.add_argument("title", nargs="?")
     parser.add_argument("--device", default="booted")
+    parser.add_argument("--port", type=int, default=9099)
     parser.add_argument("--install", action="store_true")
+    parser.add_argument("--start", type=int, metavar="PORT")
+    parser.add_argument("--all", metavar="PLACE")
+    parser.add_argument("--only", default="", help="with --all: a regular expression for the names")
     parser.add_argument("--keyboard", action="store_true")
     parser.add_argument("--show", action="store_true")
     parser.add_argument("--steps", default="")
     options = parser.parse_args()
+    port, device = options.port, options.device
     if options.install:
-        return install(options.device)
-    if not options.show and not options.title:
-        parser.error("needs SHOTS, a name and a title")
-    for text in filter(str.strip, options.steps.split(";")):
-        step(text)
+        return install(device)
+    if options.start:
+        return start(options.start)
     if options.show:
-        return print(ask("dump"))
+        for text in filter(str.strip, options.steps.split(";")):
+            step(port, text)
+        return print(ask(port, "dump"))
+    if options.all:
+        rows = [row for row in screens(options.all) if re.search(options.only, row[0])]
+    elif options.title:
+        rows = [(options.name, options.title, options.steps, "keyboard" if options.keyboard else "")]
+    else:
+        parser.error("needs SHOTS, a name and a title, or --all")
     options.shots.mkdir(parents=True, exist_ok=True)
-    before = simctl("ui", options.device, "appearance").strip()
-    simctl("status_bar", options.device, "override", "--time", "9:41")
+    before = None if LINUX else simctl("ui", device, "appearance").strip()
+    if not LINUX:
+        simctl("status_bar", device, "override", "--time", "9:41")
+    failed = 0
     try:
-        save(options.device, options.shots, options.name, options.title)
-        if options.keyboard:
-            ask("focus")
-            time.sleep(1.2)
-            save(options.device, options.shots, f"{options.name}-keyboard", f"{options.title}, keyboard open")
-            ask("unfocus")
+        for name, title, steps, keys in rows:
+            try:
+                take(port, device, options.shots, name, title, steps, keys)
+                for other, *_ in screens(f"like {name.removeprefix('phone-')}"):
+                    for saved in options.shots.glob(f"{name}-*"):
+                        if re.fullmatch(r"(-keyboard)?-(dark|light)\.(json|png)", saved.name[len(name) :]):
+                            shutil.copy(saved, options.shots / (other + saved.name[len(name) :]))
+                print(name, flush=True)
+            except Failed as problem:
+                failed += 1
+                print(f"{name}: {problem}", file=sys.stderr, flush=True)
     finally:
-        simctl("status_bar", options.device, "clear")
-        simctl("ui", options.device, "appearance", before)
+        if LINUX:
+            ask(port, "theme", t="light")
+        else:
+            simctl("status_bar", device, "clear")
+            simctl("ui", device, "appearance", before)
+    sys.exit(1 if failed else 0)
 
 
 if __name__ == "__main__":

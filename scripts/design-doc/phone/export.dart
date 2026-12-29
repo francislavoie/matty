@@ -1,21 +1,80 @@
 // Runs Matty so that `take` can go through it and read what is on screen.
 //
-// `take --install` copies this next to main.dart for one simulator build and
-// takes it away again. It is never part of the app.
+// `take --install` copies this next to main.dart for one build and takes it
+// away again. It is never part of the app. On Linux it says it is a phone, or a
+// tablet when WIN is a window size. SHOTS is the port it answers on, and with
+// LOCKED nobody can unlock it.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'core.dart';
 import 'main.dart' as app;
 import 'sharing.dart';
+import 'src/rust/frb_generated.dart';
+
+late final MattyCore _core;
+final _whole = GlobalKey();
+
+/// How much the keyboard takes on Linux, which has none: what the iPhone's do.
+final _keyboard = ValueNotifier<double>(0);
+
+void _followFocus() {
+  final at = FocusManager.instance.primaryFocus?.context;
+  final field = at?.findAncestorStateOfType<EditableTextState>();
+  _keyboard.value = field == null || field.widget.readOnly
+      ? 0
+      : field.widget.obscureText
+      ? 301
+      : field.widget.keyboardType == TextInputType.number
+      ? 302
+      : 328;
+}
 
 Future<void> main() async {
-  await app.main();
-  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 9099);
+  LucideIcons.forceCompileTimeTreeShaking();
+  Platform.isLinux ? _Phone() : WidgetsFlutterBinding.ensureInitialized();
+  final environment = Platform.environment;
+  if (Platform.isLinux) {
+    debugDefaultTargetPlatformOverride = environment['LOOK'] == 'android' ? .android : .iOS;
+  }
+  await RustLib.init();
+  final core = _core = MattyCore()..start();
+  // What a phone's or a tablet's own bars take.
+  final bars = !Platform.isLinux
+      ? null
+      : environment['WIN'] == null
+      ? const EdgeInsets.only(top: 62, bottom: 34)
+      : const EdgeInsets.only(top: 24, bottom: 20);
+  if (Platform.isLinux) FocusManager.instance.addListener(_followFocus);
+  runApp(
+    ValueListenableBuilder(
+      valueListenable: _keyboard,
+      builder: (context, keyboard, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(
+          padding: keyboard > 0 ? bars?.copyWith(bottom: 0) : bars,
+          viewPadding: bars,
+          viewInsets: keyboard > 0 ? .only(bottom: keyboard) : null,
+        ),
+        child: child!,
+      ),
+      child: RepaintBoundary(
+        key: _whole,
+        child: Core(core: core, child: const app.MattyApp()),
+      ),
+    ),
+  );
+  final server = await HttpServer.bind(
+    InternetAddress.loopbackIPv4,
+    int.parse(environment['SHOTS'] ?? '9099'),
+  );
   await for (final r in server) {
     String out;
     try {
@@ -28,6 +87,37 @@ Future<void> main() async {
       ..write(out);
     await r.response.close();
   }
+}
+
+/// Answers on Linux what Matty asks of the phone itself: only to unlock it.
+class _Phone extends WidgetsFlutterBinding {
+  @override
+  BinaryMessenger createBinaryMessenger() => _Answers(super.createBinaryMessenger());
+}
+
+class _Answers(final BinaryMessenger _rest) implements BinaryMessenger {
+  static const _codec = StandardMethodCodec();
+
+  @override
+  Future<ByteData?>? send(String channel, ByteData? message) async {
+    if (!channel.startsWith('matty/')) return _rest.send(channel, message);
+    return _codec.encodeSuccessEnvelope(switch (_codec.decodeMethodCall(message).method) {
+      'unlock' => Platform.environment['LOCKED'] == null ? 'open' : 'canceled',
+      'biometry' => 'face',
+      _ => null,
+    });
+  }
+
+  @override
+  void setMessageHandler(String channel, MessageHandler? handler) =>
+      _rest.setMessageHandler(channel, handler);
+
+  @override
+  Future<void> handlePlatformMessage(
+    String channel,
+    ByteData? data,
+    ui.PlatformMessageResponseCallback? callback,
+  ) => throw UnimplementedError();
 }
 
 typedef Hit = ({Element e, String s, Rect r});
@@ -85,7 +175,20 @@ Future<void> _press(Offset at, int ms) async {
 
 Future<String> _do(String path, Map<String, String> q) async {
   switch (path) {
+    case '/theme':
+      _core.setAppearance(q['t'] == 'dark' ? .dark : .light);
+      return 'ok';
+    case '/png':
+      final at = _whole.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      final image = await at.toImage(pixelRatio: 2);
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+      await File(q['to']!).writeAsBytes(bytes!.buffer.asUint8List());
+      return 'ok ${image.width}x${image.height}';
     case '/export':
+      // Colors fade when the theme changes: not a frame from halfway.
+      for (var i = 0; i < 30 && WidgetsBinding.instance.transientCallbackCount > 0; i++) {
+        await Future<void>.delayed(const .new(milliseconds: 50));
+      }
       return _export();
     case '/dump':
       return _all()
@@ -127,7 +230,8 @@ Future<String> _do(String path, Map<String, String> q) async {
         at += by;
         send(PointerMoveEvent(viewId: view, pointer: finger, position: at, delta: by));
       }
-      if (q['keep'] != null) await Future<void>.delayed(Duration(milliseconds: int.parse(q['keep']!)));
+      if (q['keep'] != null)
+        await Future<void>.delayed(Duration(milliseconds: int.parse(q['keep']!)));
       send(PointerUpEvent(viewId: view, pointer: finger, position: at));
       return 'ok';
     case '/focus':
@@ -138,6 +242,8 @@ Future<String> _do(String path, Map<String, String> q) async {
     case '/type':
       final f = _all().where((h) => h.s.startsWith('[field]') && _reach(h)).toList();
       final s = (f[int.parse(q['n'] ?? '0')].e as StatefulElement).state as EditableTextState;
+      s.widget.focusNode.requestFocus();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
       s.userUpdateTextEditingValue(
         TextEditingValue(
           text: q['t']!,
@@ -149,6 +255,9 @@ Future<String> _do(String path, Map<String, String> q) async {
     case '/unfocus':
       FocusManager.instance.primaryFocus?.unfocus();
       return 'ok';
+    case '/pop':
+      // ignore: invalid_use_of_protected_member
+      return '${await WidgetsBinding.instance.handlePopRoute()}';
     case '/back' || '/home' || '/share':
       NavigatorState? nav;
       void visit(Element e) {
@@ -559,7 +668,7 @@ Future<String> _export() async {
   kids.forEach(find);
   final v = WidgetsBinding.instance.platformDispatcher.views.first;
   return jsonEncode({
-    'kb': v.viewInsets.bottom / v.devicePixelRatio,
+    'kb': _keyboard.value > 0 ? _keyboard.value : v.viewInsets.bottom / v.devicePixelRatio,
     'tree': kids,
     'pics': {for (final u in used) u: base64Encode(_pics[u]!)},
   });

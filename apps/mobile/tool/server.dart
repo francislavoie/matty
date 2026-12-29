@@ -104,12 +104,31 @@ class FakeServer._(final HttpServer _http, final bool _log) {
     'metadata': <String, Object?>{},
   };
 
-  static const _users = {
+  /// The people by id, which is their username too. Add more before it is asked.
+  static final _users = {
     'ada': ('Ada', 'Lovelace'),
     'bea': ('Bea', 'Ortiz'),
     'cyd': ('Cyd', 'Moreau'),
     'helper': ('Helper', ''),
   };
+
+  /// Only apps that know this get an answer, when it is set.
+  String? secret;
+
+  /// Settings of the server beyond those here, or instead of them.
+  final config = <String, String>{};
+
+  /// What it answers to a request, such as `GET bots`, that it does not know.
+  final answers = <String, Object?>{};
+
+  /// What everyone in the team may do beyond the usual.
+  final granted = <String>{};
+
+  /// Adds people to the server, its team and its open channels.
+  void welcome(Map<String, (String, String)> people) {
+    _users.addAll(people);
+    teamPeople.addAll(people.keys);
+  }
 
   Map<String, Object?> _user(String id) => {
     'id': id,
@@ -1000,7 +1019,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
       'last_root_post_at': posts.isEmpty ? 0 : posts.last['create_at'],
       'total_msg_count': posts.length,
       'total_msg_count_root': posts.length,
-      'create_at': 1,
+      'create_at': DateTime(2026, 8, 3).millisecondsSinceEpoch,
       'update_at': _updated[id] ?? 1,
       'delete_at': _archived.containsKey(id) ? 2 : 0,
     };
@@ -1040,6 +1059,12 @@ class FakeServer._(final HttpServer _http, final bool _log) {
 
   Future<void> _answer(HttpRequest request) async {
     final path = request.uri.path.replaceFirst('/api/v4/', '');
+    if (secret != null && request.headers.value('X-Mattermost-Preauth-Secret') != secret) {
+      request.response
+        ..statusCode = 403
+        ..headers.set('x-reject-reason', 'pre-auth');
+      return request.response.close().ignore();
+    }
     if (path == 'websocket') {
       final socket = await WebSocketTransformer.upgrade(request);
       _sockets.add(socket);
@@ -1071,7 +1096,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
       return request.response.close().ignore();
     }
     if (path.startsWith('files') && path != 'files/search') return _file(request, path);
-    if (path == '/ci.png') {
+    if (path == '/ci.png' || path.startsWith('emoji/') && path.endsWith('/image')) {
       request.response
         ..headers.contentType = ContentType('image', 'png')
         ..add(_tick);
@@ -1236,6 +1261,10 @@ class FakeServer._(final HttpServer _http, final bool _log) {
     final parts = path.replaceFirst('users/ada/', 'users/me/').split('/');
     return switch ((request.method, parts)) {
       ('GET', ['system', 'ping']) => (200, done),
+      (final method, _) when answers.containsKey('$method $path') => (
+        200,
+        answers['$method $path'],
+      ),
       ('GET', ['config', 'client']) => (
         200,
         {
@@ -1273,13 +1302,18 @@ class FakeServer._(final HttpServer _http, final bool _log) {
           'PasswordRequireNumber': 'true',
           for (final field in ['FirstName', 'LastName', 'Position', 'Picture'])
             'Ldap${field}AttributeSet': '$directory',
+          ...config,
         },
       ),
       ('GET', ['license', 'client']) => (
         200,
         {
           'IsLicensed': '${groups.isNotEmpty || license.isNotEmpty || schedules}',
-          if (license.isNotEmpty) ...{'SkuShortName': license, 'GuestAccounts': 'true'},
+          if (license.isNotEmpty) ...{
+            'SkuShortName': license,
+            'GuestAccounts': 'true',
+            'CustomTermsOfService': 'true',
+          },
         },
       ),
       ('GET', ['groups']) => (200, _groupsWith()),
@@ -1883,6 +1917,7 @@ class FakeServer._(final HttpServer _http, final bool _log) {
               'permissions': [
                 if (name == 'system_user') 'create_team',
                 if (name == 'team_user') ...[
+                  ...granted,
                   'create_private_channel',
                   'create_public_channel',
                   'join_public_channels',

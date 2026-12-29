@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Places every artboard on the pages of the design system document.
 
-    scripts/design-doc/canvas CANVAS_JSON [--design OUT] [--sent FOLDER] [--phone LIST_JSON] [--commit SHA]
+    scripts/design-doc/canvas CANVAS_JSON [--design OUT] [--sent FOLDER] [--commit SHA]
 
 CANVAS_JSON is a fresh copy of the document's project/canvas.json, changed in
 place. --design places the artboards that `build` wrote to OUT, on the first
 pages. The desktop screens come from desktop.screens, a page for each section.
-Phone screens stay where they are unless --phone gives their list: rows of
-{"file", "page", "title", "order"}, where page is a page of phone.json, or one
-of those it "holds": small sections share a page, since a canvas has 40 at most.
+The phone screens come from phone/phone.screens, where a name starts with its
+page: "you-servers" is on PhoneYou. The pages are those of phone.json, and those
+that one "holds": small sections share a page, since a canvas has 40 at most.
 With --design and --sent, exported.json next to CANVAS_JSON gets the hash of
 every artboard in OUT and in FOLDER, what `settle.js` or `phone/artboard` wrote.
 A live artboard with another hash was edited by hand. --commit notes there which
@@ -45,6 +45,21 @@ def rows(page, artboards, columns):
     return boards
 
 
+def phone_screens(pages):
+    """Every phone artboard, in order: its page, file and title."""
+    slugs = {re.sub(r"(?<!^)(?=[A-Z])", "-", page.removeprefix("Phone")).lower(): page for page in pages}
+    for line in (HERE / "phone/phone.screens").read_text().splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        name, title, _, _, *keys = (part.strip() for part in line.split("|"))
+        page = max((slug for slug in slugs if name.startswith(slug + "-")), key=len, default=None)
+        if not page:
+            raise SystemExit(f"phone.screens: no page for {name}")
+        yield slugs[page], f"phone-{name}.dc.html", title
+        if "keyboard" in keys:
+            yield slugs[page], f"phone-{name}-keyboard.dc.html", f"{title}, keyboard open"
+
+
 def size(screen):
     """A screen's size: that of the window its steps open, if they open one."""
     opened = re.search(r"o:(\d+)x(\d+)", screen["steps"])
@@ -55,7 +70,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     parser.add_argument("canvas", type=Path)
     parser.add_argument("--design", type=Path)
-    parser.add_argument("--phone", type=Path)
     parser.add_argument("--sent", type=Path)
     parser.add_argument("--commit")
     options = parser.parse_args()
@@ -80,20 +94,13 @@ def main():
             for screen in section["screens"]
         ]
         placed.update(rows(section["name"], artboards, 4))
-    if options.phone:
-        listed = sorted(json.loads(options.phone.read_text()), key=lambda screen: screen["order"])
-        for section in phone:
-            here = [section["name"], *section.get("holds", [])]
-            screens = [s for name in here for s in listed if s["page"] == name]
-            artboards = [(Path(s["file"]).name, s["title"], 402, 874) for s in screens]
-            placed.update(rows(section["name"], artboards, 8))
+    listed = list(phone_screens([*(section["name"] for section in phone), *held]))
+    for section in phone:
+        here = [section["name"], *section.get("holds", [])]
+        artboards = [(file, title, 402, 874) for name in here for page, file, title in listed if page == name]
+        placed.update(rows(section["name"], artboards, 8))
     old = canvas["boards"]
-    for name, page in held.items():  # a section that has moved in with another goes below it
-        moving = [board for board in old.values() if board.get("page") == name]
-        below = max((b["y"] + b["h"] + ROW_GAP for b in old.values() if b.get("page") == page), default=0)
-        for board in moving:
-            board.update(page=page, y=board["y"] + below)
-    replaced = ("desktop-", *["phone-"] * bool(options.phone), *["design-"] * bool(options.design))
+    replaced = ("desktop-", "phone-", *["design-"] * bool(options.design))
     # A board keeps what the canvas knows of it besides its place, such as guides.
     boards = {file: {**old.get(file, {}), **board} for file, board in placed.items()}
     boards.update({file: board for file, board in old.items() if not file.startswith(replaced)})

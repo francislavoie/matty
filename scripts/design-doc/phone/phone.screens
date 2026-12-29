@@ -1,0 +1,241 @@
+# Every phone screen in the design system document: docs/design-doc.md says how it is used.
+#
+# name | title | place | steps | keys
+#
+# place: demo is the demo workspace, start is before anyone signed in, and server
+#   is `server.dart` next to this file: http://localhost:8066, ada, password right.
+#   strict is its server on port 8067, locked is that one in an app started again
+#   with LOCKED=1, and closed the one on 8068 after its secret was changed.
+#   offline is server again, once `server.dart` has stopped.
+#   "like NAME" is a copy of that screen, for the pages in the light theme.
+#   hand is one that is not taken: the splash screen is gone before it can be
+#   read, and the others need a phone, a GIPHY key or a server with
+#   group messages.
+# steps: what `take` lists, from the Home tab.
+# keys: keyboard to take it with its text field in use as well, or typing when
+#   it is only taken so.
+#
+# The order counts: a conversation that was opened has nothing new any more.
+
+tabs-home | Home | demo | wait:0
+tabs-messages | Messages | demo | tap:Messages | keyboard
+tabs-activity | Activity | demo | tap:Activity
+tabs-activity-mentions | Activity: mentions | demo | tap:Activity; tap:Mentions
+tabs-activity-hold-a-row | Activity: hold a row | demo | tap:Activity; tap:All; holdpart:Aiko replied in
+tabs-you | You | demo | tap:You
+
+home-home-teams | Home: several teams | demo | wait:0
+home-add | Home: the + menu | demo | tap:~Add
+home-hold-a-channel | Hold a channel | demo | hold:Engineering
+home-mute | Mute | demo | hold:Engineering; tap:Mute
+home-move-to-section | Move to section | demo | hold:Engineering; tap:Move to section
+home-color-tag | Color tag | demo | hold:Engineering; tap:Color tag
+home-rename-for-me | Rename for me | demo | hold:Engineering; tap:Rename for me | keyboard
+home-hold-a-section | Hold a section | demo | hold:Projects
+home-sort-a-section | Sort a section | demo | hold:Projects; tap:Sort
+home-new-section | New section | demo | hold:Projects; tap:New section | keyboard
+team-team-menu | Team menu | demo | tap:Demo
+team-people | People | demo | tap:Demo; tap:People | keyboard
+
+conversations-channel | Channel | demo | tap:Launch v2 | keyboard
+conversations-direct-message | Direct message | demo | tap:Messages; tap:Lena | keyboard
+conversations-group-message | Group message | demo | tap:Messages; tap:Lena, Sam
+conversations-thread | Thread | demo | tap:Formatting Tour; tap:3 replies | keyboard
+conversations-pictures-files-and-cards | Pictures, files and cards | demo | tap:Formatting Tour; scroll:-700
+conversations-formatting | Formatting | demo | tap:Formatting Tour
+conversations-formatting-scrolled | Formatting, further up | demo | tap:Formatting Tour; scroll:-1900
+conversations-code | Code | demo | tap:Formatting Tour; scroll:-2600; part:HashMap
+
+one-message-hold-a-message | Hold a message | demo | tap:Launch v2; holdpart:Store listing
+one-message-hold-your-own-message | Hold your own message | demo | tap:Messages; tap:Lena; holdpart:Sure, after lunch
+one-message-more-emoji | More emoji | demo | tap:Launch v2; holdpart:Store listing; tap:~More emoji
+one-message-edit-message | Edit message | demo | tap:Messages; tap:Lena; holdpart:Sure, after lunch; tap:Edit message | typing
+one-message-delete-message | Delete message | demo | tap:Messages; tap:Lena; holdpart:Sure, after lunch; tap:Delete message
+one-message-forward-where | Forward: where | demo | tap:Launch v2; holdpart:Store listing; tap:Forward | keyboard
+one-message-forward-comment | Forward: comment | demo | tap:Launch v2; holdpart:Store listing; tap:Forward; tap:Engineering | keyboard
+one-message-who-reacted | Who reacted | demo | tap:Launch v2; hold:~heart, 9
+one-message-hold-a-link | Hold a link | server | tap:Town Square; hold:https://example.com/docs
+
+writing-add-to-message | Add to message | demo | tap:Engineering; tap:~Add to message
+writing-saved-replies-empty | Saved replies, empty | demo | tap:Engineering; tap:~Add to message; tap:Saved replies
+writing-new-saved-reply | New saved reply | demo | tap:Engineering; tap:~Add to message; tap:Saved replies; tap:New | keyboard
+writing-message-written | Message written | demo | tap:Engineering; type:I can take that one. | typing
+writing-suggesting-people | Suggesting people | demo | tap:Engineering; type:@ | typing
+writing-suggesting-channels | Suggesting channels | demo | tap:Engineering; type:~ | typing
+writing-suggesting-emoji | Suggesting emoji | demo | tap:Engineering; type::ta | typing
+writing-suggesting-commands | Suggesting commands | demo | tap:Engineering; type:/ | typing
+lists-hold-a-draft | Hold a draft | demo | tap:Engineering; type:I can take that one; back; tap:Drafts; hold:I can take that one
+
+search-and-new-message-search | Search | demo | tap:Search | typing
+search-and-new-message-finding | Finding a channel or person | demo | tap:Search; type:de | typing
+search-and-new-message-search-results | Search results | demo | tap:Search; type:launch; part:Search messages for | keyboard
+search-and-new-message-search-filters | Search filters | demo | tap:Search; type:launch; part:Search messages for; tap:Filters
+search-and-new-message-new-message | New message | demo | tap:~Add; tap:New message | keyboard
+search-and-new-message-several-people | New message to several people | demo | tap:~Add; tap:New message; tap:Aiko; tap:Lena | typing
+finding-and-creating-browse-channels | Browse channels | demo | tap:~Add; tap:Browse channels | keyboard
+finding-and-creating-create-channel | Create channel | demo | tap:~Add; tap:Create channel | keyboard
+
+lists-threads | Threads | demo | tap:Threads
+lists-saved | Saved | demo | tap:Saved
+
+files-forms-and-sharing-picture | Picture | demo | tap:Design; at:200,440
+
+channel-details-details | Details | demo | tap:Launch v2; tap:~Channel details
+channel-details-details-scrolled | Details, scrolled | demo | tap:Launch v2; tap:~Channel details; scroll:600
+channel-details-details-of-a-direct-message | Details of a direct message | demo | tap:Messages; tap:Lena; tap:~Channel details
+channel-details-details-of-a-group-message | Details of a group message | demo | tap:Messages; tap:Lena, Sam; tap:~Channel details
+channel-details-edit-channel | Edit channel | demo | tap:Launch v2; tap:~Channel details; tap:Edit | keyboard
+channel-details-notifications | Notifications | demo | tap:Launch v2; tap:~Channel details; tap:Notifications
+channel-details-words-to-highlight | Words to highlight | demo | tap:Launch v2; tap:~Channel details; tap:Notifications; tap:Words to highlight here | keyboard
+channel-details-pinned-messages-empty | Pinned messages, empty | demo | tap:Frontend; tap:~Channel details; tap:Pinned messages
+channel-details-private-note | Private note | demo | tap:Launch v2; tap:~Channel details; tap:Private note | keyboard
+channel-details-jump-to-date | Jump to date | demo | tap:Launch v2; tap:~Channel details; tap:Jump to date
+links-and-files-files | Files | demo | tap:Formatting Tour; tap:~Channel details; tap:Files | keyboard
+links-and-files-file-options | File options | demo | tap:Formatting Tour; tap:~Channel details; tap:Files; tap:~More for release-notes.md
+links-and-files-my-links-empty | My links, empty | demo | tap:Launch v2; tap:~Channel details; tap:My links
+links-and-files-add-a-link | Add a link | demo | tap:Launch v2; tap:~Channel details; tap:My links; tap:Add | keyboard
+members-and-leaving-members | Members | demo | tap:Launch v2; tap:~Channel details; tap:Members | keyboard
+members-and-leaving-add-people | Add people | demo | tap:Launch v2; tap:~Channel details; tap:Add people | keyboard
+members-and-leaving-leave-channel | Leave channel | demo | tap:Launch v2; tap:~Channel details; tap:Leave channel
+members-and-leaving-convert-to-private | Convert to private | demo | tap:Launch v2; tap:~Channel details; tap:Convert to private channel
+members-and-leaving-convert-a-group-message | Convert a group message | hand | | keyboard
+
+a-person-profile | Profile | demo | tap:Launch v2; tap:Aiko
+a-person-private-note | Private note | demo | tap:Launch v2; tap:Aiko; tap:Add a private note | keyboard
+
+you-you | You | demo | tap:You
+you-set-a-status | Set a status | demo | tap:You; tap:Set a status | keyboard
+you-emoji-picker | Emoji picker | demo | tap:You; tap:Set a status; tap:~Choose an emoji | keyboard
+you-availability | Availability | demo | tap:You; tap:Availability
+you-appearance | Appearance | demo | tap:You; tap:Appearance
+you-edit-profile | Edit profile | demo | tap:You; tap:Edit profile | keyboard
+you-about-matty | About Matty | demo | tap:You; tap:About Matty
+you-sign-out | Sign out | demo | tap:You; tap:Sign out
+
+start-splash | Splash | hand |
+start-server-address | Server address | start | wait:0 | keyboard
+start-sign-in | Sign in | start | type:http://localhost:8066; tap:Continue; wait:2 | keyboard
+start-sign-in-filled-in | Sign in, filled in | start | type:http://localhost:8066; tap:Continue; wait:2; type:ada; type@1:right | typing
+start-other-ways-to-sign-in | Other ways to sign in | start | type:http://localhost:8066; tap:Continue; wait:2; tap:Other ways to sign in
+start-access-token | Access token | start | type:http://localhost:8066; tap:Continue; wait:2; tap:Other ways to sign in; tap:Use a personal access token | keyboard
+start-authenticator-code | Authenticator code | start | type:http://localhost:8066; tap:Continue; wait:2; type:mfa; type@1:right; tap:Sign in@-1; wait:2 | keyboard
+
+you-servers | Servers | server | tap:You; tap:Servers
+you-a-server-s-menu | A server's menu | server | tap:You; tap:Servers; tap:~More for Example
+you-add-a-server | Add a server | server | tap:You; tap:Servers; tap:Add a server | keyboard
+you-edit-profile-scrolled | Edit profile, scrolled | server | tap:You; tap:Edit profile; scroll:600
+you-storage | Storage | server | tap:You; tap:Storage
+notifications-and-display-notifications | Notifications | server | tap:You; tap:Notifications | keyboard
+notifications-and-display-notifications-scrolled | Notifications, scrolled | server | tap:You; tap:Notifications; scroll:900
+notifications-and-display-when-to-notify-me | When to notify me | server | tap:You; tap:Notifications; tap:When to notify me
+notifications-and-display-muted-words | Muted words | server | tap:You; tap:Notifications; tap:Muted words | keyboard
+notifications-and-display-hidden-people-empty | Hidden people, empty | server | tap:You; tap:Notifications; tap:Hidden people
+notifications-and-display-display | Display | server | tap:You; tap:Display
+notifications-and-display-show-names-as | Show names as | server | tap:You; tap:Display; tap:Show names as
+notifications-and-display-time-zone | Time zone | server | tap:You; tap:Display; tap:Time zone
+notifications-and-display-custom-emoji | Custom emoji | server | tap:You; tap:Custom emoji | keyboard
+notifications-and-display-add-emoji | Add emoji | server | tap:You; tap:Custom emoji; tap:Add | keyboard
+
+security-security | Security | server | tap:You; tap:Security
+security-change-password | Change password | server | tap:You; tap:Security; tap:Change password | keyboard
+security-multi-factor-authentication | Multi-factor authentication | server | tap:You; tap:Security; tap:Multi-factor authentication; wait:1 | keyboard
+security-access-tokens-empty | Access tokens, empty | server | tap:You; tap:Security; tap:Personal access tokens
+security-create-token | Create token | server | tap:You; tap:Security; tap:Personal access tokens; tap:Create | keyboard
+security-token-created | Token created | server | tap:You; tap:Security; tap:Personal access tokens; tap:Create; type:Release notes; tap:Create@-1; wait:1
+security-authorized-apps | Authorized apps | server | tap:You; tap:Security; tap:Authorized apps
+security-one-app | One app | server | tap:You; tap:Security; tap:Authorized apps; tap:Calendar
+security-deactivate-account | Deactivate account | server | tap:You; tap:Security; tap:Deactivate account
+
+user-groups-user-groups | User groups | server | tap:Example@-1; tap:User groups | keyboard
+user-groups-one-group | One group | server | tap:Example@-1; tap:User groups; tap:developers
+user-groups-group-options | Group options | server | tap:Example@-1; tap:User groups; tap:developers; tap:~Group options
+user-groups-create-group | Create group | server | tap:Example@-1; tap:User groups; tap:Create | keyboard
+team-a-person-for-a-team-admin | A person, for a team admin | server | tap:Example@-1; tap:People; tap:Cyd Moreau@-1
+team-team-settings | Team settings | server | tap:Example@-1; tap:Team settings | keyboard
+team-leave-team | Leave team | server | tap:Example@-1; tap:Leave team
+inviting-and-joining-invite-people | Invite people | server | tap:Example@-1; tap:Invite people | keyboard
+inviting-and-joining-invite-by-email | Invite by email | server | tap:Example@-1; tap:Invite people; tap:Invite by email | keyboard
+inviting-and-joining-invite-guests | Invite guests | server | tap:Example@-1; tap:Invite people; tap:Invite guests by email | keyboard
+inviting-and-joining-channels-for-guests | Channels for guests | server | tap:Example@-1; tap:Invite people; tap:Invite guests by email; part:Channels
+inviting-and-joining-join-a-team | Join a team | server | tap:Example@-1; tap:Join another team | keyboard
+inviting-and-joining-join-with-a-link | Join with a link | server | tap:Example@-1; tap:Join another team; tap:Join with an invite link | keyboard
+inviting-and-joining-create-a-team | Create a team | server | tap:Example@-1; tap:Join another team; tap:Create a team | keyboard
+
+integrations-integrations | Integrations | server | tap:Example@-1; tap:Integrations
+integrations-incoming-webhooks | Incoming webhooks | server | tap:Example@-1; tap:Integrations; tap:Incoming webhooks
+integrations-webhook-menu | Webhook menu | server | tap:Example@-1; tap:Integrations; tap:Incoming webhooks; tap:Build alerts
+integrations-deleting-a-webhook | Deleting a webhook | server | tap:Example@-1; tap:Integrations; tap:Incoming webhooks; tap:Build alerts; tap:Delete
+integrations-add-incoming-webhook | Add incoming webhook | server | tap:Example@-1; tap:Integrations; tap:Incoming webhooks; tap:Add | keyboard
+integrations-webhook-url | Webhook URL | server | tap:Example@-1; tap:Integrations; tap:Incoming webhooks; tap:Add; tap:Save; wait:1
+integrations-outgoing-webhooks | Outgoing webhooks | server | tap:Example@-1; tap:Integrations; tap:Outgoing webhooks
+integrations-edit-outgoing-webhook | Edit outgoing webhook | server | tap:Example@-1; tap:Integrations; tap:Outgoing webhooks; tap:Ticket finder; tap:Edit | keyboard
+integrations-slash-commands | Slash commands | server | tap:Example@-1; tap:Integrations; tap:Slash commands
+integrations-edit-slash-command | Edit slash command | server | tap:Example@-1; tap:Integrations; tap:Slash commands; part:/deploy; tap:Edit | keyboard
+integrations-add-slash-command-something-is-missing | Add slash command, something is missing | server | tap:Example@-1; tap:Integrations; tap:Slash commands; tap:Add; tap:Save
+integrations-bot-accounts | Bot accounts | server | tap:Example@-1; tap:Integrations; tap:Bot accounts
+integrations-bot-menu | Bot menu | server | tap:Example@-1; tap:Integrations; tap:Bot accounts; part:@build-bot
+integrations-add-bot-account | Add bot account | server | tap:Example@-1; tap:Integrations; tap:Bot accounts; tap:Add | keyboard
+integrations-bot-is-ready | Bot is ready | server | tap:Example@-1; tap:Integrations; tap:Bot accounts; tap:Add; type:build-bot; tap:Save; wait:1
+integrations-bot-token | Bot token | server | tap:Example@-1; tap:Integrations; tap:Bot accounts; tap:Add; type:build-bot; tap:Save; wait:1; tap:Create token; wait:1
+integrations-oauth-apps | OAuth apps | server | tap:Example@-1; tap:Integrations; tap:OAuth apps
+integrations-oauth-app-menu | OAuth app menu | server | tap:Example@-1; tap:Integrations; tap:OAuth apps; part:Calendar
+integrations-edit-oauth-app | Edit OAuth app | server | tap:Example@-1; tap:Integrations; tap:OAuth apps; part:Calendar; tap:Edit | keyboard
+integrations-replacing-a-secret | Replacing a secret | server | tap:Example@-1; tap:Integrations; tap:OAuth apps; part:Calendar; tap:New secret
+integrations-client-id-and-secret | Client ID and secret | server | tap:Example@-1; tap:Integrations; tap:OAuth apps; tap:Add; type:Calendar; type@2:https://calendar.example.com; type@4:https://calendar.example.com/done; tap:Save; wait:1
+integrations-oauth-connections | OAuth connections | server | tap:Example@-1; tap:Integrations; tap:OAuth connections
+integrations-edit-oauth-connection | Edit OAuth connection | server | tap:Example@-1; tap:Integrations; tap:OAuth connections; tap:Ticket service; tap:Edit | keyboard
+
+conversations-bookmarks-bar-and-a-message-with-buttons | Bookmarks bar and a message with buttons | server | tap:Design; scroll:1500
+files-forms-and-sharing-choosing-from-a-list | Choosing from a list | server | tap:Design; tap:Assign to | keyboard
+files-forms-and-sharing-form-from-an-integration | Form from an integration | server | tap:Design; tap:Plan; wait:1 | keyboard
+files-forms-and-sharing-form-scrolled | Form, scrolled | server | tap:Design; tap:Plan; wait:1; scroll:600
+files-forms-and-sharing-picking-a-day | Picking a day | server | tap:Design; tap:Plan; wait:1; part:Jan 11, 2027
+files-forms-and-sharing-text-file | Text file | server | tap:Design; tap:Launch plan.csv; wait:1
+one-message-remind-me | Remind me | server | tap:Design; holdpart:The plan, for; tap:Remind me
+one-message-quarantine-for-review | Quarantine for Review | server | tap:Design; holdpart:The plan, for; tap:Quarantine for Review; wait:1 | keyboard
+one-message-move-where | Move: where | server | tap:Design; type:Moved the review to Friday.; tap:~Send; wait:1; hold:Moved the review to Friday.; tap:Move to another channel | keyboard
+one-message-move-confirm | Move: confirm | server | tap:Design; hold:Moved the review to Friday.; tap:Move to another channel; tap:Hiring
+writing-priority | Priority | server | tap:Design; tap:~Add to message; tap:Priority
+sending-later-hold-the-send-button | Hold the send button | server | tap:Design; type:See you at noon.; hold:~Send
+sending-later-another-time | Another time | server | tap:Design; type:See you at noon.; hold:~Send; tap:Another time
+sending-later-repeat | Repeat | server | tap:Design; type:See you at noon.; hold:~Send; tap:Repeat
+links-and-files-bookmarks | Bookmarks | server | tap:Design; tap:~Channel details; tap:Bookmarks
+links-and-files-bookmark-options | Bookmark options | server | tap:Design; tap:~Channel details; tap:Bookmarks; tap:~More for Style guide
+links-and-files-edit-bookmark | Edit bookmark | server | tap:Design; tap:~Channel details; tap:Bookmarks; tap:~More for Style guide; tap:Edit bookmark | keyboard
+links-and-files-add-a-bookmark | Add a bookmark | server | tap:Design; tap:~Channel details; tap:Bookmarks; tap:Add
+channel-details-channel-banner-off | Channel banner, off | server | tap:Design; tap:~Channel details; tap:Channel banner
+channel-details-channel-banner-on | Channel banner, on | server | tap:Design; tap:~Channel details; tap:Channel banner; tap:Show a banner | keyboard
+members-and-leaving-archive-channel | Archive channel | server | tap:Design; tap:~Channel details; scroll:600; tap:Archive channel
+a-person-profile-details | Profile details | server | tap:Design; tap:Cyd Moreau; tap:Profile details
+files-forms-and-sharing-shared-from-another-app-where | Shared from another app: where | server | share:The icons are ready. | keyboard
+files-forms-and-sharing-shared-from-another-app-ready-to-send | Shared from another app: ready to send | server | share:The icons are ready.; tap:Hiring | typing
+sending-later-after-scheduling | After scheduling | server | tap:Design; type:See you at noon.; hold:~Send; part:Tomorrow at
+lists-scheduled | Scheduled | server | tap:Drafts; part:Scheduled
+lists-hold-a-scheduled-message | Hold a scheduled message | server | tap:Drafts; part:Scheduled; holdpart:See you at noon
+lists-edit-a-scheduled-message | Edit a scheduled message | server | tap:Drafts; part:Scheduled; holdpart:See you at noon; tap:Edit | keyboard
+
+conversations-audio-file | Audio in a message | server | tap:Town Square
+conversations-burn-on-read-message | Burn-on-read message | server | tap:Hiring
+writing-burn-on-read-chosen | Burn-on-read chosen | server | tap:Design; tap:~Add to message; tap:Burn-on-read
+one-message-edit-history | Edit history | server | tap:Town Square; type:Lunch at noon, not at one.; tap:~Send; wait:1; hold:Lunch at noon, not at one.; tap:Edit message; type:Lunch at noon. Not at one.; tap:~Save; wait:1; tap:Edited; wait:1
+
+start-terms-of-service | Terms of service | strict | wait:0
+conversations-watermark | Channel with a watermark | strict | tap:Design
+start-locked | Locked by the server | locked | wait:0
+start-locked-sign-out | Locked, signing out | locked | tap:Sign out
+
+light-theme-home | Home | like tabs-home |
+light-theme-messages | Messages | like tabs-messages | | keyboard
+light-theme-activity | Activity | like tabs-activity |
+light-theme-you | You | like tabs-you |
+light-theme-channel | Channel | like conversations-channel | | keyboard
+light-theme-thread | Thread | like conversations-thread | | keyboard
+light-theme-hold-a-message | Hold a message | like one-message-hold-a-message |
+light-theme-server-address | Server address | like start-server-address | | keyboard
+
+start-authentication-secret | Authentication secret | start | type:http://localhost:8068; tap:Continue; wait:2 | keyboard
+home-a-new-authentication-secret | A new authentication secret | closed | wait:0
+start-a-new-authentication-secret | A new authentication secret | closed | part:Enter it | keyboard
+home-home-no-connection-and-a-server-notice | Home: no connection, and a server notice | offline | wait:2
+files-forms-and-sharing-pdf-inside-matty | PDF that stays in Matty | hand |
+writing-gif | GIF | hand | | keyboard

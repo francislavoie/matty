@@ -10,4 +10,4 @@ Places that exist and have no design here yet.
 
 ## Phone
 
-- Android. Every phone screen is from an iPhone.
+- Android, and tablets, where the conversation is beside the list. Every phone screen is an iPhone's.
