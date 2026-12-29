@@ -414,6 +414,9 @@ fn open(
             own_emoji: Arc::default(),
             saved: HashSet::new(),
             demo_members: None,
+            everyone: Vec::new(),
+            looked_for: String::new(),
+            dms_within_team: false,
             ready: Vec::new(),
             demo_picture: None,
             joining: None,
@@ -1306,6 +1309,13 @@ impl Session {
         });
     }
 
+    /// Asks for those that `term` names, when the list of everyone stops short.
+    pub fn find_people(&self, term: String) {
+        let mut state = lock(&self.state);
+        state.looked_for = term;
+        state.look_for_people();
+    }
+
     pub fn message_person(&self, user_id: String) -> Option<ChannelRow> {
         let mut state = lock(&self.state);
         let open = state.channels().find(|channel| {
@@ -1712,6 +1722,12 @@ struct State {
     drawn_room: usize,
     /// The channel of the demo whose members were asked for.
     demo_members: Option<String>,
+    /// Who can be written to, as far as the phone knows.
+    everyone: Vec<User>,
+    /// Whom the user typed the name of last.
+    looked_for: String,
+    /// People can only be written to within a team.
+    dms_within_team: bool,
     /// Channels to open once the sidebar has them, and who they were asked for
     /// by.
     ready: Vec<(String, Vec<String>)>,
@@ -2407,6 +2423,7 @@ impl State {
                     self.me.has_details = server.profile_attributes;
                     self.me.verifies_email = server.email_verification;
                     self.me.can_deactivate = server.gates.deactivation;
+                    self.dms_within_team = server.gates.dms_within_team;
                     self.moves = server.move_threads.clone();
                     self.site = server
                         .site_name
@@ -2590,6 +2607,33 @@ impl State {
                                 .or_insert_with(|| user.clone());
                         }
                         let rows = self.people(&users, false);
+                        self.everyone = users.to_vec();
+                        // Typed before the list was there.
+                        self.look_for_people();
+                        events.push(CoreEvent::People { rows });
+                    }
+                }
+                ChangeSet::Suggested {
+                    channel_id: None,
+                    users,
+                    ..
+                } => {
+                    let known: HashSet<_> = self.everyone.iter().map(|user| &user.id).collect();
+                    let new: Vec<_> = users
+                        .iter()
+                        .filter(|user| !known.contains(&user.id))
+                        .cloned()
+                        .collect();
+                    if !new.is_empty() {
+                        for user in &new {
+                            self.users
+                                .entry(user.id.clone())
+                                .or_insert_with(|| user.clone());
+                        }
+                        self.everyone.extend(new);
+                        let everyone = std::mem::take(&mut self.everyone);
+                        let rows = self.people(&everyone, false);
+                        self.everyone = everyone;
                         events.push(CoreEvent::People { rows });
                     }
                 }
@@ -4038,6 +4082,18 @@ impl State {
                 }
             }
         }
+    }
+
+    /// Asks the server for who is not in the list, when that stops short.
+    fn look_for_people(&self) {
+        if self.looked_for.is_empty() || self.everyone.len() < matty_sync::MOST_PEOPLE {
+            return;
+        }
+        self.sync.send(Request::SuggestPeople {
+            term: self.looked_for.clone(),
+            team_id: self.dms_within_team.then(|| self.team.clone()),
+            channel_id: None,
+        });
     }
 
     fn person(&self, user: &User) -> PersonRow {

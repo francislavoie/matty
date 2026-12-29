@@ -21,6 +21,7 @@ Fixed, Removed.
 - Undoing something right after you did it, such as saving a message, pinning it, reacting to it or setting a status, now always sticks. The two could reach the server in the wrong order.
 - On a network that takes everything and answers nothing, such as in a lift or behind a stuck VPN, Matty says it is offline about 15 seconds after you send a message. It took a minute.
 - A file that is being uploaded or downloaded when the network stops answering no longer hangs for up to 30 minutes. An upload says that it failed as soon as Matty is connected again, or after a minute and a half, and a download after 30 seconds. Either can be tried again.
+- A closed direct message that you open before Matty has connected stays in the sidebar. It used to close again.
 - Before Matty has reached the server, a channel no longer says that it starts at the oldest message kept on this device.
 - After you move to another network, a message that was on its way goes again within about 10 seconds, where it could wait for 30.
 

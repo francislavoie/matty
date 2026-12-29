@@ -610,6 +610,7 @@ class _MessagesTabState extends State<MessagesTab> {
             'Search people',
             onChanged: (text) {
               if (_filter.isEmpty && text.isNotEmpty) needPeople(core);
+              findPeople(text);
               setState(() => _filter = text.toLowerCase());
             },
           ),

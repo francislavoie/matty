@@ -745,6 +745,12 @@ pub fn load_people() {
     session().load_people();
 }
 
+/// Has `CoreEvent::People` come again with those that `term` names, on a server
+/// with more people than it lists.
+pub fn find_people(term: String) {
+    session().find_people(term);
+}
+
 /// The user's direct message with someone. When there is none yet, it is
 /// made, and arrives as `CoreEvent::Opened`.
 #[frb(sync)]

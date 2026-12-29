@@ -43,7 +43,7 @@ pub use change::{
     Answered, Arrived, ChangeSet, CommandError, Connection, DownloadState, ImageSize, LinkAnswer,
     LinkQuery, Listing, POSTS_WINDOW, Picture, Reacted, UploadState,
 };
-pub use commands::LISTING_PAGE;
+pub use commands::{LISTING_PAGE, MOST_PEOPLE};
 pub use engine::Command;
 /// Deletes an account's database and media cache after sign out.
 pub use matty_store::forget as forget_account;

@@ -167,7 +167,10 @@ class _PlaceScreenState extends State<PlaceScreen> with Waits {
           ?widget.above,
           SearchBox(
             'Search channels and people',
-            onChanged: (text) => setState(() => _filter = text.toLowerCase()),
+            onChanged: (text) {
+              setState(() => _filter = text.toLowerCase());
+              findPeople(text);
+            },
           ),
           Expanded(
             child: channels.isEmpty && everyone == null

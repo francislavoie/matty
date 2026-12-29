@@ -589,6 +589,7 @@ class _SearchScreenState extends State<SearchScreen> {
             autofocus: !_runs,
             onChanged: (terms) {
               if (terms.isEmpty && _terms.isNotEmpty) setState(() => _terms = '');
+              if (!terms.contains(':')) findPeople(terms.trim());
             },
             onSearch: (terms) => setState(() => _search(terms)),
           ),
@@ -1112,6 +1113,10 @@ void needPeople(MattyCore core) {
   if (core.people == null) rust.loadPeople();
 }
 
+/// Has [MattyCore.people] take in those that [name] names, on a server with more
+/// people than it lists.
+void findPeople(String name) => rust.findPeople(term: name);
+
 /// Everyone [filter] names whose direct message is not in [shown].
 List<PersonRow> othersNamed(MattyCore core, String filter, List<ChannelRow> shown) {
   if (filter.isEmpty) return const [];
@@ -1200,7 +1205,10 @@ class _NewMessageScreenState extends State<NewMessageScreen> with Waits {
             'Search people',
             controller: _search,
             autofocus: true,
-            onChanged: (text) => setState(() => _filter = text.toLowerCase()),
+            onChanged: (text) {
+              setState(() => _filter = text.toLowerCase());
+              findPeople(text);
+            },
           ),
           if (_chosen.isNotEmpty)
             SizedBox(

@@ -1508,6 +1508,8 @@ class MattyCore extends ChangeNotifier {
     final (width, height) = file.isPicture && !file.name.toLowerCase().endsWith('.heic')
         ? await _shape(file.path)
         : (0, 0);
+    // Nothing can be sent before the account has loaded.
+    await until(() => loaded || !wanted(), const Duration(minutes: 10));
     // Taken off meanwhile, or another account is open.
     if (!wanted()) return;
     final read = await rust.upload(

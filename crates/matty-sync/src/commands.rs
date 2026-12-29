@@ -16,6 +16,9 @@ pub(crate) const PAGE: u32 = 200;
 /// users; search covers the rest.
 pub(crate) const BROWSE_PAGES: u32 = 5;
 pub(crate) const PEOPLE_PAGES: u32 = 5;
+/// How many people [`Command::FindPeople`](crate::Command::FindPeople) lists at
+/// most. When it lists that many, there may be others.
+pub const MOST_PEOPLE: usize = (PEOPLE_PAGES * PAGE) as usize;
 /// Saved posts and recent mentions show this many, newest first.
 pub const LISTING_PAGE: u32 = 60;
 

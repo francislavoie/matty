@@ -1082,6 +1082,45 @@ fn lists_are_sent_when_they_change() {
     assert!(sent(vec![threads(true)]).is_empty());
 }
 
+#[test]
+fn who_is_not_in_a_long_list_of_people_is_added_when_found() {
+    let app = App::open();
+    let team_id = app.until(|event| match event {
+        CoreEvent::Home {
+            team_id, sections, ..
+        } if !sections.is_empty() => Some(team_id),
+        _ => None,
+    });
+    app.settle();
+    let session = session::session();
+    let user = |name: &str| User {
+        id: name.into(),
+        username: name.into(),
+        ..User::default()
+    };
+    let listed = |change: ChangeSet| {
+        session
+            .take(vec![change])
+            .into_iter()
+            .find_map(|e| match e {
+                CoreEvent::People { rows } => Some(rows.len()),
+                _ => None,
+            })
+    };
+    let most = matty_sync::MOST_PEOPLE;
+    let users = (0..most).map(|n| user(&format!("user{n}"))).collect();
+    assert_eq!(listed(ChangeSet::People { team_id, users }), Some(most));
+    let found = |names: &[&str]| ChangeSet::Suggested {
+        channel_id: None,
+        term: "zed".into(),
+        users: names.iter().map(|name| user(name)).collect(),
+        members: 0,
+    };
+    assert_eq!(listed(found(&["user1"])), None, "nobody new");
+    assert_eq!(listed(found(&["user1", "zed"])), Some(most + 1));
+    assert_eq!(listed(found(&["zed"])), None);
+}
+
 /// What a server says of itself. How things show is known once it has.
 fn config() -> ChangeSet {
     let version = [("Version".to_owned(), "10.5.0".into())]

@@ -908,6 +908,9 @@ pub(crate) struct Engine {
     /// The preferences changed here since launch, each a category and a name
     /// on a line of its own. The server may not have them yet.
     changed_preferences: BTreeSet<String>,
+    /// The preferences of closed conversations opened before the account has
+    /// loaded, which show them again. The server does not have them yet.
+    shown_early: Vec<Preference>,
     /// Authors already sent in [`ChangeSet::Users`], and those asked of
     /// the server, so neither repeats.
     sent_users: BTreeSet<String>,
@@ -1026,6 +1029,7 @@ impl Engine {
             events_lost_at: None,
             resync_waits: false,
             changed_preferences: BTreeSet::new(),
+            shown_early: Vec::new(),
             sent_users: BTreeSet::new(),
             asked_users: BTreeSet::new(),
             sent_channels: BTreeMap::new(),
@@ -1423,9 +1427,12 @@ impl Engine {
                         (Some(channel), Some(me)) if is_closed(&tx, &channel, me)? => {
                             let shown = show_conversation(&tx, &channel, me, true)?;
                             dirty.all_teams = true;
-                            // Offline it shows here, with nothing to report.
+                            // Before the account has loaded, the server hears
+                            // of it once it has. The web demo has none.
                             if connected(self.session.as_ref()) {
                                 writes.extend(shown.map(|shown| Write::Preferences(vec![shown])));
+                            } else if !self.demo {
+                                self.shown_early.extend(shown);
                             }
                         }
                         _ => {}
@@ -3799,6 +3806,7 @@ impl Engine {
                     [kept],
                 )?;
                 sidebar::upsert_preferences(&tx, &preferences)?;
+                sidebar::upsert_preferences(&tx, &self.shown_early)?;
                 // Teams the user left since the last load go.
                 let current: BTreeSet<&str> = teams
                     .iter()
@@ -3823,6 +3831,10 @@ impl Engine {
                 }
                 dirty.modes(crt, &capabilities, &preferences);
                 self.me = Some(me.id.clone());
+                if !self.shown_early.is_empty() {
+                    let shown = std::mem::take(&mut self.shown_early);
+                    self.write(Write::Preferences(shown), dirty);
+                }
                 self.capabilities = Some((*capabilities).clone());
                 // The window reads the user's own notification preferences
                 // (mention keywords) from here.
@@ -6930,28 +6942,56 @@ mod tests {
         assert_eq!(dialed().await, 0);
     }
 
+    /// What the server answers for the user `me` with these preferences.
+    fn account(preferences: Vec<Preference>) -> Loaded {
+        let config = std::collections::HashMap::from([("Version".to_owned(), "11.0.0".into())]);
+        let capabilities = ServerCapabilities::from_old_format(&config, &Default::default());
+        Loaded::Account {
+            me: Box::new(User {
+                id: "me".into(),
+                ..User::default()
+            }),
+            capabilities: Box::new(capabilities.unwrap()),
+            preferences,
+            teams: Vec::new(),
+        }
+    }
+
+    /// A closed conversation shows again when it is opened, also when the
+    /// server does not know yet.
+    #[tokio::test]
+    async fn a_closed_conversation_opened_before_the_load_stays() {
+        let mut engine = connecting();
+        engine.me = Some("me".into());
+        let conn = engine.store.conn();
+        let direct = Channel {
+            id: "d1".into(),
+            kind: "D".into(),
+            name: "me__ada".into(),
+            ..Channel::default()
+        };
+        sidebar::upsert_channels(conn, std::slice::from_ref(&direct)).unwrap();
+        let closed = show_conversation(conn, &direct, "me", false).unwrap();
+        let open = Command::OpenChannel {
+            channel_id: "d1".into(),
+        };
+        send(&mut engine, [open]);
+        write(&mut engine, account(closed.into_iter().collect()));
+        assert!(!is_closed(engine.store.conn(), &direct, "me").unwrap());
+        let told = "direct_channel_show\nada";
+        assert!(engine.changed_preferences.contains(told));
+    }
+
     /// The account's load can answer from before a preference changed here
     /// was saved; what went on another device still goes.
     #[tokio::test]
     async fn a_preference_changed_here_outlasts_an_older_answer() {
         let mut engine = connecting();
-        let config = std::collections::HashMap::from([("Version".to_owned(), "11.0.0".into())]);
-        let capabilities =
-            ServerCapabilities::from_old_format(&config, &Default::default()).unwrap();
         let preference = |name: &str| Preference {
             user_id: "me".into(),
             category: "display_settings".into(),
             name: name.into(),
             value: "true".into(),
-        };
-        let account = |preferences: Vec<Preference>| Loaded::Account {
-            me: Box::new(User {
-                id: "me".into(),
-                ..User::default()
-            }),
-            capabilities: Box::new(capabilities.clone()),
-            preferences,
-            teams: Vec::new(),
         };
         write(&mut engine, account(vec![preference("elsewhere")]));
         let preferences = vec![preference("here")];

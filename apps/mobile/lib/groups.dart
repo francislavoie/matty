@@ -348,7 +348,10 @@ class _GroupEditScreenState extends State<GroupEditScreen> {
           SliverToBoxAdapter(
             child: SearchBox(
               'Search people',
-              onChanged: (text) => setState(() => _filter = text.toLowerCase()),
+              onChanged: (text) {
+                setState(() => _filter = text.toLowerCase());
+                findPeople(text);
+              },
             ),
           ),
           SliverList.builder(

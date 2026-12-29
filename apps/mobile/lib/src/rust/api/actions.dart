@@ -646,6 +646,11 @@ bool saveDraft({
 /// `CoreEvent::People`.
 Future<void> loadPeople() => RustLib.instance.api.crateApiActionsLoadPeople();
 
+/// Has `CoreEvent::People` come again with those that `term` names, on a server
+/// with more people than it lists.
+Future<void> findPeople({required String term}) =>
+    RustLib.instance.api.crateApiActionsFindPeople(term: term);
+
 /// The user's direct message with someone. When there is none yet, it is
 /// made, and arrives as `CoreEvent::Opened`.
 ChannelRow? messagePerson({required String userId}) =>
