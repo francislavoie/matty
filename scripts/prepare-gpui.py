@@ -47,9 +47,9 @@ CRATES = {
 # Blood PDF's Rust crates, as source, with the crate they change
 # (hayro-interpret). Cargo.toml depends on them by path.
 BLOOD_PDF = {
-    "version": "0.0.6",
-    "url": "https://github.com/karyalabs/blood-pdf/releases/download/rust-v0.0.6/blood-pdf-rust-0.0.6.tar.xz",
-    "sha256": "6126983df3629675612ebb494ad09914b787e854e9ce71326715595bd7395f2b",
+    "version": "0.0.7",
+    "url": "https://github.com/karyalabs/blood-pdf/releases/download/rust-v0.0.7/blood-pdf-rust-0.0.7.tar.xz",
+    "sha256": "b8e06fe09be3cdc052bb7a6c497951ff21b6c649ea1420b626018f1baff25023",
 }
 
 
